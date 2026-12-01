@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import io
+import json
 import re
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -259,6 +261,8 @@ class CharacterManagerTests(unittest.TestCase):
             'id="cm-pane-relations"',
             'id="cm-world-pills"',
             'id="wm-char-mgr"',
+            'id="btn-roam-skin"',
+            'getCmManagedActors',
             '"__default__"',
             "默认初始关系",
             "get_actor_relations",
@@ -287,6 +291,123 @@ class CharacterManagerTests(unittest.TestCase):
             script_body = script_match.group(1)
             forbidden = re.findall(r"(?:window\.)?\b(?:alert|confirm|prompt)\s*\(", script_body)
             self.assertEqual(forbidden, [], f"Forbidden native browser dialogs found in {label}: {forbidden}")
+
+    def test_list_host_characters_reads_sqlite_and_falls_back_to_yaml(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="nanami-sqlite-host-") as tmp_dir:
+            proj = Path(tmp_dir)
+            sprite_file = proj / "data" / "sprite" / "Hero" / "01.png"
+            sprite_file.parent.mkdir(parents=True, exist_ok=True)
+            img = Image.new("RGBA", (8, 8), (220, 120, 160, 255))
+            img.save(sprite_file, format="PNG")
+
+            db_path = proj / "data" / "shinsekai.db"
+            conn = sqlite3.connect(str(db_path))
+            try:
+                conn.execute(
+                    "CREATE TABLE characters ("
+                    "id TEXT PRIMARY KEY, name TEXT, sprite_prefix TEXT, "
+                    "is_builtin INTEGER, pinned INTEGER, sort_order INTEGER, "
+                    "payload_json TEXT, updated_at REAL)"
+                )
+                self_payload = {
+                    "id": "__self__",
+                    "name": "自设",
+                    "sprite_prefix": "__self__",
+                    "is_builtin": True,
+                    "character_brief": "玩家自己",
+                    "character_setting": "喜欢独立探索",
+                    "sprites": [],
+                }
+                hero_payload = {
+                    "id": "char_hero_1",
+                    "name": "爱尔奎特",
+                    "sprite_prefix": "Hero",
+                    "is_builtin": False,
+                    "color": "#f6c1d3",
+                    "character_brief": "真祖公主",
+                    "character_setting": "开朗直率",
+                    "emotion_tags": "立绘 1：微笑、开朗",
+                    "sprites": [{"path": r"data\sprite\Hero\01.png"}],
+                }
+                conn.execute(
+                    "INSERT INTO characters VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    ("__self__", "自设", "__self__", 1, 1, -1, json.dumps(self_payload, ensure_ascii=False), 1.0),
+                )
+                conn.execute(
+                    "INSERT INTO characters VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    ("char_hero_1", "爱尔奎特", "Hero", 0, 0, 0, json.dumps(hero_payload, ensure_ascii=False), 2.0),
+                )
+                conn.commit()
+            finally:
+                conn.close()
+
+            eng = WorldEngine(code_dir=WORLD_CODE, data_root=proj / "world_data", project_root=proj)
+            chars = eng.list_host_characters()
+            self.assertEqual([c["name"] for c in chars], ["爱尔奎特"])
+            self.assertEqual(len(chars[0]["pack_sprites"]), 1)
+            self.assertEqual(chars[0]["pack_sprites"][0]["tag"], "微笑、开朗")
+            data_url = eng._host_sprite_data_url(chars[0]["default_sprite_path"])
+            self.assertTrue(data_url.startswith("data:image/png;base64,"), data_url)
+            self_persona = eng.get_host_self_persona()
+            self.assertIsNotNone(self_persona)
+            self.assertEqual(self_persona["brief"], "玩家自己")
+
+        # YAML fallback test without shinsekai.db
+        yaml_chars = self.engine.list_host_characters()
+        self.assertEqual([c["name"] for c in yaml_chars], ["七海千秋", "狛枝凪斗", "日向创"])
+
+    def test_player_avatar_appearance_persists_propagates_and_inherits(self) -> None:
+        player = self.engine.ensure_player_avatar(space_id="room_default")
+        self.assertEqual(player["appearance"]["skin"], "#ffe2cf")
+
+        custom_down = [
+            "................" if y < 2 or y >= 22 else ("....aaaaaaaa...." if y < 10 else "....bbbbbbbb....")
+            for y in range(24)
+        ]
+        res = self.actions["set_actor_appearance"]({
+            "actor_id": player["actor_id"],
+            "space_id": "room_default",
+            "appearance": {
+                **player["appearance"],
+                "hair_style": "ponytail",
+                "hair_color": "#f6c1d3",
+                "skin": "#fde8d8",
+                "outfit_color": "#5d7c6f",
+                "custom_frames": {"w": 16, "h": 24, "palette": {"a": "#f6c1d3", "b": "#5d7c6f"}, "down": custom_down},
+            },
+            "map_style": "doll",
+        })
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(res["actor"]["appearance"]["hair_style"], "ponytail")
+        self.assertEqual(res["actor"]["appearance"]["outfit_color"], "#5d7c6f")
+        self.assertTrue(res["actor"]["appearance"]["custom_frames"].get("down"))
+
+        reloaded = WorldEngine(code_dir=WORLD_CODE, data_root=self.data, project_root=self.root)
+        reloaded_player = next(a for a in reloaded.list_actors() if a["actor_id"] == player["actor_id"])
+        self.assertEqual(reloaded_player["appearance"]["hair_style"], "ponytail")
+        self.assertTrue(reloaded_player["appearance"]["custom_frames"].get("down"))
+
+        bridge = WorldBridge(reloaded, heartbeat=self.heartbeat)
+        iso_world = bridge.dispatch("create_world", {
+            "mode": "room",
+            "name": "主控皮肤继承测试",
+            "isolated_persona": True,
+            "bare_room": True,
+            "switch_active": False,
+        })["space_id"]
+        iso_player = reloaded.ensure_player_avatar(space_id=iso_world)
+        self.assertEqual(iso_player["appearance"]["hair_style"], "ponytail")
+        self.assertEqual(iso_player["appearance"]["outfit_color"], "#5d7c6f")
+        self.assertTrue(iso_player["appearance"]["custom_frames"].get("down"))
+
+        # Updating appearance on isolated player propagates back to sandbox player
+        updated_iso = reloaded.set_actor_appearance(
+            iso_player["actor_id"],
+            appearance={**iso_player["appearance"], "hair_color": "#223344"},
+        )
+        self.assertEqual(updated_iso["appearance"]["hair_color"], "#223344")
+        sandbox_after = next(a for a in reloaded.list_actors() if a["actor_id"] == player["actor_id"])
+        self.assertEqual(sandbox_after["appearance"]["hair_color"], "#223344")
 
 
 if __name__ == "__main__":

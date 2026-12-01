@@ -899,6 +899,7 @@
             <span class="hotbar-selection hidden" id="hotbar-selection" role="status"></span>
             <span><span class="roam-key">WASD</span> 移动</span>
             <button class="px-btn primary" id="btn-roam-interact" style="padding:2px 8px;font-size:11px;" disabled><span class="roam-key">E</span> <span id="roam-prompt-label">靠近角色或门洞按 E 互动</span></button>
+            <button class="px-btn" id="btn-roam-skin" style="padding:2px 8px;font-size:11px;" title="更换主控角色外观与像素皮肤">🎨 换皮肤</button>
             <button class="px-btn hidden" id="btn-pack-offers">待收礼</button>
           </div>
           <button class="dock-reopen-pill hidden" id="btn-dock-reopen">💬 打开对话框</button>
@@ -9143,7 +9144,7 @@ function openImportActorModal() {
     + '<div id="existing-actors-box" style="display:flex;flex-direction:column;gap:5px;max-height:150px;overflow:auto;"></div>'
     + "</div>"
     + '<div class="form-grid">'
-    + '<div class="field full"><label>从宿主角色库新增/绑定（data/config/characters.yaml）</label><select class="px-sel" id="act-host">' + hostOpts + "</select></div>"
+    + '<div class="field full"><label>从宿主角色库新增/绑定（宿主角色包）</label><select class="px-sel" id="act-host">' + hostOpts + "</select></div>"
     + '<div class="field"><label>世界显示名</label><input class="px-inp" id="act-name" value="' + esc(preferredHost ? preferredHost.name : "新同伴") + '" maxlength="20"></div>'
     + '<div class="field"><label>地图上显示为</label><select class="px-sel" id="act-map-style"><option value="doll">像素小人（弹丸风，含走路/交互/睡觉动画）</option><option value="portrait">角色包立牌（静态）</option></select></div>'
     + '<div class="field"><label>对话立绘来源</label><select class="px-sel" id="act-sp-mode"><option value="host_pack">角色包自带动态心情立绘（推荐）</option><option value="pixel_grid">以文生静态像素小人（16×24）</option><option value="image">上传静态 PNG 立牌</option><option value="token">零成本像素棋子</option></select></div>'
@@ -9192,17 +9193,50 @@ function openImportActorModal() {
   if (!actorsNow.length) {
     box.innerHTML = '<div style="font-size:11px;color:var(--muted);">当前还没有已导入的角色。</div>';
   } else {
+    const npcCount = actorsNow.filter((x) => !x.is_player).length;
     actorsNow.forEach((a) => {
       const row = document.createElement("div");
       row.style.cssText = "display:flex;align-items:center;gap:6px;padding:4px 6px;border:1px solid var(--border);background:var(--panel);font-size:12px;";
       const spName = spacesById.get(a.space_id) || a.space_id;
       const inCur = a.space_id === snap.active_space_id;
+      const isPlayer = Boolean(a.is_player);
       const info = document.createElement("span");
       info.style.cssText = "flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
-      info.innerHTML = "<b>" + esc(a.name) + "</b> <span style='font-size:11px;color:var(--muted);'>@" + esc(spName) + " (" + a.x + "," + a.y + ")</span>";
+      info.innerHTML = "<b>" + esc(a.name) + "</b>"
+        + (isPlayer ? '<span class="pill" style="font-size:10px;padding:0 4px;color:#7cd4ff;border-color:#7cd4ff;margin-left:4px;">主控</span>' : "")
+        + " <span style='font-size:11px;color:var(--muted);'>@" + esc(spName) + " (" + a.x + "," + a.y + ")</span>";
       row.appendChild(info);
 
-      if (!inCur) {
+      const bSkin = document.createElement("button");
+      bSkin.className = "px-btn";
+      bSkin.textContent = "🎨 换皮肤";
+      bSkin.style.cssText = "padding:2px 7px;font-size:11px;";
+      bSkin.onclick = () => openAppearanceModal(a);
+      row.appendChild(bSkin);
+
+      if (isPlayer) {
+        if (!inCur) {
+          const bSummon = document.createElement("button");
+          bSummon.className = "px-btn primary";
+          bSummon.textContent = "📍 召唤至此";
+          bSummon.style.cssText = "padding:2px 7px;font-size:11px;";
+          bSummon.onclick = () => runAction("player_spawn", { space_id: snap.active_space_id })
+            .then(() => { closeModal(); toast("已将主控角色召唤到当前世界"); })
+            .catch((e) => toast(e.message, true));
+          row.appendChild(bSummon);
+        } else {
+          const bRoam = document.createElement("button");
+          bRoam.className = "px-btn";
+          bRoam.textContent = state.uiMode === "roam" ? "主控中" : "🎮 漫游控制";
+          bRoam.disabled = state.uiMode === "roam";
+          bRoam.style.cssText = "padding:2px 7px;font-size:11px;";
+          bRoam.onclick = () => {
+            if (typeof setUiMode === "function") setUiMode("roam");
+            closeModal();
+          };
+          row.appendChild(bRoam);
+        }
+      } else if (!inCur) {
         const bSummon = document.createElement("button");
         bSummon.className = "px-btn primary";
         bSummon.textContent = "📍 召唤至此";
@@ -9227,7 +9261,8 @@ function openImportActorModal() {
       const bRem = document.createElement("button");
       bRem.className = "px-btn danger";
       bRem.textContent = "移除";
-      bRem.disabled = actorsNow.length <= 1;
+      bRem.disabled = isPlayer || npcCount <= 1;
+      if (isPlayer) bRem.title = "主控角色不可移除";
       bRem.style.cssText = "padding:2px 7px;font-size:11px;";
       bRem.onclick = () => openConfirm(
         "确定要将「" + a.name + "」从文字世界移除吗？",
@@ -9349,14 +9384,16 @@ async function runRegenAppearanceJob({ actorId, useWeb, genMode, isStillActive, 
 
 function openAppearanceModal(act) {
   if (!act) return toast("当前没有活动角色", true);
+  const isPlayer = Boolean(act.is_player);
+  const canPortrait = Boolean(act.active_sprite && act.active_sprite.data_url);
   const cur = JSON.parse(JSON.stringify(act.appearance || {}));
-  const mapStyle = act.map_style === "portrait" ? "portrait" : "doll";
+  const mapStyle = (isPlayer && !canPortrait) ? "doll" : (act.map_style === "portrait" ? "portrait" : "doll");
   let lastUploadedPixelUrl = "";
   const optHtml = (list, val) => list.map(([k, lb]) => '<option value="' + k + '"' + (k === val ? " selected" : "") + ">" + lb + "</option>").join("");
   const colorHtml = PD_COLOR_FIELDS.map(([k, lb]) =>
     '<div class="field"><label>' + lb + '</label><input type="color" class="px-inp" id="ap-' + k + '" value="' + esc(cur[k] || "#888888") + '" style="padding:1px;height:26px;"></div>').join("");
 
-  showModal("🎨 编辑「" + act.name + "」的像素小人外观",
+  showModal(isPlayer ? ("🎨 编辑主控角色「" + act.name + "」的像素小人外观") : ("🎨 编辑「" + act.name + "」的像素小人外观"),
     '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:8px;align-items:flex-end;justify-content:center;background:var(--panel-2);border:1px solid var(--border);padding:8px;">'
     + ["down", "right", "up", "left"].map((d) => '<canvas id="ap-pv-' + d + '" width="69" height="96" style="width:69px;height:96px;image-rendering:pixelated;"></canvas>').join("")
     + '<canvas id="ap-pv-lie" width="88" height="56" style="width:88px;height:56px;image-rendering:pixelated;"></canvas></div>'
@@ -9379,7 +9416,7 @@ function openAppearanceModal(act) {
     + '<div class="field"><label>发型</label><select class="px-sel" id="ap-hair_style">' + optHtml(PD_HAIR_STYLES, cur.hair_style) + "</select></div>"
     + '<div class="field"><label>服装</label><select class="px-sel" id="ap-outfit_style">' + optHtml(PD_OUTFITS, cur.outfit_style) + "</select></div>"
     + '<div class="field"><label>配饰</label><select class="px-sel" id="ap-accessory">' + optHtml(PD_ACCESSORIES, cur.accessory) + "</select></div>"
-    + '<div class="field"><label>地图上显示为</label><select class="px-sel" id="ap-map-style"><option value="doll"' + (mapStyle === "doll" ? " selected" : "") + '>像素小人（走路/交互/睡觉动画）</option><option value="portrait"' + (mapStyle === "portrait" ? " selected" : "") + '>角色包立牌（静态）</option></select></div>'
+    + '<div class="field"><label>地图上显示为</label><select class="px-sel" id="ap-map-style"' + (isPlayer && !canPortrait ? ' disabled title="主控角色在地图上使用像素小人外观"' : '') + '><option value="doll"' + (mapStyle === "doll" ? " selected" : "") + '>像素小人（走路/交互/睡觉动画）</option><option value="portrait"' + (mapStyle === "portrait" ? " selected" : "") + '>角色包立牌（静态）</option></select></div>'
     + colorHtml
     + "</div>",
     [
@@ -9421,6 +9458,7 @@ function openAppearanceModal(act) {
           collect();
           runAction("set_actor_appearance", {
             actor_id: act.actor_id,
+            space_id: (state.snap && state.snap.active_space_id) || "",
             appearance: cur,
             map_style: el("ap-map-style").value,
             cache_image_data_url: lastUploadedPixelUrl || "",
@@ -9836,9 +9874,21 @@ function resolveActorRealmId(act, snap) {
   return cur;
 }
 
+function getCmManagedActors(snap) {
+  const all = (snap && snap.actors) || [];
+  const npcs = all.filter((a) => !a.is_player);
+  const players = all.filter((a) => a.is_player);
+  const player = players.find((a) => a.actor_id === state.playerId)
+    || players.find((a) => a.actor_id === (snap && snap.player_actor_id))
+    || players.find((a) => !a.ephemeral_realm_id)
+    || players[0]
+    || null;
+  return { npcs, player, list: player ? [player, ...npcs] : npcs };
+}
+
 function getCmSelectedActor() {
-  const actors = ((state.snap && state.snap.actors) || []).filter((a) => !a.is_player);
-  return actors.find((a) => a.actor_id === state.cmActorId) || actors[0] || null;
+  const { npcs, player, list } = getCmManagedActors(state.snap);
+  return list.find((a) => a.actor_id === state.cmActorId) || npcs[0] || player || null;
 }
 
 function confirmDiscardCmDraft(nextFn) {
@@ -9925,23 +9975,52 @@ function openCharManager(preferredActorId = "", preferredRealmId = "") {
 function renderCharManager({ preserveDraft = true } = {}) {
   const snap = state.snap;
   if (!snap || state.view !== "characters") return;
-  const actors = (snap.actors || []).filter((a) => !a.is_player);
+  const { npcs, player, list } = getCmManagedActors(snap);
   const topRealms = getTopRealms(snap);
   const realmById = new Map(topRealms.map((s) => [s.space_id, s]));
 
-  if (el("cm-actor-count")) el("cm-actor-count").textContent = actors.length + " 位角色";
-  if (el("cm-side-count")) el("cm-side-count").textContent = String(actors.length);
+  if (el("cm-actor-count")) el("cm-actor-count").textContent = npcs.length + " 位角色" + (player ? " + 主控" : "");
+  if (el("cm-side-count")) el("cm-side-count").textContent = String(list.length);
 
-  let curAct = actors.find((a) => a.actor_id === state.cmActorId) || actors[0] || null;
+  let curAct = list.find((a) => a.actor_id === state.cmActorId) || npcs[0] || player || null;
   state.cmActorId = curAct ? curAct.actor_id : "";
 
   const listEl = el("cm-actor-list");
   if (listEl) {
     listEl.innerHTML = "";
-    if (!actors.length) {
-      listEl.innerHTML = '<div style="font-size:11px;color:var(--muted);padding:8px;">暂无已导入角色</div>';
+    if (!player) {
+      const pCreate = document.createElement("div");
+      pCreate.className = "cm-actor-row";
+      pCreate.title = "点击创建主控角色并自定义皮肤";
+      pCreate.innerHTML = '<div style="width:34px;height:44px;display:flex;align-items:center;justify-content:center;border:1px dashed #7cd4ff;color:#7cd4ff;font-size:15px;flex:0 0 auto;">🎮</div>'
+        + '<div style="flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px;">'
+        + '<div style="display:flex;align-items:center;gap:5px;"><b style="font-size:12px;color:#7cd4ff;">主控角色（你）</b></div>'
+        + '<div style="font-size:10px;color:var(--muted);">点击创建并自定义皮肤</div>'
+        + "</div>";
+      pCreate.onclick = () => {
+        confirmDiscardCmDraft(() => {
+          const targetSid = (topRealms[0] && topRealms[0].space_id) || snap.active_space_id || "room_default";
+          runAction("player_spawn", { space_id: targetSid })
+            .then((res) => {
+              if (res && res.player) {
+                state.cmActorId = res.player.actor_id;
+                state.cmTab = "appearance";
+              }
+              renderCharManager({ preserveDraft: false });
+              toast("已创建主控角色，可开始自定义皮肤");
+            })
+            .catch((e) => toast(e.message, true));
+        });
+      };
+      listEl.appendChild(pCreate);
+    }
+    if (!list.length) {
+      const emptyHint = document.createElement("div");
+      emptyHint.style.cssText = "font-size:11px;color:var(--muted);padding:8px;";
+      emptyHint.textContent = "暂无已导入角色";
+      listEl.appendChild(emptyHint);
     } else {
-      for (const act of actors) {
+      for (const act of list) {
         const row = document.createElement("div");
         const isSel = curAct && act.actor_id === curAct.actor_id;
         row.className = "cm-actor-row" + (isSel ? " active" : "");
@@ -9956,10 +10035,13 @@ function renderCharManager({ preserveDraft = true } = {}) {
         const actRealm = resolveActorRealmId(act, snap);
         const realmTitle = (realmById.get(actRealm) || {}).name || act.space_id;
         const styleLbl = act.map_style === "portrait" ? "立牌" : "像素小人";
+        const isActPlayer = Boolean(act.is_player);
         meta.innerHTML = '<div style="display:flex;align-items:center;gap:5px;"><b style="font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'
-          + esc(act.name) + '</b></div>'
-          + '<div style="font-size:10px;color:var(--muted);font-family:var(--px-font);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">🌍 '
-          + esc(realmTitle) + ' · ' + esc(styleLbl) + '</div>';
+          + esc(act.name) + '</b>'
+          + (isActPlayer ? '<span class="pill" style="font-size:9px;padding:0 4px;color:#7cd4ff;border-color:#7cd4ff;">主控</span>' : '')
+          + '</div>'
+          + '<div style="font-size:10px;color:var(--muted);font-family:var(--px-font);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'
+          + (isActPlayer ? '🎮 主控小人 · 全世界同步' : ('🌍 ' + esc(realmTitle) + ' · ' + esc(styleLbl))) + '</div>';
         row.append(thumb, meta);
         row.onclick = () => {
           if (act.actor_id === state.cmActorId) return;
@@ -9969,7 +10051,7 @@ function renderCharManager({ preserveDraft = true } = {}) {
             state.cmRealmId = resolveActorRealmId(act, state.snap) || (topRealms[0] && topRealms[0].space_id) || "room_default";
             state.cmRelations = null;
             renderCharManager({ preserveDraft: false });
-            if (state.cmTab === "relations") void loadCharManagerRelations(true);
+            if (state.cmTab === "relations" && !act.is_player) void loadCharManagerRelations(true);
           });
         };
         listEl.appendChild(row);
@@ -9979,7 +10061,7 @@ function renderCharManager({ preserveDraft = true } = {}) {
 
   // 未导入的宿主角色快捷入口
   const hosts = snap.host_characters || [];
-  const importedHostSet = new Set(actors.map((a) => a.host_character || a.name));
+  const importedHostSet = new Set(npcs.map((a) => a.host_character || a.name));
   const unimportedHosts = hosts.filter((h) => h.name && !importedHostSet.has(h.name));
   const hostWrap = el("cm-host-wrap");
   const hostList = el("cm-host-list");
@@ -10045,18 +10127,31 @@ function renderCharManager({ preserveDraft = true } = {}) {
   if (el("cm-detail")) el("cm-detail").classList.toggle("hidden", !hasDetail);
   if (!curAct) return;
 
+  const isPlayer = Boolean(curAct.is_player);
+  const canPortrait = Boolean(curAct.active_sprite && curAct.active_sprite.data_url);
   const curActRealm = resolveActorRealmId(curAct, snap);
   const actRealmName = (realmById.get(curActRealm) || {}).name || curAct.space_id;
   if (el("cm-hero-name")) el("cm-hero-name").textContent = curAct.name;
   if (el("cm-hero-host")) {
     const hc = curAct.host_character || "";
-    el("cm-hero-host").textContent = hc ? ("宿主: " + hc) : "独立角色";
+    el("cm-hero-host").textContent = isPlayer ? "🎮 主控角色" : (hc ? ("宿主: " + hc) : "独立角色");
   }
   if (el("cm-hero-world")) el("cm-hero-world").textContent = "📍 所在世界: " + actRealmName;
-  if (el("btn-cm-remove")) {
-    el("btn-cm-remove").disabled = actors.length <= 1;
-    el("btn-cm-remove").title = actors.length <= 1 ? "至少需要保留一名角色" : ("将「" + curAct.name + "」从文字世界移除");
+  if (el("cm-hero-sub")) {
+    el("cm-hero-sub").textContent = isPlayer
+      ? "可自定义主控小人发型、服装、配色、手绘像素皮肤、导入图片或套用像素图包，所有世界同步生效"
+      : "不进入世界即可调整角色外观皮肤与各世界的独立社交关系";
   }
+  if (el("btn-cm-expr")) el("btn-cm-expr").classList.toggle("hidden", isPlayer);
+  if (el("btn-cm-remove")) {
+    el("btn-cm-remove").classList.toggle("hidden", isPlayer);
+    el("btn-cm-remove").disabled = isPlayer || npcs.length <= 1;
+    el("btn-cm-remove").title = npcs.length <= 1 ? "至少需要保留一名角色" : ("将「" + curAct.name + "」从文字世界移除");
+  }
+
+  const relTabBtn = document.querySelector('.cm-tab[data-cmtab="relations"]');
+  if (relTabBtn) relTabBtn.classList.toggle("hidden", isPlayer);
+  if (isPlayer && state.cmTab === "relations") state.cmTab = "appearance";
 
   document.querySelectorAll(".cm-tab[data-cmtab]").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.cmtab === state.cmTab);
@@ -10067,6 +10162,17 @@ function renderCharManager({ preserveDraft = true } = {}) {
 
   if (!preserveDraft || state.cmDraftActorId !== curAct.actor_id || !state.cmAppearanceDirty) {
     cmLoadAppearanceDraft(curAct);
+  }
+  if (el("cm-ap-map-style")) {
+    if (isPlayer && !canPortrait) {
+      state.cmDraftMapStyle = "doll";
+      el("cm-ap-map-style").value = "doll";
+      el("cm-ap-map-style").disabled = true;
+      el("cm-ap-map-style").title = "主控角色在地图上使用像素小人外观";
+    } else {
+      el("cm-ap-map-style").disabled = false;
+      el("cm-ap-map-style").title = "";
+    }
   }
   cmRedrawAppearance();
 
@@ -10093,7 +10199,7 @@ function renderCharManager({ preserveDraft = true } = {}) {
       btn.type = "button";
       const isSelected = sp.space_id === state.cmRealmId;
       const isHomeRealm = sp.space_id === curActRealm;
-      const realmCnt = actors.filter((a) => resolveActorRealmId(a, snap) === sp.space_id).length;
+      const realmCnt = npcs.filter((a) => resolveActorRealmId(a, snap) === sp.space_id).length;
       btn.className = "cm-world-pill" + (isSelected ? " active" : "");
       btn.innerHTML = (sp.space_kind === "town" ? "🏘️ " : "🌐 ") + esc(sp.name || sp.space_id)
         + (isHomeRealm ? ' <span style="font-size:10px;color:var(--ok);">[TA所在]</span>' : "")
@@ -10118,7 +10224,7 @@ function renderCharManager({ preserveDraft = true } = {}) {
   const loadedOk = state.cmRelations
     && state.cmRelations.realm_space_id === state.cmRealmId
     && state.cmRelations.subject_character === cachedSubj;
-  if (state.cmTab === "relations") {
+  if (state.cmTab === "relations" && !isPlayer) {
     if (loadedOk) renderCharManagerRelations();
     else void loadCharManagerRelations(false);
   }
@@ -10829,7 +10935,10 @@ function openWorldMenuModal() {
   el("wm-char-mgr").onclick = () => {
     closeModal();
     if (state.autoLife || state.watchLive) setLiveEnabled(false);
-    openCharManager(snap.active_actor_id || "", snap.realm_space_id || sp.space_id || "");
+    const preferredAid = state.uiMode === "roam"
+      ? (state.playerId || snap.player_actor_id || snap.active_actor_id || "")
+      : (snap.active_actor_id || "");
+    openCharManager(preferredAid, snap.realm_space_id || sp.space_id || "");
   };
   el("wm-palette").onclick = openPaletteModal;
   el("wm-tick").onclick = () => {
@@ -11751,6 +11860,23 @@ function openWeatherModal() {
     }
   };
   if (el("btn-roam-interact")) el("btn-roam-interact").onclick = triggerRoamInteract;
+  if (el("btn-roam-skin")) {
+    el("btn-roam-skin").onclick = () => {
+      const snap = state.snap;
+      const actors = (snap && snap.actors) || [];
+      const playerAct = actors.find((a) => a.actor_id === state.playerId && a.is_player)
+        || actors.find((a) => a.is_player);
+      if (playerAct) {
+        openAppearanceModal(playerAct);
+        return;
+      }
+      runAction("player_spawn", { space_id: (snap && snap.active_space_id) || "" })
+        .then((res) => {
+          if (res && res.player) openAppearanceModal(res.player);
+        })
+        .catch((e) => toast(e.message, true));
+    };
+  }
   if (el("btn-external-overlay")) el("btn-external-overlay").onclick = () => openExternalOverlayModal();
   el("btn-player-pack").onclick = () => openInventoryPanel();
   el("btn-pack-offers").onclick = () => openInventoryPanel();

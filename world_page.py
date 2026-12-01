@@ -453,13 +453,17 @@ def register_pages(
             sprites = host_row.get("pack_sprites") or []
             if not sprites:
                 return None
-            raw_p = str(sprites[0].get("path") or "").strip()
+            raw_p = str(sprites[0].get("path") or "").strip().replace("\\", "/")
             if not raw_p:
                 return None
             p = Path(raw_p)
-            if not p.is_absolute():
-                p = (engine.project_root / raw_p).resolve()
-            return p if p.is_file() else None
+            if p.is_absolute():
+                return p if p.is_file() else None
+            for base in (engine.project_root, engine.project_root / "data"):
+                cand = (base / raw_p).resolve()
+                if cand.is_file():
+                    return cand
+            return None
 
         existing_ids = {a["actor_id"] for a in engine.list_actors()}
         req_actor_id = str(v.get("actor_id") or "")
@@ -538,7 +542,7 @@ def register_pages(
             map_style=str(v.get("map_style") or "").strip(),
         )
         cache_img_url = str(v.get("cache_image_data_url") or "").strip()
-        if cache_img_url:
+        if cache_img_url and not actor.get("is_player"):
             host_key = str(actor.get("host_character") or actor.get("name") or "").strip()
             if host_key:
                 try:
@@ -550,7 +554,7 @@ def register_pages(
                     )
                 except Exception:
                     logger.debug("nanami_world: 自动沉淀手动上传像素图到缓存失败", exc_info=True)
-        return _snap_ok({"actor": actor}, space_id=actor["space_id"])
+        return _snap_ok({"actor": actor}, space_id=str(v.get("space_id") or "").strip() or actor["space_id"])
 
     def _act_regen_actor_appearance(v: dict[str, Any]) -> dict[str, Any]:
         cfg = settings_store.get()
@@ -563,13 +567,24 @@ def register_pages(
         desc = str(v.get("description") or "").strip()
         if not desc and matched:
             desc = (str(matched.get("brief") or "") + "。" + str(matched.get("setting") or "")).strip("。")
+        if not desc and act.get("is_player"):
+            self_persona = engine.get_host_self_persona()
+            if self_persona:
+                desc = (str(self_persona.get("brief") or "") + "。" + str(self_persona.get("setting") or "")).strip("。")
         ref_img: Path | None = None
         if matched and matched.get("pack_sprites"):
-            raw_p = str(matched["pack_sprites"][0].get("path") or "").strip()
+            raw_p = str(matched["pack_sprites"][0].get("path") or "").strip().replace("\\", "/")
             if raw_p:
-                cand = Path(raw_p) if Path(raw_p).is_absolute() else (engine.project_root / raw_p).resolve()
-                if cand.is_file():
-                    ref_img = cand
+                if Path(raw_p).is_absolute():
+                    cand = Path(raw_p)
+                    if cand.is_file():
+                        ref_img = cand
+                else:
+                    for base in (engine.project_root, engine.project_root / "data"):
+                        cand = (base / raw_p).resolve()
+                        if cand.is_file():
+                            ref_img = cand
+                            break
         use_web = bool(v.get("use_web", True))
         use_llm = bool(v.get("use_llm", cfg.auto_compile_llm)) and bool(desc or use_web or ref_img)
         gen_mode = str(v.get("gen_mode") or "auto").strip().lower()

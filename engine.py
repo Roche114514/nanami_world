@@ -15,6 +15,7 @@ import json
 import logging
 import os
 import re
+import sqlite3
 import threading
 import time
 from collections import deque
@@ -94,6 +95,7 @@ _STAGE_DIR_RE = re.compile(r"[（(][^）)\n]{1,40}[）)]")
 _MAX_UPLOAD_BYTES = 512 * 1024
 PLAYER_INVENTORY_SIZE = 32
 NPC_INVENTORY_SIZE = 8
+PLAYER_APPEARANCE_KEY = "__player__"
 INVENTORY_USE_VERBS = ("consume", "interact", "read", "turn_on", "turn_off")
 _EMOTION_TAG_LINE_RE = re.compile(r"(?:sprite|立绘|表情)\s*(\d+)\s*[:：]\s*(.+)", re.IGNORECASE)
 
@@ -374,6 +376,86 @@ def compute_lighting(space: Mapping[str, Any], entities: Mapping[str, Mapping[st
         "is_dark": is_dark,
         "lamp_positions": [{"x": int(e.get("x", 0)), "y": int(e.get("y", 0))} for e in lit_lamps],
     }
+
+
+def _normalize_host_character_entry(entry: Mapping[str, Any]) -> dict[str, Any] | None:
+    """规范化宿主角色条目，并过滤掉内置自设槽位（__self__）。"""
+    name = str(entry.get("name") or "").strip()
+    if not name:
+        return None
+    char_id = str(entry.get("id") or "").strip()
+    sprite_prefix = str(entry.get("sprite_prefix") or "").strip()
+    is_builtin = bool(entry.get("is_builtin", False))
+    if char_id == "__self__" or sprite_prefix == "__self__" or (is_builtin and name == "自设"):
+        return None
+    pack_sprites = _build_pack_sprites(
+        entry.get("sprites"),
+        str(entry.get("emotion_tags") or ""),
+    )
+    crop_raw = entry.get("portrait_crop") if isinstance(entry.get("portrait_crop"), Mapping) else {}
+    return {
+        "name": name,
+        "color": str(entry.get("color") or "#e8a2b8").strip(),
+        "brief": str(entry.get("character_brief") or entry.get("brief") or "").strip(),
+        "setting": str(entry.get("character_setting") or entry.get("setting") or "").strip()[:1600],
+        "emotion_tags": str(entry.get("emotion_tags") or "").strip(),
+        "portrait_crop": {
+            "x": clamp_float(crop_raw.get("x"), 0.0, 1.0, 0.5),
+            "y": clamp_float(crop_raw.get("y"), 0.0, 1.0, 0.2),
+            "zoom": clamp_float(crop_raw.get("zoom"), 0.5, 3.0, 1.0),
+        },
+        "pack_sprites": pack_sprites,
+        "default_sprite_path": pack_sprites[0]["path"] if pack_sprites else "",
+    }
+
+
+def _open_readonly_sqlite(db_path: Path) -> sqlite3.Connection:
+    try:
+        return sqlite3.connect(f"file:{db_path.resolve().as_posix()}?mode=ro", uri=True, timeout=1.5)
+    except sqlite3.Error:
+        return sqlite3.connect(str(db_path), timeout=1.5)
+
+
+def _load_host_characters_from_sqlite(db_path: Path) -> list[dict[str, Any]]:
+    """只读读取宿主 data/shinsekai.db 中的 characters 表。"""
+    if not db_path.is_file():
+        return []
+    items: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    conn: sqlite3.Connection | None = None
+    try:
+        conn = _open_readonly_sqlite(db_path)
+        rows = conn.execute(
+            "SELECT id, name, sprite_prefix, is_builtin, payload_json "
+            "FROM characters ORDER BY pinned DESC, is_builtin ASC, sort_order ASC, id ASC"
+        ).fetchall()
+        for row_id, row_name, row_prefix, row_builtin, payload_json in rows:
+            try:
+                parsed = json.loads(str(payload_json or "{}"))
+            except (TypeError, ValueError):
+                continue
+            if not isinstance(parsed, Mapping):
+                continue
+            merged = dict(parsed)
+            merged.setdefault("id", row_id)
+            merged.setdefault("name", row_name)
+            merged.setdefault("sprite_prefix", row_prefix)
+            merged.setdefault("is_builtin", bool(row_builtin))
+            normalized = _normalize_host_character_entry(merged)
+            if normalized is None or normalized["name"] in seen:
+                continue
+            seen.add(normalized["name"])
+            items.append(normalized)
+    except (sqlite3.Error, OSError, ValueError):
+        logger.debug("nanami_world: 读取宿主 SQLite 角色库失败: %s", db_path, exc_info=True)
+        return []
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except sqlite3.Error:
+                pass
+    return items
 
 
 class WorldEngine:
@@ -899,15 +981,43 @@ class WorldEngine:
                 merged[k] = copy.deepcopy(v)
             return merged
 
+    def _candidate_host_data_dirs(self) -> list[Path]:
+        candidates: list[Path] = [self._project_root / "data"]
+        if self._data_root.parent.name == "plugins":
+            candidates.append(self._data_root.parent.parent)
+        try:
+            if self._project_root.resolve() == Path.cwd().resolve():
+                candidates.append(Path("data"))
+        except OSError:
+            pass
+        deduped: list[Path] = []
+        seen: set[Path] = set()
+        for cand in candidates:
+            try:
+                resolved = cand.resolve()
+            except OSError:
+                resolved = cand
+            if resolved in seen:
+                continue
+            seen.add(resolved)
+            deduped.append(cand)
+        return deduped
+
     def list_host_characters(self) -> list[dict[str, Any]]:
-        """只读读取宿主 data/config/characters.yaml（含立绘路径与情绪标签）。"""
-        candidates = [
-            self._project_root / "data" / "config" / "characters.yaml",
-            Path("data/config/characters.yaml"),
-        ]
+        """只读读取宿主角色库（优先 data/shinsekai.db，回退 data/config/characters.yaml）。"""
+        data_dirs = self._candidate_host_data_dirs()
+
+        # 1. 新版宿主统一 SQLite 存储（data/shinsekai.db）
+        for data_dir in data_dirs:
+            db_items = _load_host_characters_from_sqlite(data_dir / "shinsekai.db")
+            if db_items:
+                return db_items
+
+        # 2. 旧版 YAML 存储（data/config/characters.yaml）
         items: list[dict[str, Any]] = []
         seen: set[str] = set()
-        for cfg_path in candidates:
+        for data_dir in data_dirs:
+            cfg_path = data_dir / "config" / "characters.yaml"
             if not cfg_path.is_file():
                 continue
             try:
@@ -925,46 +1035,73 @@ class WorldEngine:
                 for entry in parsed:
                     if not isinstance(entry, Mapping):
                         continue
-                    name = str(entry.get("name") or "").strip()
-                    if not name or name in seen:
+                    normalized = _normalize_host_character_entry(entry)
+                    if normalized is None or normalized["name"] in seen:
                         continue
-                    seen.add(name)
-                    pack_sprites = _build_pack_sprites(
-                        entry.get("sprites"),
-                        str(entry.get("emotion_tags") or ""),
-                    )
-                    crop_raw = entry.get("portrait_crop") if isinstance(entry.get("portrait_crop"), Mapping) else {}
-                    items.append({
-                        "name": name,
-                        "color": str(entry.get("color") or "#e8a2b8").strip(),
-                        "brief": str(entry.get("character_brief") or entry.get("brief") or "").strip(),
-                        "setting": str(entry.get("character_setting") or entry.get("setting") or "").strip()[:1600],
-                        "emotion_tags": str(entry.get("emotion_tags") or "").strip(),
-                        "portrait_crop": {
-                            "x": clamp_float(crop_raw.get("x"), 0.0, 1.0, 0.5),
-                            "y": clamp_float(crop_raw.get("y"), 0.0, 1.0, 0.2),
-                            "zoom": clamp_float(crop_raw.get("zoom"), 0.5, 3.0, 1.0),
-                        },
-                        "pack_sprites": pack_sprites,
-                        "default_sprite_path": pack_sprites[0]["path"] if pack_sprites else "",
-                    })
+                    seen.add(normalized["name"])
+                    items.append(normalized)
             if items:
                 return items
         return items
 
+    def get_host_self_persona(self) -> dict[str, str] | None:
+        """只读读取宿主中内置自设（__self__）的简介与设定，供主控角色生成参考。"""
+        for data_dir in self._candidate_host_data_dirs():
+            db_path = data_dir / "shinsekai.db"
+            if not db_path.is_file():
+                continue
+            conn: sqlite3.Connection | None = None
+            try:
+                conn = _open_readonly_sqlite(db_path)
+                row = conn.execute(
+                    "SELECT payload_json FROM characters WHERE id = '__self__' LIMIT 1"
+                ).fetchone()
+                if not row:
+                    continue
+                parsed = json.loads(str(row[0] or "{}"))
+                if not isinstance(parsed, Mapping):
+                    continue
+                brief = str(parsed.get("character_brief") or "").strip()
+                setting = str(parsed.get("character_setting") or "").strip()[:1600]
+                if brief or setting:
+                    return {
+                        "name": str(parsed.get("name") or "自设").strip() or "自设",
+                        "brief": brief,
+                        "setting": setting,
+                    }
+            except (sqlite3.Error, OSError, ValueError):
+                logger.debug("nanami_world: 读取宿主自设失败: %s", db_path, exc_info=True)
+            finally:
+                if conn is not None:
+                    try:
+                        conn.close()
+                    except sqlite3.Error:
+                        pass
+        return None
+
     def _host_sprite_data_url(self, rel_path: str) -> str:
-        rel = str(rel_path or "").strip().lstrip("/\\")
+        rel = str(rel_path or "").strip().replace("\\", "/").lstrip("/")
         if not rel:
             return ""
         cached = self._host_sprite_cache.get(rel)
         if cached is not None:
             return cached
-        roots = [
+        roots: list[Path] = [
             (self._project_root / "data").resolve(),
             self._project_root.resolve(),
-            (Path.cwd() / "data").resolve(),
-            Path.cwd().resolve(),
         ]
+        if self._data_root.parent.name == "plugins":
+            host_data = self._data_root.parent.parent.resolve()
+            roots.append(host_data)
+            roots.append(host_data.parent.resolve())
+        try:
+            if self._project_root.resolve() == Path.cwd().resolve():
+                roots.extend([
+                    (Path.cwd() / "data").resolve(),
+                    Path.cwd().resolve(),
+                ])
+        except OSError:
+            pass
         for root in roots:
             candidate = (root / rel).resolve()
             if root not in candidate.parents and candidate != root:
@@ -4155,6 +4292,15 @@ class WorldEngine:
                         if sib_key == char_key:
                             sib["appearance"] = copy.deepcopy(actor["appearance"])
                             sib["map_style"] = actor["map_style"]
+            elif actor.get("is_player"):
+                self._world.setdefault("character_appearances", {})[PLAYER_APPEARANCE_KEY] = {
+                    "appearance": copy.deepcopy(actor["appearance"]),
+                    "map_style": actor["map_style"],
+                }
+                for sib_id, sib in self._world["actors"].items():
+                    if sib_id != actor_id and sib.get("is_player"):
+                        sib["appearance"] = copy.deepcopy(actor["appearance"])
+                        sib["map_style"] = actor["map_style"]
             self._append_event_locked(
                 "actor_appearance_changed",
                 actor_id=actor_id,
@@ -6229,6 +6375,26 @@ class WorldEngine:
                 return sandbox_id
             return base_id
 
+    def _default_player_appearance_locked(self) -> tuple[dict[str, Any], str]:
+        presets = self._world.get("character_appearances") or {}
+        rec = presets.get(PLAYER_APPEARANCE_KEY)
+        if isinstance(rec, Mapping) and isinstance(rec.get("appearance"), Mapping):
+            ms = str(rec.get("map_style") or "").strip().lower()
+            return copy.deepcopy(dict(rec["appearance"])), (ms if ms in MAP_STYLES else "doll")
+        for existing in (self._world.get("actors") or {}).values():
+            if existing.get("is_player") and isinstance(existing.get("appearance"), Mapping):
+                ms = str(existing.get("map_style") or "").strip().lower()
+                return copy.deepcopy(dict(existing["appearance"])), (ms if ms in MAP_STYLES else "doll")
+        return {
+            "hair_style": "short",
+            "hair_color": "#4f6d9a",
+            "outfit_style": "jacket",
+            "outfit_color": "#3d85c6",
+            "skin": "#ffe2cf",
+            "eye_color": "#2f5d8a",
+            "accessory": "badge",
+        }, "doll"
+
     def ensure_player_avatar(self, *, space_id: str = "", name: str = "你") -> dict[str, Any]:
         """在当前空间确保存在独立的主控「玩家」像素小人（不受 AI 自主心跳接管）。"""
         with self._lock:
@@ -6256,6 +6422,7 @@ class WorldEngine:
                 preferred_y=max(space.get("wall_rows", 0), space["height"] // 2),
                 ignore_actor_id=pid,
             )
+            p_app, p_style = self._default_player_appearance_locked()
             player = normalize_actor({
                 "actor_id": pid,
                 "name": clip_text(name, 20, "你"),
@@ -6264,15 +6431,8 @@ class WorldEngine:
                 "x": tx,
                 "y": ty,
                 "facing": "down",
-                "appearance": {
-                    "hair_style": "short",
-                    "hair_color": "#4f6d9a",
-                    "outfit_style": "jacket",
-                    "outfit_color": "#3d85c6",
-                    "skin_color": "#ffe2cf",
-                    "eye_color": "#2f5d8a",
-                    "accessory": "badge",
-                },
+                "map_style": p_style,
+                "appearance": p_app,
                 "sprite": {
                     "mode": "pixel_grid",
                     "accent_color": "#7cd4ff",
