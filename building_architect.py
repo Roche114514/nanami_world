@@ -558,6 +558,7 @@ def populate_multiroom_floor(
                 palette_id=pal,
                 theme_key=resolved_theme,
             )
+            door_bp["traits"]["portal"]["room_zone_id"] = plan["rooms"][d_info["room_idx"]]["room_id"]
             dent = engine.place_ephemeral_entity(space_id, door_bp, x=ix, y=iy)
             interior_door_ids.append(dent["entity_id"])
             for ox, oy in ((0, -1), (0, 1), (-1, 0), (1, 0)):

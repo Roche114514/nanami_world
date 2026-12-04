@@ -118,7 +118,7 @@ class LiveSimulationTests(unittest.TestCase):
         street = self.engine.create_space(name="街道", width=28, height=15, wall_rows=0)["space_id"]
         nanami = self.engine.import_actor(name="七海千秋", space_id=street, x=4, y=7)["actor_id"]
         hinata = self.engine.import_actor(name="日向创", space_id=street, x=13, y=7)["actor_id"]
-        bed = self.engine.place_from_blueprint("default_cat_cushion", street, 14, 7)
+        bed = self.engine.place_from_blueprint("default_bed", street, 14, 7)
         self.engine.execute_act(hinata, bed["entity_id"], "rest")
         with patch("plugins.nanami_world.world_chat.text_compiler._ask_llm_json",
                    return_value={"intent": "……那，我这就过去。", "world_actions": []}), \
@@ -685,7 +685,9 @@ class LiveSimulationTests(unittest.TestCase):
             "tags": ["furniture", "sofa", "rest"],
         })
         self.assertEqual(cafe_sofa_bp["traits"]["restable"]["rest_mode"], "sit")
-        self.assertEqual(self.engine.all_blueprints()["default_sofa"]["traits"]["restable"]["rest_mode"], "sleep")
+        default_sofa = self.engine.all_blueprints()["default_sofa"]["traits"]["restable"]
+        self.assertEqual(default_sofa["rest_mode"], "sit")
+        self.assertTrue(default_sofa["fallback_sleep"])
 
         room = self.engine.create_space(name="自习休眠测试", width=12, height=10, wall_rows=0)["space_id"]
         saved_cafe_sofa = self.engine.save_blueprint(cafe_sofa_bp)

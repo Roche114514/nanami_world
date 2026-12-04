@@ -217,13 +217,22 @@ class CognitiveEngine:
         )
         profile = percept["behavior_profile"]
         scene["percept"] = percept
+        scene["bed_conflict_llm"] = use_llm
+        scene["persona_dir"] = settings.persona_data_dir
         scene["schedule"] = schedule.build_actor_schedule(
             actor,
             profile,
             percept,
             scene.get("realm_buildings") or (),
             home_space_id=str(scene.get("home_space_id") or ""),
+            home_assignment=scene.get("home_assignment"),
         )
+        home = scene.get("home_assignment") or {}
+        home_zone = scene.get("home_zone")
+        if home_zone:
+            home_sid = home["space_id"]
+            known = state["zones"].setdefault(f"{home_sid}:{home_zone['zone_id']}", {})
+            known.update(home_zone, space=home_sid)
         focus = {e["entity_id"] for e in percept["focused_entities"]}
         self._observe_position(state, scene, scene.get("walked") or [(actor["x"], actor["y"])])
         self._observe_entities(state, scene, focus)
@@ -604,6 +613,22 @@ class CognitiveEngine:
             awake_rest = True
             goal, drive, thought = "停下来歇一会儿", "rest", ""
             state["arbitration"] = "生理稳态主导"
+        elif (_needs_sleep(scene) and not external_wake_active and not committed_protected
+              and (curfew_sleeping_home or (home_zone
+                   and (vit["sleep_pressure"] >= 0.72 or not scene.get("joint_visit"))
+                   and (sid == home["space_id"] or vit["sleep_pressure"] >= 0.72
+                        or clock_now_h >= 23.5 or clock_now_h < 6.5)))):
+            goal, drive, thought = f"回「{home['display_name']}」休息", "rest", ""
+            state["arbitration"] = "生理稳态主导"
+            if sid == home["space_id"]:
+                status, logs = self._sleep_activity(state, scene)
+                awake_rest = status == "awake_rest"
+                thought = state.pop("bed_conflict_thought", "")
+            else:
+                self._ensure_portal_known(state, scene, home["space_id"], "direct", now)
+                hop = self._portal_graph_next_hop(state["portals"], sid, home["space_id"])
+                if hop:
+                    status, logs = self._cross_portal(state, scene, hop[0])
         elif vit["disengaged"]:
             goal, drive, thought = "独自待一会儿", "calm", "想安静一下。"
             state["arbitration"] = "生理稳态主导"
@@ -679,6 +704,10 @@ class CognitiveEngine:
                 elif status == "waiting":
                     goal = "等对方方便时交谈"
                 thought = ""
+                if status == "awake_rest":
+                    awake_rest = True
+                    status = "done"
+                thought = state.pop("bed_conflict_thought", thought)
                 if status == "blocked" and not picked.get("dialogue_reunion"):
                     state["blocked"][picked["key"]] = state["step"] + 10
                     if picked["kind"] in ("social", "seek_peer"):
@@ -705,7 +734,7 @@ class CognitiveEngine:
                 goal, drive, thought = ("留意周围" if directed_cast or waiting_for_privacy else "四处观察"), "explore", ""
         state["active_intention"] = intention
         if "engage" in scene:
-            thought = state.pop("reflection_thought", "")
+            thought = state.pop("reflection_thought", thought)
         if scene.get("opaque_minds") or (picked and picked.get("covert_directive_id")):
             thought = ""
             if picked and picked.get("covert_directive_id"):
@@ -1584,6 +1613,7 @@ class CognitiveEngine:
                         gift = spare[0]
                         add("gift", pid, "social", f"把「{gift['name']}」送给{peer['name']}", peer["x"], peer["y"],
                             3.1 + float(edge.get("warmth", 0.45)), 0, item_id=gift["entity_id"])
+        sleep_beds = None
         for ent in scene["visible"]:
             eid = ent["entity_id"]
             board = _is_notice_board(ent, space)
@@ -1608,8 +1638,13 @@ class CognitiveEngine:
                 is_seat = action == "rest" and _is_seat_entity(ent)
                 if is_seat and (in_night_curfew or vitals["sleep_pressure"] >= 0.72):
                     continue
-                if action == "rest" and not is_seat and not _needs_sleep(scene):
-                    continue
+                if action == "rest" and not is_seat:
+                    if not _needs_sleep(scene):
+                        continue
+                    if sleep_beds is None:
+                        sleep_beds = {bed["entity_id"] for bed in self.engine.sleep_options(actor["actor_id"])["beds"]}
+                    if eid not in sleep_beds:
+                        continue
                 if action == "rest" and in_night_curfew and home_sid and space.get("space_kind") == "town" and vitals["energy"] >= 0.22 and vitals["sleep_pressure"] < 0.85:
                     continue
                 if action == "rest" and not is_seat and in_night_curfew and home_sid and sid == home_sid and self._level(state, "action", "rest", now) < 1.5:
@@ -1849,6 +1884,10 @@ class CognitiveEngine:
             if now - last_crossed >= 1.0:
                 alternating.clear()
         cur_zone = (self.engine.get_zone_at(space, ax, ay) or {}).get("zone_id", "")
+        home_zone = (scene.get("home_assignment") or {}).get("zone_id") if sid == scene.get("home_space_id") else ""
+        private_zones = {z["zone_id"] for z in space.get("zones", ())
+                         if (z.get("zone_usage") in ("private", "dorm") or z.get("key_tag"))
+                         and z["zone_id"] not in (home_zone, cur_zone)}
         frontiers = []
         offsets = ((0, 8), (8, 0), (0, -8), (-8, 0), (6, 6), (-6, 6), (6, -6), (-6, -6))
         if "engage" in scene and space.get("space_kind") == "town":
@@ -1857,6 +1896,8 @@ class CognitiveEngine:
             x = max(0, min(space["width"] - 1, ax + dx))
             y = max(space["wall_rows"], min(space["height"] - 1, ay + dy))
             if max(abs(x - ax), abs(y - ay)) < 4:
+                continue
+            if (self.engine.get_zone_at(space, x, y) or {}).get("zone_id") in private_zones:
                 continue
             block = f"{sid}:{x // 4}:{y // 4}"
             if block in alternating:
@@ -1870,7 +1911,7 @@ class CognitiveEngine:
                 novelty = raw_novelty
             frontiers.append((x, y, f"{x}:{y}", "沿陌生街道走一走", novelty))
         for zone in state["zones"].values():
-            if zone["space"] != sid:
+            if zone["space"] != sid or zone["zone_id"] in private_zones:
                 continue
             x, y = zone["x"] + zone["w"] // 2, zone["y"] + zone["h"] // 2
             if f"{sid}:{x // 4}:{y // 4}" in alternating:
@@ -2247,7 +2288,24 @@ class CognitiveEngine:
         peer = next((p for p in scene["actors"] if p["actor_id"] == target), None)
         if peer is None:
             return "blocked", []
-        status, logs = self._walk(scene, state, peer["x"], peer["y"], 1)
+        actor = scene["actor"]
+        door = self.engine.locked_door_to_peer(actor["actor_id"], target)
+        if door:
+            key = f"knock:{door['entity_id']}"
+            if key in state["blocked"]:
+                return "blocked", []
+            status, logs = self._walk(scene, state, door["x"], door["y"], 1, cardinal=True)
+            if status != "ready":
+                return status, logs
+            opened, line = self.engine.cognitive_act(actor["actor_id"], actor["space_id"], door["entity_id"], "knock",
+                                                    persona_dir=scene.get("persona_dir", ""))
+            state["blocked"][key] = state["step"] + 10
+            return ("progress" if opened else "blocked"), [line] if line else []
+        zone = self.engine.get_zone_at(scene["space"], peer["x"], peer["y"]) or {}
+        region = None
+        if zone.get("key_tag") or zone.get("zone_usage") in ("private", "dorm"):
+            region = (zone["x"], zone["y"], zone["x"] + zone["w"] - 1, zone["y"] + zone["h"] - 1)
+        status, logs = self._walk(scene, state, peer["x"], peer["y"], 1, region=region)
         if status != "ready":
             return status, logs
         if peer.get("posture") == "resting":
@@ -2361,24 +2419,13 @@ class CognitiveEngine:
         ]
         planned_rest = drive == "rest" and self._is_agreed_arrival(intention)
         agreed_rest = planned_rest and self._place_is_lodging(str(intention.get("target") or ""), scene)
-        if agreed_rest:
-            beds = [(e, action) for e, action in options if not _is_seat_entity(e) and "bedroom" in e.get("tags", ())]
-            if beds:
-                options = beds
-            else:
-                status, logs = self._look_for_bed(intention, state, scene)
-                if status == "progress":
-                    return status, logs
-                sleep_beds = [(e, action) for e, action in options if not _is_seat_entity(e)]
-                if sleep_beds:
-                    options = sleep_beds
-        elif drive == "rest":
-            if planned_rest or _needs_sleep(scene):
-                sleep_beds = [(e, action) for e, action in options if not _is_seat_entity(e)]
-                if sleep_beds:
-                    options = sleep_beds
-            else:
-                options = [(e, action) for e, action in options if _is_seat_entity(e)]
+        if drive == "rest":
+            if agreed_rest or (scene["space"]["space_id"] == scene.get("home_space_id") and _needs_sleep(scene)):
+                status, logs = self._sleep_activity(state, scene)
+                if agreed_rest and status == "done":
+                    state["agreed_rest_until"] = scene["minutes"] + 3
+                return status, logs
+            options = [(e, action) for e, action in options if _is_seat_entity(e)]
         if drive == "social":
             options = [(e, action) for e in scene["visible"] for domain, action in self._affordances(e, scene["space"])
                        if domain == "food"]
@@ -2403,23 +2450,92 @@ class CognitiveEngine:
             return "done", [message]
         return "done", []
 
-    def _look_for_bed(
-        self, intention: dict[str, Any], state: dict[str, Any], scene: dict[str, Any],
-    ) -> tuple[str, list[str]]:
-        space = scene["space"]
-        w, h = space["width"], space["height"]
-        # Check both sides beyond the entrance without assuming furniture locations.
-        waypoints = ((w // 2, h // 2), (w // 4, h // 4), (w * 3 // 4, h // 4),
-                     (w * 3 // 4, h * 3 // 4), (w // 4, h * 3 // 4))
-        index = intention.get("bed_search_index", 0)
-        while index < len(waypoints):
-            x, y = waypoints[index]
-            status, logs = self._walk(scene, state, x, max(y, space["wall_rows"]), 1)
-            if status == "progress":
-                return status, logs
-            index += 1
-            intention["bed_search_index"] = index
-        return "done", []
+    @staticmethod
+    def bed_conflict_rule(profile: Mapping[str, Any], edge: Mapping[str, Any], sleep_pressure: float) -> str:
+        score = (1.25 * sleep_pressure + 0.25 * profile.get("effortful_control", 0.5)
+                 - 0.50 * profile.get("social_avoidance", 0.5) - 0.40 * profile.get("safety_need", 0.5)
+                 - 0.25 * profile.get("relatedness_need", 0.5) - 0.30 * edge.get("warmth", 0.45))
+        if edge.get("attitude_stance") in ("cold", "guarded"):
+            score -= 0.25
+        return "wake" if score >= 0.40 else "yield"
+
+    def _ask_bed_conflict(self, prompt: str) -> dict[str, Any] | None:
+        try:
+            return text_compiler._ask_llm_json(
+                '决定是否礼貌叫醒占了住处床位的人，或让对方继续睡。只输出 JSON {"choice":"wake|yield","line":"一句短话"}。',
+                prompt, adapter_provider=self.adapter_provider, timeout_sec=8.0, max_tokens=96,
+            )
+        except Exception:
+            logger.debug("nanami_world: 床位决策失败，沿用本地判断", exc_info=True)
+            return None
+
+    def _sleep_activity(self, state: dict[str, Any], scene: dict[str, Any]) -> tuple[str, list[str]]:
+        actor = scene["actor"]
+        aid, now = actor["actor_id"], scene["minutes"]
+        options = self.engine.sleep_options(aid)
+        fallback = state.get("sleep_fallback_target")
+        if not any(ent["entity_id"] == fallback for ent in options["beds"] + options["sofas"]):
+            state.pop("sleep_fallback_target", None)
+            fallback = None
+        if options["entry"] and not fallback:
+            return self._walk(scene, state, *options["entry"], 0)
+        logs = []
+        conflict = options["conflict"]
+        if conflict:
+            bed, occupant = conflict
+            cache = state.setdefault("bed_conflict_choices", {})
+            for key in list(cache):
+                if cache[key] <= now:
+                    del cache[key]
+            key = f"{bed['entity_id']}:{occupant['actor_id']}"
+            if key not in cache:
+                host = occupant.get("host_character") or occupant["name"]
+                relations = persona_bridge.read_actor_relations(
+                    self.project_root, actor.get("host_character") or actor["name"], space_id=scene["realm"],
+                    world_data_root=self.engine.data_root, custom_persona_dir=scene.get("persona_dir", ""),
+                    known_actors=[host], isolated_persona=bool(scene.get("isolated_persona")),
+                )
+                edge = relations.get("user" if occupant.get("is_player") else f"char:{host}", {})
+                pressure = actor["vitals"]["sleep_pressure"]
+                choice = self.bed_conflict_rule(scene["percept"]["behavior_profile"], edge, pressure)
+                line = ""
+                request = scene.get("request_bed_conflict")
+                parsed = None
+                if request or scene.get("bed_conflict_llm"):
+                    prompt = (f"{scene['percept']['prompt_block']}\n床位：{bed['name']}。睡着的人：{occupant['name']}。"
+                              f"\n关系：{edge}\n困意：{pressure:.2f}，精力：{actor['vitals']['energy']:.2f}")
+                    if request:
+                        ready, parsed = request(key, prompt)
+                        if not ready:
+                            return "progress", []
+                    else:
+                        parsed = self._ask_bed_conflict(prompt)
+                    if isinstance(parsed, dict) and parsed.get("choice") in ("wake", "yield"):
+                        choice, line = parsed["choice"], str(parsed.get("line") or "")[:80]
+                cache[key] = now + 60
+                line = line or ("能起来一下吗？我想用这张床。" if choice == "wake" else "让对方再睡一会儿吧。")
+                if self.engine.resolve_bed_conflict(aid, bed["entity_id"], occupant["actor_id"], choice, line):
+                    logs.append(line)
+                    if choice == "wake":
+                        options = self.engine.sleep_options(aid)
+                    else:
+                        state["bed_conflict_thought"] = line
+        if options["beds"]:
+            target, action = options["beds"][0], "rest"
+        elif options["sofas"]:
+            target, action = options["sofas"][0], "rest_fallback"
+        else:
+            if actor.get("posture") == "sitting" and actor.get("resting_on_id"):
+                self.engine.cognitive_act(aid, actor["space_id"], actor["resting_on_id"], "leave_rest")
+            return "awake_rest", logs
+        home = scene.get("home_assignment") or {}
+        zone = self.engine.get_zone_at(scene["space"], target["x"], target["y"]) or {}
+        if home.get("zone_id") and zone.get("zone_id") != home["zone_id"]:
+            state["sleep_fallback_target"] = target["entity_id"]
+        status, feedback = self._use_entity(state, scene, target, "rest", action, planned_sleep=True)
+        if status != "progress":
+            state.pop("sleep_fallback_target", None)
+        return status, logs + feedback
 
     def _use_entity(
         self, state: dict[str, Any], scene: dict[str, Any], entity: dict[str, Any], drive: str, action: str,
@@ -2427,10 +2543,12 @@ class CognitiveEngine:
     ) -> tuple[str, list[str]]:
         actor, space, now = scene["actor"], scene["space"], scene["minutes"]
         eid = entity["entity_id"]
-        sleeping_here = action == "rest" and not _is_seat_entity(entity)
+        sleeping_here = action == "rest_fallback" or (action == "rest" and not _is_seat_entity(entity))
         if sleeping_here and not (planned_sleep or _needs_sleep(scene)):
             return "blocked", []
         is_vis = any(e["entity_id"] == eid for e in scene["visible"])
+        if sleeping_here and (actor["x"], actor["y"]) != (entity["x"], entity["y"]):
+            return self._walk(scene, state, entity["x"], entity["y"], 0)
         if entity.get("parent_id") != f"actor:{actor['actor_id']}" and (
             self.engine.chebyshev_distance(actor, entity) > 1 or not is_vis
         ):

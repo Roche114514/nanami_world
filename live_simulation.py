@@ -6,7 +6,7 @@ import logging
 import threading
 import time
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -25,7 +25,7 @@ _STEP_SECONDS = 0.035
 _DOMAINS = frozenset({"food", "game", "reading", "rest", "social", "explore", "notice", "hobby", "music", "curiosity"})
 _ACTION_SECONDS = {
     "read": 4, "write": 4, "consume": 9, "rest": 2, "open": 1.2, "turn_on": 0.8,
-    "interact": 16,
+    "interact": 16, "rest_fallback": 2,
 }
 
 
@@ -48,6 +48,7 @@ class LiveActor:
     reflection_at: float = 0.0
     last_plan_at: float = 0.0
     reflecting: bool = False
+    bed_conflict: tuple[str, Future[dict[str, Any] | None]] | None = None
     packet: dict[str, Any] | None = None
     reflection_log: list[dict[str, str]] = field(default_factory=list)
     route_id: int = 0
@@ -957,6 +958,7 @@ class LiveSimulation:
                 if packet and packet["realm"] == scene["realm"]:
                     scene["modulation"] = packet
                 scene["request_reflection"] = lambda brief: self._request(aid, actor, brief)
+                scene["request_bed_conflict"] = lambda key, prompt: self._request_bed_conflict(actor, key, prompt)
             decision = {}
             order_status = ""
             if order:
@@ -1108,6 +1110,28 @@ class LiveSimulation:
             actor.route.pop(0)
             delay = 1 / (actor.walk_speed * actor.speed) if actor.route and actor.speed else 0
             actor.next_at = max(now, actor.next_at + delay) if delay else now if actor.speed else 0
+
+    def _request_bed_conflict(self, actor: LiveActor, key: str, prompt: str) -> tuple[bool, dict[str, Any] | None]:
+        with self._lock:
+            pending = actor.bed_conflict
+            if pending and pending[0] == key:
+                if not pending[1].done():
+                    return False, None
+                actor.bed_conflict = None
+                return True, None if pending[1].cancelled() else pending[1].result()
+            if self._stop.is_set() or self._outstanding >= 4:
+                return True, None
+            job = self._workers.submit(self.cognition._ask_bed_conflict, prompt)
+            actor.bed_conflict = key, job
+            self._outstanding += 1
+        if pending:
+            pending[1].cancel()
+        job.add_done_callback(self._finish_bed_conflict_request)
+        return False, None
+
+    def _finish_bed_conflict_request(self, _job: Future) -> None:
+        with self._lock:
+            self._outstanding -= 1
 
     def _request(self, aid: str, actor: LiveActor, brief: dict[str, Any]) -> None:
         now = time.monotonic()

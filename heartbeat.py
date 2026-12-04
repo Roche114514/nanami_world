@@ -822,32 +822,19 @@ class WorldHeartbeat:
             (sleep_p >= 0.45 or energy <= 0.60) if is_late_night
             else (sleep_p >= (0.85 if is_daytime else 0.62))
         )
-        if need_sleep and actor.get("posture") != "resting":
-            free_beds = [
-                e for e in vis
-                if "restable" in (e.get("traits") or {})
-                and (e.get("traits") or {})["restable"].get("occupied_by") is None
-                and schema.infer_rest_mode(
-                    (e.get("traits") or {}).get("restable"),
-                    name=str(e.get("name") or ""),
-                    tags=e.get("tags") or (),
-                ) != "sit"
-            ]
-            if free_beds:
-                free_beds.sort(
-                    key=lambda e: float(((e.get("traits") or {}).get("restable") or {}).get("comfort") or 0.7),
-                    reverse=True,
-                )
-                bed = free_beds[0]
-                return {
-                    "goal": f"去「{bed['name']}」{'睡觉' if is_late_night else '歇一会'}",
-                    "drive": "rest",
-                    "thought": f"{'夜深了' if is_late_night else '有点困了'}，去「{bed['name']}」{'睡一觉' if is_late_night else '休息一会儿'}。",
-                    "emotion": "困倦",
-                    "target_id": bed["entity_id"],
-                    "actions": [{"tool": "world_act", "entity_id": bed["entity_id"], "action": "rest"}],
-                    "record_thought_in_chat": True,
-                }
+        if (need_sleep or hour >= 23.5 or hour < 6.5) and actor.get("posture") != "resting":
+            options = self._engine.sleep_options(aid)
+            plan = {"goal": "停下来歇一会儿", "drive": "rest", "emotion": "困倦"}
+            if options["entry"]:
+                x, y = options["entry"]
+                return {**plan, "goal": "回到住处分区", "actions": [{"tool": "world_move", "x": x, "y": y}]}
+            targets = options["beds"] or options["sofas"]
+            if targets:
+                target = targets[0]
+                return {**plan, "goal": f"去「{target['name']}」休息", "target_id": target["entity_id"],
+                        "actions": [{"tool": "world_act", "entity_id": target["entity_id"],
+                                     "action": "rest" if options["beds"] else "rest_fallback"}]}
+            return {**plan, "awake_rest": True}
 
         # 3. 休息恢复够了自动起身（深夜保持安睡，天亮或精神恢复后才起）；否则继续安睡
         if actor.get("posture") == "resting":

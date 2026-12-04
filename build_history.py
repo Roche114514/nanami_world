@@ -14,7 +14,8 @@ if TYPE_CHECKING:
     from .engine import WorldEngine
 
 _MISSING = object()
-_ACTOR_FIELDS = ("space_id", "x", "y", "holding_id", "resting_on_id", "posture")
+_ACTOR_FIELDS = ("space_id", "x", "y", "holding_id", "resting_on_id", "posture",
+                 "home_spaces", "home_zones", "home_beds")
 
 
 def build_action(
@@ -38,17 +39,17 @@ def build_action(
     return decorate
 
 
-def capture_build_state(world: dict[str, Any], spaces: set[str], actor_ids: set[str] | None = None) -> dict[str, Any]:
+def capture_build_state(world: dict[str, Any], spaces: set[str]) -> dict[str, Any]:
     # Keep full space dictionaries so every relief layer moves with its terrain edit.
-    entities = {eid: ent for eid, ent in world["entities"].items() if ent["space_id"] in spaces}
+    # A residence edit can revoke an old key currently carried on another floor.
+    entities = {eid: ent for eid, ent in world["entities"].items()
+                if ent["space_id"] in spaces or ent.get("room_key_owner_id")}
     return deepcopy({
         "spaces": {sid: world["spaces"][sid] for sid in spaces if sid in world["spaces"]},
         "entities": entities,
         "actors": {
             aid: {field: actor[field] for field in _ACTOR_FIELDS if field in actor}
             for aid, actor in world["actors"].items()
-            if actor["space_id"] in spaces or aid in (actor_ids or ())
-            or actor.get("holding_id") in entities or actor.get("resting_on_id") in entities
         },
         "key_loans": world["key_loans"],
     })

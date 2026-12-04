@@ -111,15 +111,14 @@ def _ok_with_snap(
                     "circadian_phase": str(l0_now.get("circadian_phase") or "daytime"),
                 }
                 if not act.get("is_player"):
-                    realm_sp = next((s for s in (snap.get("spaces") or ()) if s.get("space_id") == realm_sid), {})
-                    realm_buildings = realm_sp.get("buildings") or ()
-                    home_sid = str(act.get("resolved_home_space_id") or engine.get_actor_home_space(aid, eff_sid))
+                    realm_buildings = engine.list_realm_buildings(eff_sid)
+                    home = engine.get_actor_home_assignment(aid, eff_sid)
                     sched = schedule.build_actor_schedule(
                         act,
                         l0_now.get("behavior_profile") or {},
                         l0_now,
                         realm_buildings,
-                        home_space_id=home_sid,
+                        home_assignment=home,
                     )
                     s_ctx = schedule.active_schedule_context(
                         sched,
@@ -133,8 +132,10 @@ def _ok_with_snap(
                             "name": str(b.get("name") or ""),
                             "category": str(b.get("category") or ""),
                             "icon": str(b.get("icon") or "🏠"),
+                            "bed_count": b.get("bed_count", 0),
+                            "zones": b.get("zones", []),
                         }
-                        for b in realm_buildings
+                        for b in engine.list_home_candidates(eff_sid)
                         if str(b.get("interior_space_id") or "").strip()
                     ]
                     snap["active_schedule"] = {
@@ -142,6 +143,7 @@ def _ok_with_snap(
                         "active_slot_id": str((s_ctx.get("slot") or {}).get("slot_id") or ""),
                         "bio_clock": str(s_ctx.get("bio_clock") or ""),
                         "home_candidates": home_candidates,
+                        "home_assignment": home,
                     }
                 else:
                     snap["active_schedule"] = {}
@@ -384,7 +386,8 @@ def register_pages(
         elif action == "invite_puzzle":
             feedback = heartbeat.invite_to_puzzle(aid, str(v.get("target_id") or ""), eid)
         else:
-            feedback = engine.execute_act(aid, eid, action, str(v.get("target_id") or ""))
+            feedback = engine.execute_act(aid, eid, action, str(v.get("target_id") or ""),
+                                          persona_dir=settings_store.get().persona_data_dir)
         heartbeat.deliver_persona_events()
         return _snap_ok({"feedback": feedback})
 
@@ -1233,7 +1236,9 @@ def register_pages(
         zone = v.get("zone")
         if not isinstance(zone, Mapping):
             raise ValueError("请提供区域范围与设置。")
-        res = engine.upsert_space_zone(str(v.get("space_id") or ""), zone)
+        residents = v.get("resident_ids")
+        res = engine.upsert_space_zone(str(v.get("space_id") or ""), zone,
+                                       resident_ids=[str(aid) for aid in residents] if isinstance(residents, list) else None)
         return _snap_ok(res, space_id=res["space_id"])
 
     def _act_delete_space_zone(v: dict[str, Any]) -> dict[str, Any]:
@@ -1470,6 +1475,7 @@ def register_pages(
             space_id=str(v.get("space_id") or ""),
             target_kind=str(v.get("target_kind") or ""),
             target_id=str(v.get("target_id") or ""),
+            persona_dir=settings_store.get().persona_data_dir,
         )
         if res.get("kind") == "talk_actor" and _face_to_face_player(res["target_actor_id"], pid):
             heartbeat.live.hold_for_user_chat(res["target_actor_id"], 22.0)
@@ -1571,8 +1577,11 @@ def register_pages(
         if not aid:
             raise ValueError("当前没有可设置住处的角色。")
         home_sid = str(v.get("home_space_id") or "")
-        resolved = engine.set_actor_home_space(aid, home_sid, realm_space_id=sid)
-        return _snap_ok({"home_space_id": resolved}, space_id=sid)
+        resolved = engine.set_actor_home_space(aid, home_sid, realm_space_id=sid,
+                                               home_zone_id=str(v.get("home_zone_id") or ""),
+                                               home_bed_id=str(v.get("home_bed_id") or ""))
+        return _snap_ok({"home_space_id": resolved, "home_assignment": engine.get_actor_home_assignment(aid, sid)},
+                        space_id=sid)
 
     def _act_external_overlay_action(v: dict[str, Any]) -> dict[str, Any]:
         if bridge is None:

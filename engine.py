@@ -18,6 +18,7 @@ import re
 import sqlite3
 import threading
 import time
+import hashlib
 from collections import deque
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -56,6 +57,7 @@ from .schema import (
     infer_consumable_names,
     infer_rest_mode,
     inscription_is_new,
+    migrate_legacy_restable,
     normalize_actor,
     normalize_appearance,
     normalize_autonomy,
@@ -182,6 +184,9 @@ _VERB_ALIASES: dict[str, str] = {
     "place": "place",
     "放下": "place",
     "放置": "place",
+    "knock": "knock",
+    "敲门": "knock",
+    "rest_fallback": "rest_fallback",
     "open": "open",
     "打开": "open",
     "开门": "open",
@@ -631,7 +636,8 @@ class WorldEngine:
             active_aid = next(iter(actors), "")
 
         entities: dict[str, dict[str, Any]] = {}
-        for eid, ent in (raw.get("entities") or {}).items():
+        raw_entities = raw.get("entities") or {}
+        for eid, ent in raw_entities.items():
             if isinstance(ent, Mapping):
                 norm_e = self._normalize_entity_dict(ent)
                 if norm_e["space_id"] in spaces:
@@ -640,6 +646,15 @@ class WorldEngine:
         loaned_ids = {loan.get("item_id") for loan in (raw.get("key_loans") or {}).values()
                       if isinstance(loan, Mapping) and loan.get("status") == "open"}
         for aid, actor in actors.items():
+            rest_id = actor.get("resting_on_id")
+            rest_ent = entities.get(rest_id)
+            old_rest = ((raw_entities.get(rest_id) or {}).get("traits") or {}).get("restable") or {}
+            if (actor["posture"] == "resting" and rest_ent and self._entity_rest_mode(rest_ent) == "sit"
+                    and (not rest_ent["traits"]["restable"].get("fallback_sleep") or old_rest.get("rest_mode") != "sit")):
+                actor["posture"] = "sitting"
+                cognition = actor["autonomy"].get("cognition") or {}
+                for field in ("rest_started_at", "rest_started_ts", "rest_consolidated"):
+                    cognition.pop(field, None)
             held = entities.get(actor.get("holding_id"))
             if not actor.get("is_player") or not held or held["parent_id"] != f"actor:{aid}" or held["entity_id"] in loaned_ids:
                 continue
@@ -761,9 +776,10 @@ class WorldEngine:
             if isinstance(t, Mapping) and clip_text(t.get("text"), 80, "")
         ]
         realm = str(raw.get("ephemeral_realm_id") or "").strip()
-        tags = [clip_text(t, 32 if realm else 16).lower() for t in (raw.get("tags") or []) if clip_text(t, 16)][:6]
+        tags = [clip_text(t, 32 if realm or "room_key" in (raw.get("tags") or ()) else 16).lower() for t in (raw.get("tags") or []) if clip_text(t, 16)][:6]
+        raw_traits = raw.get("traits") if isinstance(raw.get("traits"), Mapping) else {}
         traits = normalize_traits(
-            raw.get("traits") if isinstance(raw.get("traits"), Mapping) else {},
+            migrate_legacy_restable(raw_traits, str(raw.get("blueprint_id") or "")),
             name=name,
             tags=tags,
         )
@@ -782,6 +798,10 @@ class WorldEngine:
             "brief": clip_text(raw.get("brief"), 60 if realm else MAX_BRIEF_CHARS, name),
             "detail": clip_text(raw.get("detail"), 180 if realm else MAX_DETAIL_CHARS, f"一件{name}。"),
             "tags": tags,
+            **({"room_key_owner_id": str(raw.get("room_key_owner_id") or ""),
+                "room_key_realm_id": str(raw.get("room_key_realm_id") or ""),
+                "room_key_zone_id": str(raw.get("room_key_zone_id") or ""),
+                "room_key_space_id": str(raw.get("room_key_space_id") or "")} if "room_key" in tags else {}),
             "parent_id": str(raw.get("parent_id") or f"space:{raw.get('space_id') or 'room_default'}"),
             "space_id": str(raw.get("space_id") or "room_default"),
             "x": int(raw.get("x") or 0),
@@ -1247,15 +1267,207 @@ class WorldEngine:
             return not bool(traits["portal"].get("is_open", False))
         return bool(ent.get("solid", False))
 
-    def _is_unlocked_interior_door_locked(self, ent: Mapping[str, Any]) -> bool:
-        pt = (ent.get("traits") or {}).get("portal")
-        if not isinstance(pt, Mapping):
+    @staticmethod
+    def _is_interior_door(ent: Mapping[str, Any]) -> bool:
+        portal = (ent.get("traits") or {}).get("portal")
+        return bool(portal is not None and not portal.get("target_space_id") and "interior_door" in ent.get("tags", ()))
+
+    def _actor_zone_id_locked(self, actor: Mapping[str, Any]) -> str:
+        zone = self.get_zone_at(self._world["spaces"].get(actor["space_id"], {}), actor["x"], actor["y"])
+        return zone["zone_id"] if zone else ""
+
+    def _has_key_locked(self, actor: Mapping[str, Any], key_tag: str) -> bool:
+        return bool(key_tag) and any(key_tag in item.get("tags", ()) and self._carries_item(actor, item)
+                                     for item in self._world["entities"].values())
+
+    def has_key(self, actor_id: str, key_tag: str) -> bool:
+        with self._lock:
+            actor = self._world["actors"].get(actor_id)
+            return bool(actor and self._has_key_locked(actor, key_tag))
+
+    def _is_unlocked_interior_door_locked(
+        self, ent: Mapping[str, Any], actor: Mapping[str, Any] | None = None,
+    ) -> bool:
+        if not self._is_interior_door(ent):
             return False
-        if str(pt.get("target_space_id") or "").strip():
-            return False
-        if bool(pt.get("is_locked", False)):
-            return False
-        return "interior_door" in (ent.get("tags") or ())
+        portal = ent["traits"]["portal"]
+        if portal.get("is_open"):
+            return True
+        if not portal.get("is_locked"):
+            return not (actor or {}).get("is_player")
+        return bool(actor and actor["space_id"] == ent["space_id"] and (
+            (portal.get("room_zone_id") and self._actor_zone_id_locked(actor) == portal["room_zone_id"])
+            or self._has_key_locked(actor, portal.get("key_tag", ""))
+        ))
+
+    def can_pass_interior_door(self, actor_id: str, entity_id: str) -> bool:
+        with self._lock:
+            ent = self._world["entities"].get(entity_id, {})
+            actor = self._world["actors"].get(actor_id)
+            return bool(actor and self._is_interior_door(ent) and actor["space_id"] == ent["space_id"] and (
+                not ent["traits"]["portal"].get("is_locked") or self._is_unlocked_interior_door_locked(ent, actor)
+            ))
+
+    def _infer_door_zone_locked(self, ent: Mapping[str, Any], preferred: str = "") -> str:
+        space = self._world["spaces"][ent["space_id"]]
+        zones = [self.get_zone_at(space, x + dx, y + dy) or {}
+                 for x, y in self._entity_cells(ent) for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))]
+        if preferred:
+            return preferred if any(z.get("zone_id") == preferred for z in zones) else ""
+        match = max(zones, key=lambda z: (z.get("zone_usage") in ("private", "dorm") or bool(z.get("key_tag")),
+                                          bool(z.get("enclosed")), bool(z)), default={})
+        return match.get("zone_id", "") if match.get("zone_usage") != "public" else ""
+
+    def _secure_room_locked(self, space: dict, zone: dict, *, force: bool = False) -> bool:
+        changed = False
+        if not zone.get("key_tag"):
+            digest = hashlib.sha256(f"{space['space_id']}:{zone['zone_id']}".encode()).hexdigest()[:20]
+            zone["key_tag"] = f"room_{digest}"
+            changed = True
+        for ent in self._world["entities"].values():
+            if ent["space_id"] != space["space_id"] or not self._is_interior_door(ent):
+                continue
+            portal = ent["traits"]["portal"]
+            bound = portal.get("room_zone_id") or self._infer_door_zone_locked(ent, zone["zone_id"])
+            if bound != zone["zone_id"]:
+                continue
+            if ((force and not portal.get("is_locked")) or "is_locked" not in portal
+                    or portal.get("key_tag") != zone["key_tag"] or portal.get("room_zone_id") != bound):
+                if not portal.get("is_locked") and not self._door_occupants_locked(ent):
+                    portal.update(is_open=False, unlock_until_min=0)
+                    ent["solid"] = True
+                portal.update(is_locked=True, room_zone_id=bound, key_tag=zone["key_tag"])
+                changed = True
+        return changed
+
+    def _sync_room_key_locked(self, actor: Mapping[str, Any], realm: str, home: Mapping[str, str]) -> bool:
+        owned = [ent for ent in self._world["entities"].values()
+                 if ent.get("room_key_owner_id") == actor["actor_id"] and ent.get("room_key_realm_id") == realm]
+        space = self._world["spaces"].get(home["space_id"], {})
+        zone = next((z for z in space.get("zones", ()) if z["zone_id"] == home["zone_id"]), {})
+        key_tag = ""
+        changed = False
+        if zone and (zone.get("zone_usage") != "public" or zone.get("key_tag")):
+            changed = self._secure_room_locked(space, zone)
+            key_tag = zone["key_tag"]
+        keep = next((item for item in owned if key_tag in item["tags"] and item.get("room_key_space_id") == home["space_id"]
+                     and item.get("room_key_zone_id") == home["zone_id"]), None)
+        remove = [item["entity_id"] for item in owned if item is not keep]
+        for eid in remove:
+            self._world["entities"].pop(eid)
+        if remove:
+            self._cancel_key_loans_locked(remove)
+        if key_tag and keep is None:
+            item = self._instantiate_blueprint_locked(
+                self._builtin_blueprints["default_brass_key"], actor["space_id"], f"keyring:{actor['actor_id']}",
+                actor["x"], actor["y"], -1,
+            )
+            item.update(name=f"{zone['name']}钥匙", tags=["key", "room_key", key_tag],
+                        brief=f"「{zone['name']}」的房间钥匙", room_key_owner_id=actor["actor_id"],
+                        room_key_realm_id=realm, room_key_space_id=home["space_id"], room_key_zone_id=home["zone_id"])
+            self._world["entities"][item["entity_id"]] = item
+            changed = True
+        return changed or bool(remove)
+
+    def _close_crossed_room_doors_locked(self, sid: str, cells: Sequence[tuple[int, int]] | None = None) -> list[str]:
+        closed = []
+        touched = set(cells) if cells is not None else None
+        for ent in self._world["entities"].values():
+            if ent["space_id"] != sid or not self._is_interior_door(ent):
+                continue
+            portal = ent["traits"]["portal"]
+            hospitality = float(portal.get("unlock_until_min") or 0)
+            if (not portal.get("is_locked") or not portal.get("is_open")
+                    or (touched is None and not hospitality)
+                    or hospitality > self._world["simulation_minutes"]
+                    or (touched is not None and not touched.intersection(self._entity_cells(ent)))
+                    or self._door_occupants_locked(ent)):
+                continue
+            portal.update(is_open=False, unlock_until_min=0)
+            ent["solid"] = True
+            self._append_event_locked("entity_state_changed", space_id=sid,
+                                      payload={"entity_id": ent["entity_id"], "is_open": False, "solid": True})
+            closed.append(ent["entity_id"])
+        return closed
+
+    def _knock_locked(self, actor: dict, door: dict, persona_dir: str = "") -> str:
+        sid = actor["space_id"]
+        portal = door["traits"]["portal"]
+        zid = portal.get("room_zone_id") or self._infer_door_zone_locked(door)
+        if portal.get("is_open") or (zid and self._actor_zone_id_locked(actor) == zid):
+            return "这边不用敲门。"
+        ok, prefix = self._walk_to_entity_locked(actor, door, cardinal=True)
+        if not ok:
+            return prefix
+        zone = next((z for z in self._world["spaces"][sid]["zones"] if z["zone_id"] == zid), {})
+        name = zone.get("name") or door["name"]
+        room = [resident for resident in self._world["actors"].values()
+                if zid and resident["space_id"] == sid and resident["actor_id"] != actor["actor_id"]
+                and resident.get("actor_status") == "active" and self._actor_zone_id_locked(resident) == zid]
+        realm = self._realm_space_id_locked(sid)
+        buildings = self._residence_buildings_locked(realm)
+        homes = schedule.automatic_residences(self._realm_residents_locked(realm), buildings, realm)
+        residents = [r for r in room if homes.get(r["actor_id"]) == (sid, zid)]
+        responders = residents or room
+        awake = [r for r in responders if r["posture"] != "resting"]
+        text = f"{actor['name']}敲了敲「{name}」的门。"
+        self._append_event_locked("door_knocked", actor_id=actor["actor_id"], space_id=sid,
+                                  payload={"entity_id": door["entity_id"], "zone_id": zid,
+                                           "resident_ids": [r["actor_id"] for r in awake]})
+        if not responders:
+            line = f"敲了敲「{name}」的门，屋里静悄悄的，好像没人。"
+        elif not awake:
+            line = f"敲了敲「{name}」的门，门内没有动静，似乎已经睡着了。"
+        else:
+            self._append_event_locked("ambient_cue", actor_id=actor["actor_id"], space_id=sid,
+                                      payload={"entity_id": door["entity_id"], "zone_id": zid, "zone_name": name,
+                                               "text": text, "cue_kind": "knock",
+                                               "witness_actor_ids": [r["actor_id"] for r in awake], "audible_actor_ids": []})
+            host = actor.get("host_character") or actor["name"]
+            willing = None
+            for resident in awake:
+                relations = persona_bridge.read_actor_relations(
+                    self.project_root, resident.get("host_character") or resident["name"], space_id=realm,
+                    world_data_root=self.data_root, known_actors=[host],
+                    custom_persona_dir=persona_dir,
+                    isolated_persona=self._is_isolated_persona_realm_locked(realm),
+                )
+                edge = relations.get("user" if actor.get("is_player") else f"char:{host}", {})
+                if (not resident["vitals"].get("disengaged") and edge.get("attitude_stance") not in ("cold", "guarded")
+                        and not edge.get("cool_off_turns")):
+                    willing = resident
+                    break
+            if willing:
+                portal.update(is_open=True, unlock_until_min=self._world["simulation_minutes"] + 4)
+                door["solid"] = False
+                line = f"{willing['name']}打开了门：「请进。」"
+                self._append_event_locked("entity_state_changed", actor_id=willing["actor_id"], space_id=sid,
+                                          payload={"entity_id": door["entity_id"], "is_open": True, "solid": False})
+            else:
+                line = f"{awake[0]['name']}隔着门说：「现在不太方便，请晚点再来。」"
+            self._append_event_locked("door_knock_response", actor_id=(willing or awake[0])["actor_id"], space_id=sid,
+                                      payload={"target_actor_id": actor["actor_id"], "text": line,
+                                               "entity_id": door["entity_id"], "opened": bool(willing)})
+        self._push_diff_locked(sid, line)
+        self._save_world_locked()
+        return prefix + line
+
+    def locked_door_to_peer(self, actor_id: str, peer_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            actor = self._world["actors"].get(actor_id)
+            peer = self._world["actors"].get(peer_id)
+            if not actor or not peer or actor["space_id"] != peer["space_id"]:
+                return None
+            zid = self._actor_zone_id_locked(peer)
+            if not zid or zid == self._actor_zone_id_locked(actor):
+                return None
+            sid = actor["space_id"]
+            doors = [ent for ent in self._world["entities"].values() if ent["space_id"] == sid
+                     and self._is_interior_door(ent) and ent["traits"]["portal"].get("room_zone_id") == zid]
+            if any(not ent["traits"]["portal"].get("is_locked")
+                   or self._is_unlocked_interior_door_locked(ent, actor) for ent in doors):
+                return None
+            return copy.deepcopy(min(doors, key=lambda ent: self.chebyshev_distance(actor, ent), default=None))
 
     def _open_interior_doors_on_path_locked(
         self,
@@ -1271,7 +1483,7 @@ class WorldEngine:
         for ent in self._world["entities"].values():
             if ent.get("space_id") != space_id or int(ent.get("z", 0)) != 0:
                 continue
-            if not self._is_unlocked_interior_door_locked(ent):
+            if not self._is_unlocked_interior_door_locked(ent, actor):
                 continue
             pt = ent["traits"]["portal"]
             if bool(pt.get("is_open", False)) and not ent.get("solid"):
@@ -1596,66 +1808,177 @@ class WorldEngine:
             self._save_world_locked()
             return self._weather_view_locked(sid)
 
-    def _resolve_actor_home_locked(self, actor: Mapping[str, Any], realm_id: str) -> str:
-        hs_map = actor.get("home_spaces") if isinstance(actor.get("home_spaces"), Mapping) else {}
-        explicit = str(hs_map.get(realm_id) or "").strip()
-        realm_buildings = self._realm_buildings_locked(realm_id)
-        valid_sids = {
-            sid for sid in self._world["spaces"]
-            if sid != realm_id and self._realm_space_id_locked(sid) == realm_id
-        }
-        return schedule.default_home_space_id(
-            str(actor.get("name") or ""),
-            str(actor.get("host_character") or ""),
-            realm_buildings,
-            explicit_home=explicit,
-            valid_space_ids=valid_sids,
-            actor_id=str(actor.get("actor_id") or ""),
-        )
+    def _residence_buildings_locked(self, realm: str) -> list[dict[str, Any]]:
+        buildings = self._realm_buildings_locked(realm)
+        by_space = {b["interior_space_id"]: b for b in buildings if b.get("interior_space_id")}
+        if not by_space:
+            return buildings
+        for sid, building in by_space.items():
+            space = self._world["spaces"].get(sid, {})
+            building["zones"] = [{**z, "bed_count": 0, "residents": []} for z in space.get("zones", ())]
+            building["bed_count"] = building["unzoned_bed_count"] = 0
+        for ent in self._world["entities"].values():
+            building = by_space.get(ent["space_id"])
+            if not building or ent["z"] < 0 or "restable" not in ent["traits"] or self._entity_rest_mode(ent) != "sleep":
+                continue
+            building["bed_count"] += 1
+            zone = self.get_zone_at(self._world["spaces"][ent["space_id"]], ent["x"], ent["y"])
+            if not zone:
+                building["unzoned_bed_count"] += 1
+                continue
+            next(z for z in building["zones"] if z["zone_id"] == zone["zone_id"])["bed_count"] += 1
+        return buildings
 
-    def get_actor_home_space(self, actor_id: str, space_id: str = "") -> str:
+    def _realm_residents_locked(self, realm: str) -> list[dict[str, Any]]:
+        key_owners = {item["room_key_owner_id"] for item in self._world["entities"].values()
+                      if item.get("room_key_realm_id") == realm}
+        return [actor for actor in self._world["actors"].values()
+                if actor.get("actor_status") != "missing" and (
+                    realm in actor.get("home_spaces", {}) or self._realm_space_id_locked(actor["space_id"]) == realm
+                    or actor["actor_id"] in key_owners
+                )]
+
+    def _resolve_actor_home_assignment_locked(
+        self, actor: Mapping[str, Any], realm: str, *,
+        buildings: list[dict[str, Any]] | None = None, assignments: dict[str, tuple[str, str]] | None = None,
+    ) -> dict[str, str]:
+        if buildings is None:
+            buildings = self._residence_buildings_locked(realm)
+        if assignments is None:
+            residents = self._realm_residents_locked(realm)
+            if not any(row["actor_id"] == actor["actor_id"] for row in residents):
+                residents.append(dict(actor))
+            assignments = schedule.automatic_residences(residents, buildings, realm)
+        sid, zid = assignments.get(actor["actor_id"], ("", ""))
+        space = self._world["spaces"].get(sid)
+        if not space or sid == realm or self._realm_space_id_locked(sid) != realm:
+            return dict.fromkeys(("space_id", "zone_id", "bed_id", "space_name", "zone_name", "display_name"), "")
+        building = next((b for b in buildings if b.get("interior_space_id") == sid), {})
+        zone = next((z for z in space["zones"] if z["zone_id"] == zid), {})
+        name = str(building.get("name") or space["name"])
+        bed_id = actor.get("home_beds", {}).get(realm, "")
+        bed = self._world["entities"].get(bed_id)
+        if not self._bed_in_home_locked(actor, bed, sid, zone.get("zone_id", "")):
+            bed_id = next((ent["entity_id"] for ent in self._world["entities"].values()
+                           if ent["traits"].get("restable", {}).get("owner_actor_id") == actor["actor_id"]
+                           and self._bed_in_home_locked(actor, ent, sid, zone.get("zone_id", ""))), "")
+        return {"space_id": sid, "zone_id": zone.get("zone_id", ""), "bed_id": bed_id,
+                "space_name": name, "zone_name": zone.get("name", ""),
+                "display_name": f"{name} · {zone['name']}" if zone else name}
+
+    def _bed_in_home_locked(self, actor, bed, sid, zid) -> bool:
+        if not bed or bed["space_id"] != sid or bed["z"] < 0:
+            return False
+        rest = bed["traits"].get("restable")
+        if not rest or self._entity_rest_mode(bed) != "sleep" or rest.get("owner_actor_id") not in (None, "", actor["actor_id"]):
+            return False
+        zone = self.get_zone_at(self._world["spaces"][sid], bed["x"], bed["y"]) or {}
+        return not zid or zone.get("zone_id") == zid
+
+    def _resolve_actor_home_locked(self, actor: Mapping[str, Any], realm_id: str) -> str:
+        return self._resolve_actor_home_assignment_locked(actor, realm_id)["space_id"]
+
+    def get_actor_home_assignment(self, actor_id: str, space_id: str = "") -> dict[str, str]:
         with self._lock:
             actor = self._world["actors"].get(actor_id)
             if not actor:
                 raise ValueError(f"角色不存在：{actor_id}")
-            sid = str(space_id or actor.get("space_id") or "").strip()
-            realm = self._realm_space_id_locked(sid) if sid in self._world["spaces"] else sid
-            return self._resolve_actor_home_locked(actor, realm)
+            realm = self._realm_space_id_locked(space_id or actor["space_id"])
+            home = self._resolve_actor_home_assignment_locked(actor, realm)
+            if self._sync_room_key_locked(actor, realm, home):
+                self._save_world_locked()
+            return home
+
+    def get_actor_home_space(self, actor_id: str, space_id: str = "") -> str:
+        return self.get_actor_home_assignment(actor_id, space_id)["space_id"]
+
+    def list_home_candidates(self, space_id: str) -> list[dict[str, Any]]:
+        with self._lock:
+            realm = self._realm_space_id_locked(space_id)
+            buildings = self._residence_buildings_locked(realm)
+            residents = self._realm_residents_locked(realm)
+            homes = schedule.automatic_residences(residents, buildings, realm)
+            for building in buildings:
+                for zone in building.get("zones", ()):
+                    zone["residents"] = [{"actor_id": a["actor_id"], "name": a["name"]} for a in residents
+                                         if homes.get(a["actor_id"]) == (building["interior_space_id"], zone["zone_id"])]
+            return buildings
+
+    def _validate_actor_home_locked(
+        self, actor: Mapping[str, Any], realm: str, sid: str, zid: str, bed_id: str,
+    ) -> None:
+        space = self._world["spaces"].get(sid)
+        if sid and (not space or self._realm_space_id_locked(sid) != realm or sid == realm):
+            raise ValueError("指派的住处必须是同一城镇域内的建筑室内空间。")
+        if zid and not any(z["zone_id"] == zid for z in (space or {}).get("zones", ())):
+            raise ValueError("住处分区必须在指定的室内空间内。")
+        if bed_id and not self._bed_in_home_locked(actor, self._world["entities"].get(bed_id), sid, zid):
+            raise ValueError("请选择住处内可分配的床。")
+        if bed_id and not self._world["entities"][bed_id]["traits"]["restable"].get("owner_actor_id") and any(
+            other["actor_id"] != actor["actor_id"] and other.get("home_beds", {}).get(realm) == bed_id
+            for other in self._world["actors"].values()
+        ):
+            raise ValueError("这张床已经分配给其他角色。")
+
+    def _set_actor_home_locked(self, actor: dict[str, Any], realm: str, sid: str, zid: str, bed_id: str) -> dict[str, str]:
+        self._validate_actor_home_locked(actor, realm, sid, zid, bed_id)
+        space = self._world["spaces"].get(sid)
+        if self._realm_space_id_locked(actor["space_id"]) == realm:
+            cognition = actor["autonomy"].get("cognition", {})
+            cognition.pop("sleep_fallback_target", None)
+        for field, value in (("home_spaces", sid), ("home_zones", zid), ("home_beds", bed_id)):
+            assignments = actor.setdefault(field, {})
+            if value:
+                assignments[realm] = value
+            else:
+                assignments.pop(realm, None)
+        home = self._resolve_actor_home_assignment_locked(actor, realm)
+        if zid and space:
+            zone = next(z for z in space["zones"] if z["zone_id"] == zid)
+            if zone["zone_usage"] != "public" or zone.get("key_tag"):
+                self._secure_room_locked(space, zone, force=True)
+        self._sync_room_key_locked(actor, realm, home)
+        self._append_event_locked("actor_home_updated", actor_id=actor["actor_id"], space_id=realm,
+                                  payload={**home, "home_space_id": home["space_id"], "explicit": bool(sid)})
+        return home
 
     def set_actor_home_space(
-        self,
-        actor_id: str,
-        home_space_id: str,
-        *,
-        realm_space_id: str = "",
+        self, actor_id: str, home_space_id: str, *, realm_space_id: str = "",
+        home_zone_id: str = "", home_bed_id: str = "",
     ) -> str:
         with self._lock:
             actor = self._world["actors"].get(actor_id)
             if not actor:
                 raise ValueError(f"角色不存在：{actor_id}")
-            base_sid = str(realm_space_id or actor.get("space_id") or self._world.get("active_space_id") or "").strip()
-            realm = self._realm_space_id_locked(base_sid)
-            clean_home = str(home_space_id or "").strip()
-            hs_map = actor.setdefault("home_spaces", {})
-            if not clean_home:
-                hs_map.pop(realm, None)
-            else:
-                if (
-                    clean_home not in self._world["spaces"]
-                    or self._realm_space_id_locked(clean_home) != realm
-                    or clean_home == realm
-                ):
-                    raise ValueError("指派的住处必须是同一城镇域内的建筑室内空间。")
-                hs_map[realm] = clean_home
-            resolved = self._resolve_actor_home_locked(actor, realm)
-            self._append_event_locked(
-                "actor_home_updated",
-                actor_id=actor_id,
-                space_id=realm,
-                payload={"home_space_id": resolved, "explicit": bool(clean_home)},
-            )
+            realm = self._realm_space_id_locked(realm_space_id or actor["space_id"])
+            home = self._set_actor_home_locked(actor, realm, str(home_space_id or "").strip(),
+                                               str(home_zone_id or "").strip(), str(home_bed_id or "").strip())
             self._save_world_locked()
-            return resolved
+            return home["space_id"]
+
+    def set_zone_residents(self, space_id: str, zone_id: str, actor_ids: Sequence[str]) -> None:
+        with self.batch_mutations():
+            space = self._world["spaces"][space_id]
+            realm = self._realm_space_id_locked(space_id)
+            if realm == space_id or not any(z["zone_id"] == zone_id for z in space["zones"]):
+                raise ValueError("请选择建筑室内分区。")
+            actors = self._world["actors"]
+            selected = set(actor_ids)
+            if selected - actors.keys():
+                raise ValueError("住户角色不存在。")
+            homes = schedule.automatic_residences(
+                self._realm_residents_locked(realm), self._residence_buildings_locked(realm), realm,
+            )
+            for aid, actor in actors.items():
+                assigned_here = homes.get(aid) == (space_id, zone_id)
+                explicit_here = (actor.get("home_spaces", {}).get(realm) == space_id
+                                 and actor.get("home_zones", {}).get(realm) == zone_id)
+                if aid in selected and not explicit_here:
+                    home = self._resolve_actor_home_assignment_locked(actor, realm)
+                    self._set_actor_home_locked(actor, realm, space_id, zone_id, home["bed_id"] if assigned_here else "")
+                elif assigned_here and aid not in selected:
+                    self._set_actor_home_locked(actor, realm, space_id, "", "")
+            self._save_world_locked()
 
     @staticmethod
     def get_zone_at(space: Mapping[str, Any], x: int, y: int) -> dict[str, Any] | None:
@@ -1681,19 +2004,24 @@ class WorldEngine:
         ignore_actor_id: str | None = None,
         ignore_distant_actors_from: tuple[int, int] | None = None,
         pass_interior_doors: bool = False,
-    ) -> tuple[set[tuple[int, int]], set[tuple[int, int]]]:
+    ) -> tuple[set[tuple[int, int]], dict[tuple[int, int], str]]:
         blocked: set[tuple[int, int]] = set()
-        open_doors: set[tuple[int, int]] = set()
+        open_doors: dict[tuple[int, int], str] = {}
+        actor = self._world["actors"].get(ignore_actor_id)
         for ent in self._world["entities"].values():
             if ent.get("space_id") != space_id or int(ent.get("z", 0)) != 0:
                 continue
             traits = ent.get("traits") or {}
             cells = self._entity_cells(ent)
-            if "portal" in traits and (
-                bool(traits["portal"].get("is_open", False))
-                or (pass_interior_doors and self._is_unlocked_interior_door_locked(ent))
-            ):
-                open_doors.update(cells)
+            portal = traits.get("portal")
+            if portal and portal.get("is_open"):
+                open_doors.update(dict.fromkeys(cells, ""))
+                continue
+            if pass_interior_doors and self._is_unlocked_interior_door_locked(ent, actor):
+                exit_zone = ""
+                if portal.get("is_locked") and actor and not self._has_key_locked(actor, portal.get("key_tag", "")):
+                    exit_zone = portal["room_zone_id"]
+                open_doors.update(dict.fromkeys(cells, exit_zone))
                 continue
             if self._is_entity_blocking_locked(ent):
                 blocked.update(cells)
@@ -1809,6 +2137,11 @@ class WorldEngine:
                 if nxt not in allow:
                     if nxt in blocked:
                         continue
+                    # An inside exit grant applies only when stepping from that room.
+                    exit_zone = open_doors.get(nxt)
+                    if exit_zone and open_doors.get((cx, cy)) != exit_zone:
+                        if (self.get_zone_at(space, cx, cy) or {}).get("zone_id") != exit_zone:
+                            continue
                     if nxt not in open_doors and not self.get_cell_tile(space, nx, ny).get("walkable", True):
                         continue
                 parents[nxt] = (cx, cy)
@@ -1830,13 +2163,16 @@ class WorldEngine:
         *,
         max_steps: int = 16,
         ignore_actor_id: str | None = None,
+        pass_interior_doors: bool = False,
     ) -> dict[tuple[int, int], int]:
         space = self._world["spaces"].get(space_id)
         if not space:
             return {}
         w = int(space["width"])
         h = int(space["height"])
-        blocked, open_doors = self._build_walk_masks_locked(space_id, ignore_actor_id=ignore_actor_id)
+        blocked, open_doors = self._build_walk_masks_locked(
+            space_id, ignore_actor_id=ignore_actor_id, pass_interior_doors=pass_interior_doors,
+        )
         dists: dict[tuple[int, int], int] = {start: 0}
         queue: deque[tuple[int, int]] = deque([start])
         while queue:
@@ -1853,6 +2189,11 @@ class WorldEngine:
                     continue
                 if nxt in blocked:
                     continue
+                # An inside exit grant applies only when stepping from that room.
+                exit_zone = open_doors.get(nxt)
+                if exit_zone and open_doors.get((cx, cy)) != exit_zone:
+                    if (self.get_zone_at(space, cx, cy) or {}).get("zone_id") != exit_zone:
+                        continue
                 if nxt not in open_doors and not self.get_cell_tile(space, nx, ny).get("walkable", True):
                     continue
                 dists[nxt] = cd + 1
@@ -2331,7 +2672,7 @@ class WorldEngine:
         self._defer_save_depth += 1
         try:
             yield
-            after = capture_build_state(self._world, spaces, set(before["actors"]))
+            after = capture_build_state(self._world, spaces)
             edits = list(diff_build_state(before, after))
             self._defer_save_depth -= 1
             try:
@@ -2341,7 +2682,7 @@ class WorldEngine:
             finally:
                 self._defer_save_depth += 1
         except BaseException:
-            current = capture_build_state(self._world, spaces, set(before["actors"]))
+            current = capture_build_state(self._world, spaces)
             BuildEntry(label, space_id, spaces, list(diff_build_state(before, current))).apply(self._world, undo=True)
             self._world["next_seq"] = old_sequence
             self._world["pending_diffs"] = old_diffs
@@ -2387,7 +2728,7 @@ class WorldEngine:
         try:
             self._save_world_locked()
         except BaseException:
-            current = capture_build_state(self._world, entry.spaces, set(previous["actors"]))
+            current = capture_build_state(self._world, entry.spaces)
             rollback = BuildEntry(entry.label, entry.primary, entry.spaces, list(diff_build_state(previous, current)))
             rollback.apply(self._world, undo=True)
             self._world["active_space_id"] = active
@@ -2503,13 +2844,21 @@ class WorldEngine:
             return {"space_id": sid, "painted": painted, "skipped_cells": skipped}
 
     @build_action("保存区域")
-    def upsert_space_zone(self, space_id: str, zone: Mapping[str, Any]) -> dict[str, Any]:
+    def upsert_space_zone(
+        self, space_id: str, zone: Mapping[str, Any], *, resident_ids: Sequence[str] | None = None,
+    ) -> dict[str, Any]:
         with self._lock:
             space = self._build_space_locked(space_id)
+            if resident_ids is not None and self._realm_space_id_locked(space["space_id"]) == space["space_id"]:
+                raise ValueError("请选择建筑室内分区。")
+            if resident_ids is not None and set(resident_ids) - self._world["actors"].keys():
+                raise ValueError("住户角色不存在。")
             zones = list(space["zones"])
             zid = str(zone.get("zone_id") or "").strip()
+            previous_usage = ""
             for index, existing in enumerate(zones):
                 if existing["zone_id"] == zid:
+                    previous_usage = existing.get("zone_usage", "")
                     zones[index] = {**existing, **zone, "zone_id": zid}
                     break
             else:
@@ -2526,6 +2875,17 @@ class WorldEngine:
                         suffix += 1
                 zones.append({**zone, "zone_id": zid})
             space["zones"] = normalize_zones(zones, space["width"], space["height"])
+            updated = space["zones"][index]
+            realm = self._realm_space_id_locked(space["space_id"])
+            if self._private_room(updated):
+                self._secure_room_locked(space, updated, force=updated["zone_usage"] != previous_usage)
+            if updated.get("key_tag"):
+                for resident in self._realm_residents_locked(realm):
+                    home = self._resolve_actor_home_assignment_locked(resident, realm)
+                    if (home["space_id"], home["zone_id"]) == (space["space_id"], zid):
+                        self._sync_room_key_locked(resident, realm, home)
+            if resident_ids is not None:
+                self.set_zone_residents(space["space_id"], zid, resident_ids)
             self._save_world_locked()
             return {"space_id": space["space_id"], "zone": copy.deepcopy(space["zones"][index])}
 
@@ -2537,6 +2897,20 @@ class WorldEngine:
             if len(zones) == len(space["zones"]):
                 raise ValueError(f"区域不存在：{zone_id}")
             space["zones"] = normalize_zones(zones, space["width"], space["height"])
+            self._save_world_locked()
+            realm = self._realm_space_id_locked(space["space_id"])
+            for ent in self._world["entities"].values():
+                if ent["space_id"] == space["space_id"] and self._is_interior_door(ent):
+                    portal = ent["traits"]["portal"]
+                    if portal.get("room_zone_id") == zone_id:
+                        for field in ("room_zone_id", "key_tag", "is_locked", "unlock_until_min"):
+                            portal.pop(field, None)
+            for actor in self._realm_residents_locked(realm):
+                if (actor.get("home_spaces", {}).get(realm) == space["space_id"]
+                        and actor.get("home_zones", {}).get(realm) == zone_id):
+                    actor["home_zones"].pop(realm, None)
+                    actor.get("home_beds", {}).pop(realm, None)
+                self._sync_room_key_locked(actor, realm, self._resolve_actor_home_assignment_locked(actor, realm))
             self._save_world_locked()
             return {"space_id": space["space_id"], "zone_id": zone_id}
 
@@ -3809,6 +4183,8 @@ class WorldEngine:
         status_note: str = "",
         persona_brief: str = "",
         home_space_id: str = "",
+        home_zone_id: str | None = None,
+        home_bed_id: str | None = None,
         seed_familiar_realm: bool = False,
     ) -> dict[str, Any]:
         with self._lock:
@@ -3821,6 +4197,19 @@ class WorldEngine:
                 self._world["actors"][aid].get("ephemeral_realm_id") != ephemeral_realm_id
             ):
                 aid = f"{aid[:39]}_{uuid4().hex[:8]}"
+            realm_sid = self._realm_space_id_locked(space_id)
+            prior = self._world["actors"].get(aid, {"actor_id": aid, "name": clean_name, "host_character": host_character})
+            clean_home = str(home_space_id or "").strip()
+            assignment = None
+            if clean_home in self._world["spaces"] or home_zone_id is not None or home_bed_id is not None:
+                previous = self._resolve_actor_home_assignment_locked(prior, realm_sid)
+                clean_home = clean_home or previous["space_id"]
+                same_home = clean_home == previous["space_id"]
+                next_zone = (previous["zone_id"] if same_home else "") if home_zone_id is None else home_zone_id.strip()
+                same_zone = same_home and next_zone == previous["zone_id"]
+                next_bed = (previous["bed_id"] if same_zone else "") if home_bed_id is None else home_bed_id.strip()
+                self._validate_actor_home_locked(prior, realm_sid, clean_home, next_zone, next_bed)
+                assignment = (clean_home, next_zone, next_bed)
             space = self._world["spaces"][space_id]
             tx, ty = self._find_open_floor_cell_locked(space, preferred_x=x, preferred_y=y, ignore_actor_id=aid)
 
@@ -3919,10 +4308,10 @@ class WorldEngine:
             if seed_familiar_realm:
                 self._seed_familiar_realm_locked(actor, self._realm_space_id_locked(space_id))
             self._sync_actor_world_state_locked(actor)
-            clean_home = str(home_space_id or "").strip()
-            if clean_home and clean_home in self._world["spaces"]:
-                realm_sid = self._realm_space_id_locked(space_id)
-                actor.setdefault("home_spaces", {})[realm_sid] = clean_home
+            if assignment is not None:
+                self._set_actor_home_locked(actor, realm_sid, *assignment)
+            else:
+                self._sync_room_key_locked(actor, realm_sid, self._resolve_actor_home_assignment_locked(actor, realm_sid))
             if self._is_isolated_persona_realm_locked(space_id):
                 self._isolated_active_actors.setdefault(self._realm_space_id_locked(space_id), aid)
             elif not is_native_npc or self._world.get("active_actor_id") not in self._world["actors"]:
@@ -4328,7 +4717,18 @@ class WorldEngine:
     def _cleanup_removed_actor_locked(self, aid: str, *, drop_carried: bool = True) -> None:
         act = self._world["actors"].get(aid)
         sid = str((act or {}).get("space_id") or self._world["active_space_id"])
-        for item in self._world["entities"].values():
+        for eid, item in list(self._world["entities"].items()):
+            if item.get("room_key_owner_id") == aid:
+                self._world["entities"].pop(eid)
+                continue
+            if item.get("parent_id") == f"keyring:{aid}":
+                owner = self._world["actors"].get(item.get("room_key_owner_id"))
+                if owner:
+                    item.update(parent_id=f"keyring:{owner['actor_id']}", space_id=owner["space_id"],
+                                x=owner["x"], y=owner["y"])
+                continue
+            if item["traits"].get("restable", {}).get("owner_actor_id") == aid:
+                item["traits"]["restable"].pop("owner_actor_id")
             if drop_carried and act and self._carries_item(act, item):
                 item.update(parent_id=f"space:{sid}", space_id=sid, x=act["x"], y=act["y"], z=0)
                 item.pop("inventory_slot", None)
@@ -4458,9 +4858,12 @@ class WorldEngine:
     def _handoff_key_locked(self, giver: dict[str, Any], receiver: dict[str, Any], key: dict[str, Any]) -> str:
         sid = giver["space_id"]
         aid = giver["actor_id"]
-        if giver.get("holding_id") != key["entity_id"] or key["parent_id"] != f"actor:{aid}":
+        room_key = "room_key" in key["tags"]
+        if room_key and key["parent_id"] != f"keyring:{aid}":
             return "key_not_held"
-        if receiver.get("holding_id"):
+        if not room_key and (giver.get("holding_id") != key["entity_id"] or key["parent_id"] != f"actor:{aid}"):
+            return "key_not_held"
+        if not room_key and receiver.get("holding_id"):
             return "receiver_hands_full"
         if sid != receiver["space_id"]:
             return "different_space"
@@ -4468,14 +4871,20 @@ class WorldEngine:
             return "receiver_resting"
         x, y = receiver["x"], receiver["y"]
         reach = {(x + dx, y + dy) for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))}
-        path = self._bfs_locked(sid, (giver["x"], giver["y"]), reach, ignore_actor_id=aid)
+        path = self._bfs_locked(sid, (giver["x"], giver["y"]), reach, ignore_actor_id=aid,
+                                pass_interior_doors=room_key)
         if not path:
             return "route_blocked"
         if len(path) > 1:
+            if room_key:
+                self._open_interior_doors_on_path_locked(sid, path, giver)
             self._finish_move_locked(giver, path)
-        giver["holding_id"] = None
-        receiver["holding_id"] = key["entity_id"]
-        key.update({"parent_id": f"actor:{receiver['actor_id']}", "x": x, "y": y, "z": -1, "space_id": sid})
+        if room_key:
+            key.update(parent_id=f"keyring:{receiver['actor_id']}", x=x, y=y, z=-1, space_id=sid)
+        else:
+            giver["holding_id"] = None
+            receiver["holding_id"] = key["entity_id"]
+            key.update({"parent_id": f"actor:{receiver['actor_id']}", "x": x, "y": y, "z": -1, "space_id": sid})
         return "transferred"
 
     def lend_key(self, lender_id: str, borrower_id: str, item_id: str, *, minutes: int = 30) -> dict[str, Any]:
@@ -6093,6 +6502,9 @@ class WorldEngine:
                     covert_target_space = target["space_id"]
                     if covert_target_space == sid:
                         covert_entity = next(iter(self.visible_entities(actor_id, spatial_filter=False, entity_id=eid)), None)
+            home = self._resolve_actor_home_assignment_locked(actor, realm)
+            if self._sync_room_key_locked(actor, realm, home):
+                self._save_world_locked()
             joint_visit = self._joint_visit_locked(actor)
             cognition = actor["autonomy"].get("cognition") or {}
             active = cognition.get("active_intention") or {}
@@ -6168,7 +6580,10 @@ class WorldEngine:
                 "destinations": destinations,
                 "lighting": lighting,
                 "weather": self._weather_view_locked(sid),
-                "home_space_id": self._resolve_actor_home_locked(actor, realm),
+                "home_space_id": home["space_id"],
+                "home_assignment": home,
+                "home_zone": copy.deepcopy(next((z for z in self._world["spaces"].get(home["space_id"], {}).get("zones", ())
+                                                  if z["zone_id"] == home["zone_id"]), None)),
                 "external_private_brief": private_brief,
                 "nocturnal_active": bool(ext_rec.get("night_active") and (hour >= 21.0 or hour < 6.5)
                                          or covert_directive is not None),
@@ -6337,12 +6752,13 @@ class WorldEngine:
                 }))
                 continue
             if portal is not None and not portal.get("is_open"):
+                knock = portal.get("is_locked") and not self._is_unlocked_interior_door_locked(ent, player)
                 ranked.append(((*best, 0, 0), {
                     "kind": "entity",
                     "target_id": ent["entity_id"],
                     "name": ent["name"],
-                    "action": "open",
-                    "label": f"推开「{ent['name']}」",
+                    "action": "knock" if knock else "open",
+                    "label": f"{'敲门' if knock else '推开'}「{ent['name']}」",
                 }))
                 continue
             verbs = dict(self.legal_verbs(ent, player))
@@ -6453,7 +6869,7 @@ class WorldEngine:
     @staticmethod
     def _carries_item(actor: Mapping[str, Any], item: Mapping[str, Any]) -> bool:
         aid = actor.get("actor_id")
-        return bool(aid and item.get("parent_id") in (f"actor:{aid}", f"inventory:{aid}"))
+        return bool(aid and item.get("parent_id") in (f"actor:{aid}", f"inventory:{aid}", f"keyring:{aid}"))
 
     @staticmethod
     def _pack_size(actor: Mapping[str, Any]) -> int:
@@ -6461,6 +6877,11 @@ class WorldEngine:
 
     def _pack_items_locked(self, actor_id: str) -> list[dict[str, Any]]:
         return [item for item in self._world["entities"].values() if item["parent_id"] == f"inventory:{actor_id}"]
+
+    def _room_keys_locked(self, actor_id: str) -> list[dict[str, Any]]:
+        return [{"entity_id": item["entity_id"], "name": item["name"], "owner_actor_id": item["room_key_owner_id"],
+                 "key_tag": next((tag for tag in item["tags"] if tag not in ("key", "room_key")), "")}
+                for item in self._world["entities"].values() if item.get("parent_id") == f"keyring:{actor_id}"]
 
     def npc_pack(self, actor_id: str) -> dict[str, Any]:
         with self._lock:
@@ -6477,7 +6898,8 @@ class WorldEngine:
                     self._world["entities"][snack["entity_id"]] = snack
                     items.append(snack)
                 self._save_world_locked()
-            return {"items": copy.deepcopy(items), "capacity": self._pack_size(actor)}
+            return {"items": copy.deepcopy(items), "capacity": self._pack_size(actor),
+                    "room_keys": self._room_keys_locked(actor_id)}
 
     def can_stow(self, entity_id: str) -> bool:
         with self._lock:
@@ -6505,7 +6927,8 @@ class WorldEngine:
     def _packable_locked(self, item: Mapping[str, Any]) -> bool:
         traits = item["traits"]
         return (
-            traits.get("portable", {}).get("weight") == "light" and "portal" not in traits
+            "room_key" not in item["tags"]
+            and traits.get("portable", {}).get("weight") == "light" and "portal" not in traits
             and not traits.get("restable", {}).get("occupied_by")
             and not any(e["parent_id"] == f"entity:{item['entity_id']}" for e in self._world["entities"].values())
         )
@@ -6689,6 +7112,7 @@ class WorldEngine:
             items = self._inventory_slots(self._pack_items_locked(actor_id))
             out = {
                 "actor_id": actor_id, "capacity": self._pack_size(actor),
+                "room_keys": self._room_keys_locked(actor_id),
                 "items": [self._inventory_item_view_locked(actor, item, slot) for slot, item in sorted(items.items())],
                 "offers": self.gift_offers_for(actor_id),
             }
@@ -6816,15 +7240,23 @@ class WorldEngine:
             space = self._world["spaces"][sid]
             nx, ny = int(player["x"]) + step_dx, int(player["y"]) + step_dy
             moved = False
+            changed_entities = []
             if not space_id or space_id == sid:
                 player["facing"] = facing
                 px0, py0 = int(player["x"]), int(player["y"])
+                if self.can_step_elevation(space, px0, py0, nx, ny):
+                    changed_entities.extend(ent["entity_id"] for ent in
+                                            self._open_interior_doors_on_path_locked(sid, [(nx, ny)], player))
                 if (
                     self._is_floor_walkable_locked(space, nx, ny, ignore_actor_id=player_id)
                     and self.can_step_elevation(space, px0, py0, nx, ny)
                 ):
-                    self._finish_move_locked(player, [(px0, py0), (nx, ny)], record_event=False)
+                    changed_entities.extend(self._finish_move_locked(player, [(px0, py0), (nx, ny)], record_event=False))
                     moved = True
+                elif changed_entities:
+                    self._close_crossed_room_doors_locked(sid, [(nx, ny)])
+                if changed_entities:
+                    self._save_world_locked()
             tile = self.get_cell_tile(space, int(player["x"]), int(player["y"]))
             result = {
                 "moved": moved,
@@ -6836,6 +7268,8 @@ class WorldEngine:
                 "move_seq": int(player.get("move_seq") or 0),
                 "tile_id": str(tile.get("tile_id") or "wood_floor"),
             }
+            if changed_entities:
+                result["changes"] = self.live_space_changes(sid, entity_ids=list(dict.fromkeys(changed_entities)))
             if include_prompt:
                 result["prompt"] = self._player_near_prompt_locked(player)
             return result
@@ -6850,6 +7284,7 @@ class WorldEngine:
         space_id: str = "",
         target_kind: str = "",
         target_id: str = "",
+        persona_dir: str = "",
     ) -> dict[str, Any]:
         """主控小人按 E 与眼前人物/门洞/物件交互。"""
         with self._lock:
@@ -6935,7 +7370,7 @@ class WorldEngine:
                     changed.append(entity_id)
                     return {**result, "kind": "container", "entity_id": entity_id, "action": action}
                 return {**result, "kind": "action", "message": msg}
-            msg = self.execute_act(player_id, entity_id, action)
+            msg = self.execute_act(player_id, entity_id, action, persona_dir=persona_dir)
             for eid in (entity_id, previous_rest):
                 if eid and eid not in changed:
                     changed.append(eid)
@@ -6987,7 +7422,7 @@ class WorldEngine:
                 space_id, (actor["x"], actor["y"]), goals, ignore_actor_id=actor_id,
                 ignore_distant_actors_from=ignore_from,
             )
-            if not path and not actor.get("is_player"):
+            if not path:
                 path = self._bfs_locked(
                     space_id, (actor["x"], actor["y"]), goals, ignore_actor_id=actor_id,
                     ignore_distant_actors_from=ignore_from, pass_interior_doors=True,
@@ -7004,15 +7439,14 @@ class WorldEngine:
             start = (actor["x"], actor["y"])
             if abs(start[0] - cell[0]) + abs(start[1] - cell[1]) != 1:
                 return None
-            if not actor.get("is_player"):
-                self._open_interior_doors_on_path_locked(space_id, [cell], actor)
+            self._open_interior_doors_on_path_locked(space_id, [cell], actor)
             if not self._is_floor_walkable_locked(self._world["spaces"][space_id], *cell, ignore_actor_id=actor_id):
                 return None
             self._finish_move_locked(actor, [start, cell], record_event=persist)
             return self.live_actor_frame(actor_id)
 
     def cognitive_act(
-        self, actor_id: str, space_id: str, entity_id: str, action: str, *, text: str = "",
+        self, actor_id: str, space_id: str, entity_id: str, action: str, *, text: str = "", persona_dir: str = "",
     ) -> tuple[bool, str]:
         """执行近身动作，将成功状态与供界面显示的反馈分开。"""
         with self._lock:
@@ -7030,12 +7464,17 @@ class WorldEngine:
                 if not inscription.get("writable_by_ai") or not inscription_is_new(text, inscription["entries"]):
                     return False, ""
                 return True, self.execute_write(actor_id, entity_id, text)
-            if action not in dict(self.legal_verbs(entity, actor)):
+            if action != "rest_fallback" and action not in dict(self.legal_verbs(entity, actor)):
                 return False, ""
             if action == "enter":
                 ok, message, _info = self._perform_portal_enter_locked(actor, entity)
                 return ok, message
-            message = self.execute_act(actor_id, entity_id, action)
+            message = self.execute_act(actor_id, entity_id, action, persona_dir=persona_dir)
+            if action in ("rest", "rest_fallback"):
+                expected_posture = "resting" if action == "rest_fallback" or self._entity_rest_mode(entity) == "sleep" else "sitting"
+                return actor.get("resting_on_id") == entity_id and actor["posture"] == expected_posture, message
+            if action == "knock":
+                return bool(entity["traits"]["portal"].get("is_open")), message
             if action == "take":
                 return self._carries_item(actor, entity), message
             if action == "place":
@@ -7393,6 +7832,26 @@ class WorldEngine:
             ):
                 self._disconnect_portal_peer_locked(entity_id, previous_portal)
                 portal.pop("paired_entity_id", None)
+            if self._is_interior_door(ent) and portal.get("is_locked") and (
+                traits is not None or portal_target_space_id is not None
+            ):
+                space = self._world["spaces"][ent["space_id"]]
+                selected = portal.get("room_zone_id", "")
+                zid = self._infer_door_zone_locked(ent, selected)
+                zone = next((z for z in space["zones"] if z["zone_id"] == zid), None)
+                if not zone:
+                    raise ValueError("锁门前请绑定门旁的室内分区。")
+                portal["room_zone_id"] = zid
+                if portal.get("key_tag") and not zone.get("key_tag") and previous_portal.get("room_zone_id") in (None, "", zid):
+                    zone["key_tag"] = portal["key_tag"]
+                self._secure_room_locked(space, zone)
+                if not self._door_occupants_locked(ent):
+                    portal.update(is_open=False, unlock_until_min=0)
+                realm = self._realm_space_id_locked(space["space_id"])
+                for resident in self._realm_residents_locked(realm):
+                    home = self._resolve_actor_home_assignment_locked(resident, realm)
+                    if (home["space_id"], home["zone_id"]) == (space["space_id"], zid):
+                        self._sync_room_key_locked(resident, realm, home)
             if "restable" in ent["traits"]:
                 ent["solid"] = False
             elif "portal" in ent["traits"]:
@@ -7407,7 +7866,7 @@ class WorldEngine:
             if sid not in self._world["spaces"]:
                 raise ValueError(f"空间不存在：{sid}")
             removed = [eid for eid, ent in self._world["entities"].items()
-                       if ent.get("space_id") == sid and not ent["parent_id"].startswith(("inventory:", "actor:"))]
+                       if ent.get("space_id") == sid and not ent["parent_id"].startswith(("inventory:", "actor:", "keyring:"))]
             affected = {sid} | self._inbound_portal_spaces_locked(sid)
             for eid in removed:
                 ent = self._world["entities"].pop(eid)
@@ -7590,7 +8049,7 @@ class WorldEngine:
                     continue
                 pid = str(ent.get("parent_id") or "")
                 z = int(ent.get("z") or 0)
-                if pid == f"actor:{actor_id}" or (entity_id and pid == f"inventory:{actor_id}"):
+                if pid == f"actor:{actor_id}" or (entity_id and pid in (f"inventory:{actor_id}", f"keyring:{actor_id}")):
                     out.append(copy.deepcopy(ent))
                     continue
                 if z == -1 and pid.startswith("entity:"):
@@ -7682,6 +8141,9 @@ class WorldEngine:
         if (traits.get("container") or {}).get("owner_actor_id") not in (None, "", aid):
             return verbs
 
+        if "room_key" in entity.get("tags", ()):
+            return verbs
+
         if "portable" in traits and traits["portable"].get("weight", "light") == "light":
             if is_held:
                 verbs.append(("place", "放下"))
@@ -7713,12 +8175,19 @@ class WorldEngine:
                 verbs.append(("turn_off" if is_on else "turn_on", "关掉" if is_on else "打开开关"))
 
         if "restable" in traits:
-            occ = traits["restable"].get("occupied_by")
+            rest = traits["restable"]
+            occ = rest.get("occupied_by")
             if occ == aid:
                 verbs.append(("leave_rest", "起身"))
-            elif occ is None:
+            elif occ is None and rest.get("owner_actor_id") in (None, "", aid):
                 rmode = self._entity_rest_mode(entity)
-                verbs.append(("rest", "坐下" if rmode == "sit" else "坐下休息"))
+                if rmode == "sit":
+                    verbs.append(("rest", "坐下"))
+                elif aid:
+                    realm = self._realm_space_id_locked(actor["space_id"])
+                    home = self._resolve_actor_home_assignment_locked(actor, realm)
+                    if self._sleep_target_allowed_locked(actor, entity, realm, home):
+                        verbs.append(("rest", "坐下休息"))
 
         if "activity" in traits:
             ac = traits["activity"]
@@ -7737,7 +8206,11 @@ class WorldEngine:
                 if not self._door_occupants_locked(entity):
                     verbs.append(("close", "关门"))
             else:
-                verbs.append(("open", "开门"))
+                interior = self._is_interior_door(entity)
+                if not interior or not pt.get("is_locked") or self._is_unlocked_interior_door_locked(entity, actor):
+                    verbs.append(("open", "开门"))
+                if interior and not (pt.get("room_zone_id") and self._actor_zone_id_locked(actor) == pt["room_zone_id"]):
+                    verbs.append(("knock", "敲门"))
             if str(pt.get("target_space_id") or "") in self._world["spaces"]:
                 verbs.append(("enter", "进入"))
 
@@ -7823,6 +8296,132 @@ class WorldEngine:
             name=str(entity.get("name") or ""),
             tags=entity.get("tags") or (),
         )
+
+    @staticmethod
+    def _private_room(zone: Mapping[str, Any]) -> bool:
+        return bool(zone.get("key_tag") or zone.get("zone_usage") in ("private", "dorm"))
+
+    def _sleep_target_allowed_locked(self, actor, ent, realm, home) -> bool:
+        if ent["z"] < 0:
+            return False
+        space = self._world["spaces"][ent["space_id"]]
+        zone = self.get_zone_at(space, ent["x"], ent["y"]) or {}
+        own_zone = (space["space_id"] == home["space_id"] and bool(home["zone_id"])
+                    and zone.get("zone_id") == home["zone_id"])
+        if self._private_room(zone) and not own_zone:
+            return False
+        rest = ent["traits"]["restable"]
+        if self._entity_rest_mode(ent) == "sleep":
+            if (zone.get("zone_usage") == "public" and not home["zone_id"]
+                    or rest.get("owner_actor_id") not in (None, "", actor["actor_id"])):
+                return False
+            if not rest.get("owner_actor_id") and any(
+                other["actor_id"] != actor["actor_id"] and other.get("home_beds", {}).get(realm) == ent["entity_id"]
+                for other in self._world["actors"].values() if other.get("actor_status") != "missing"
+            ):
+                return False
+            if not own_zone and home["zone_id"] and rest.get("owner_actor_id"):
+                return False
+        blocked = (actor["autonomy"].get("cognition") or {}).get("woken_beds", {})
+        return float(blocked.get(ent["entity_id"], -1)) <= self._world["simulation_minutes"]
+
+    def _sleep_options_locked(self, actor: dict, realm: str, home: dict) -> dict[str, Any]:
+        sid = actor["space_id"]
+        space = self._world["spaces"][sid]
+        current_zone = self._actor_zone_id_locked(actor)
+        own_zone = home["zone_id"] if home["space_id"] == sid else ""
+        distances = self._reachable_cells_locked(
+            sid, (actor["x"], actor["y"]), max_steps=space["width"] * space["height"],
+            ignore_actor_id=actor["actor_id"], pass_interior_doors=True,
+        )
+        entry = None
+        if own_zone and current_zone != own_zone:
+            entry = min((cell for cell in distances if (self.get_zone_at(space, *cell) or {}).get("zone_id") == own_zone),
+                        key=distances.get, default=None)
+        beds, conflicts, sofas = [], [], []
+        for ent in self._world["entities"].values():
+            rest = ent["traits"].get("restable")
+            if not rest or ent["space_id"] != sid or not self._sleep_target_allowed_locked(actor, ent, realm, home):
+                continue
+            is_bed = self._entity_rest_mode(ent) == "sleep"
+            if not is_bed and not rest.get("fallback_sleep"):
+                continue
+            x, y = ent["x"], ent["y"]
+            position = (x, y)
+            own = bool(own_zone) and (self.get_zone_at(space, x, y) or {}).get("zone_id") == own_zone
+            priority = ent["entity_id"] == home["bed_id"] or rest.get("owner_actor_id") == actor["actor_id"]
+            tier = 0 if priority else (1 if own else 2)
+            occupant = self._world["actors"].get(rest.get("occupied_by"))
+            if occupant and occupant["actor_id"] != actor["actor_id"] and occupant.get("resting_on_id") == ent["entity_id"]:
+                if is_bed and own and current_zone == own_zone and any(
+                    (x + dx, y + dy) in distances for dx, dy in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1))
+                ):
+                    person = {field: occupant[field] for field in ("actor_id", "name", "host_character", "is_player")}
+                    conflicts.append((tier, self.chebyshev_distance(actor, ent), ent, person))
+            elif position in distances:
+                if is_bed:
+                    beds.append((tier, distances[position], ent))
+                else:
+                    sofas.append((distances[position], ent))
+        beds.sort(key=lambda row: row[:2])
+        conflicts.sort(key=lambda row: row[:2])
+        sofas.sort(key=lambda row: row[0])
+        conflict = next(((bed, occupant) for tier, _, bed, occupant in conflicts
+                         if tier == 0 or not any(row[0] <= 1 for row in beds)), None)
+        if beds and beds[0][0] == 0:
+            conflict = None
+        return {"entry": entry, "beds": [ent for _, _, ent in beds], "sofas": [ent for _, ent in sofas],
+                "conflict": conflict}
+
+    def sleep_options(self, actor_id: str) -> dict[str, Any]:
+        with self._lock:
+            actor = self._world["actors"][actor_id]
+            realm = self._realm_space_id_locked(actor["space_id"])
+            home = self._resolve_actor_home_assignment_locked(actor, realm)
+            if self._sync_room_key_locked(actor, realm, home):
+                self._save_world_locked()
+            return copy.deepcopy(self._sleep_options_locked(actor, realm, home))
+
+    def resolve_bed_conflict(self, actor_id: str, bed_id: str, occupant_id: str, choice: str, line: str) -> bool:
+        with self._lock:
+            actor = self._world["actors"].get(actor_id)
+            occupant = self._world["actors"].get(occupant_id)
+            bed = self._world["entities"].get(bed_id)
+            if not actor or not occupant or not bed or actor["space_id"] != bed["space_id"]:
+                return False
+            realm = self._realm_space_id_locked(actor["space_id"])
+            home = self._resolve_actor_home_assignment_locked(actor, realm)
+            conflict = self._sleep_options_locked(actor, realm, home)["conflict"]
+            if not conflict or (conflict[0]["entity_id"], conflict[1]["actor_id"]) != (bed_id, occupant_id):
+                return False
+            if choice == "wake":
+                sid = bed["space_id"]
+                space = self._world["spaces"][sid]
+                start = (occupant["x"], occupant["y"])
+                path = self._bfs_locked(sid, start, {
+                    (x, y) for x in range(space["width"]) for y in range(space["wall_rows"], space["height"])
+                    if (x, y) not in self._entity_cells(bed)
+                    and (self.get_zone_at(space, x, y) or {}).get("zone_id") == home["zone_id"]
+                }, ignore_actor_id=occupant_id, pass_interior_doors=False)
+                if not path:
+                    return False
+                self._finish_move_locked(occupant, path)
+                cognition = occupant["autonomy"].setdefault("cognition", {})
+                blocked = cognition.setdefault("woken_beds", {})
+                now = self._world["simulation_minutes"]
+                for eid in list(blocked):
+                    if blocked[eid] <= now:
+                        del blocked[eid]
+                blocked[bed_id] = now + 60
+                self._record_act_locked(occupant, "leave_rest", bed)
+                self._refresh_actor_expression_locked(occupant, action_kind="leave_rest")
+            self._append_event_locked("bed_conflict", actor_id=actor_id, space_id=actor["space_id"],
+                                      payload={"entity_id": bed_id, "occupant_id": occupant_id,
+                                               "choice": choice, "text": clip_text(line, 80, "")})
+            if choice == "wake":
+                self._push_diff_locked(actor["space_id"], f"{actor['name']}叫醒了{occupant['name']}。{line}")
+            self._save_world_locked()
+            return True
 
     def _clear_actor_rest_locked(self, actor: dict[str, Any]) -> None:
         rest_id = actor.get("resting_on_id")
@@ -7981,9 +8580,11 @@ class WorldEngine:
         actor: dict[str, Any],
         entity: Mapping[str, Any],
         *,
-        allow_inside_entity: bool = False,
+        allow_inside_entity: bool = False, cardinal: bool = False,
     ) -> tuple[bool, str]:
-        if self.chebyshev_distance(actor, entity) <= 1:
+        if self.chebyshev_distance(actor, entity) <= 1 and not cardinal and (
+            not allow_inside_entity or "portal" in entity.get("traits", {})
+        ):
             return True, ""
         sid = actor["space_id"]
         space = self._world["spaces"].get(sid)
@@ -7994,17 +8595,19 @@ class WorldEngine:
         goal_cells: set[tuple[int, int]] = set()
         is_portal = "portal" in (entity.get("traits") or {})
         allow_cells: set[tuple[int, int]] = (
-            set(ent_cells) if (allow_inside_entity or (not entity.get("solid") and not is_portal)) else set()
+            set(ent_cells) if is_portal and allow_inside_entity else set()
         )
 
         if allow_inside_entity:
-            for cx, cy in ent_cells:
+            for cx, cy in (ent_cells if is_portal else {(entity["x"], entity["y"])}):
                 if self._is_floor_walkable_locked(space, cx, cy, allow_cells=allow_cells, ignore_actor_id=aid):
                     goal_cells.add((cx, cy))
         else:
             for cx, cy in ent_cells:
                 for dx in (-1, 0, 1):
                     for dy in (-1, 0, 1):
+                        if cardinal and abs(dx) + abs(dy) != 1:
+                            continue
                         nx, ny = cx + dx, cy + dy
                         if is_portal and (nx, ny) in ent_cells:
                             continue
@@ -8031,11 +8634,14 @@ class WorldEngine:
                 self._open_interior_doors_on_path_locked(sid, path, actor)
         if not path:
             return False, f"通往「{entity['name']}」的路被挡住了，过不去。"
+        if len(path) == 1:
+            return True, ""
         self._clear_actor_rest_locked(actor)
         dest_x, dest_y = path[-1]
         self._record_move_locked(actor, path)
         actor["x"] = dest_x
         actor["y"] = dest_y
+        self._close_crossed_room_doors_locked(sid, path)
         if not allow_inside_entity:
             self._face_entity_locked(actor, entity)
         self._append_event_locked("actor_moved", actor_id=aid, space_id=sid, payload={"x": dest_x, "y": dest_y, "reason": f"approach:{entity['entity_id']}"})
@@ -8053,20 +8659,18 @@ class WorldEngine:
             tx, ty = int(x), int(y)
             if not (0 <= tx < int(space["width"]) and 0 <= ty < int(space["height"])):
                 return f"坐标 ({tx}, {ty}) 不在房间地面范围内。"
-            if self.is_wall_cell(space, tx, ty) and not self._has_open_door_at_locked(sid, tx, ty):
-                return f"({tx}, {ty}) 是墙面，不在房间地面范围内。"
-            if not self._is_floor_walkable_locked(space, tx, ty, ignore_actor_id=actor_id):
-                return f"({tx}, {ty}) 那个位置放了实心东西，站不过去。"
-            path = self._bfs_locked(sid, (int(actor["x"]), int(actor["y"])), {(tx, ty)}, ignore_actor_id=actor_id)
+            path = self._bfs_locked(sid, (int(actor["x"]), int(actor["y"])), {(tx, ty)},
+                                    ignore_actor_id=actor_id, pass_interior_doors=True)
             if not path:
                 return f"去 ({tx}, {ty}) 的路被家具挡住了，过不去。"
+            self._open_interior_doors_on_path_locked(sid, path, actor)
             self._finish_move_locked(actor, path)
             self._save_world_locked()
             return f"你走到了房间坐标 ({tx}, {ty})。"
 
     def _finish_move_locked(
         self, actor: dict[str, Any], path: list[tuple[int, int]], *, record_event: bool = True,
-    ) -> None:
+    ) -> list[str]:
         space = self._world["spaces"][actor["space_id"]]
         if space["space_kind"] == "town" and space["zones"] and not actor.get("is_player"):
             previous = self.get_zone_at(space, actor["x"], actor["y"])
@@ -8079,13 +8683,15 @@ class WorldEngine:
         actor["autonomy"]["awake_rest"] = False
         self._record_move_locked(actor, path)
         actor["x"], actor["y"] = path[-1]
+        closed = self._close_crossed_room_doors_locked(actor["space_id"], path)
         self._refresh_actor_expression_locked(actor, action_kind="move")
         if record_event:
             self._append_event_locked("actor_moved", actor_id=actor["actor_id"], space_id=actor["space_id"],
                                       payload={"x": actor["x"], "y": actor["y"]})
         self._check_covert_witnesses_locked(actor)
+        return closed
 
-    def execute_act(self, actor_id: str, entity_id: str, action: str, target_id: str = "") -> str:
+    def execute_act(self, actor_id: str, entity_id: str, action: str, target_id: str = "", *, persona_dir: str = "") -> str:
         with self._lock:
             actor = self._world["actors"].get(actor_id)
             if not actor:
@@ -8098,6 +8704,9 @@ class WorldEngine:
                 return f"你此刻看不到「{ent['name']}」。"
 
             canon = _VERB_ALIASES.get(str(action or "").strip().lower()) or _VERB_ALIASES.get(str(action or "").strip(), "")
+            fallback_sleep = canon == "rest_fallback"
+            if fallback_sleep:
+                canon = "rest"
             event_kind = {
                 "unlock": "discovered", "consume": "consumed", "rest": "rested",
                 "interact": "action_success",
@@ -8115,7 +8724,10 @@ class WorldEngine:
                 return message
 
             legal = dict(self.legal_verbs(ent, actor))
-            if canon not in legal:
+            if canon not in legal and not (fallback_sleep and actor.get("resting_on_id") == eid
+                                            and ent["traits"].get("restable")):
+                if canon == "open" and self._is_interior_door(ent) and ent["traits"]["portal"].get("is_locked"):
+                    return f"「{ent['name']}」锁着，可以先敲门。"
                 if canon == "close" and "portal" in (ent.get("traits") or {}) and "container" not in (ent.get("traits") or {}):
                     if refusal := self._door_occupant_refusal_locked(ent, actor_id):
                         return refusal
@@ -8250,19 +8862,25 @@ class WorldEngine:
                             if cand["entity_id"] != eid:
                                 has_key = True
                                 break
-                if need_tag and not has_key:
+                if need_tag and not (has_key or self._has_key_locked(actor, need_tag)):
                     return report(f"「{ent['name']}」锁着，需要带有「{need_tag}」标签的钥匙在手边才能打开。")
                 traits["container"]["is_locked"] = False
                 traits["container"]["is_open"] = True
                 self._append_event_locked("entity_state_changed", actor_id=actor_id, space_id=sid, payload={"entity_id": eid, "unlocked": True, "is_open": True})
                 return report(f"{prefix}解开了「{ent['name']}」的锁并打开了它。", ok=True)
 
+            if canon == "knock":
+                return self._knock_locked(actor, ent, persona_dir)
+
             if canon in ("open", "close"):
-                ok, prefix = self._walk_to_entity_locked(actor, ent)
+                interior = self._is_interior_door(ent)
+                ok, prefix = self._walk_to_entity_locked(actor, ent, cardinal=interior)
                 if not ok:
                     return prefix
                 new_open = canon == "open"
                 if "portal" in traits and "container" not in traits:
+                    if new_open and interior and traits["portal"].get("is_locked") and not self._is_unlocked_interior_door_locked(ent, actor):
+                        return f"「{ent['name']}」锁着，可以先敲门。"
                     if not new_open:
                         if refusal := self._door_occupant_refusal_locked(ent, actor_id):
                             return refusal
@@ -8342,8 +8960,17 @@ class WorldEngine:
                 return report(f"{prefix}{label}「{ent['name']}」。", ok=True)
 
             if canon == "rest":
+                rest = traits["restable"]
                 rmode = self._entity_rest_mode(ent)
-                occ = traits["restable"].get("occupied_by")
+                realm = self._realm_space_id_locked(sid)
+                home = self._resolve_actor_home_assignment_locked(actor, realm)
+                if fallback_sleep:
+                    options = self._sleep_options_locked(actor, realm, home)
+                    if (rmode != "sit" or not rest.get("fallback_sleep") or options["beds"]
+                            or not any(sofa["entity_id"] == eid for sofa in options["sofas"])):
+                        return report(f"现在不能在「{ent['name']}」躺下睡觉。")
+                    rmode = "sleep"
+                occ = rest.get("occupied_by")
                 if occ and occ != actor_id:
                     occ_act = (self._world.get("actors") or {}).get(str(occ))
                     if (
@@ -8362,6 +8989,9 @@ class WorldEngine:
                 traits["restable"]["occupied_by"] = actor_id
                 actor["resting_on_id"] = eid
                 actor["posture"] = "sitting" if rmode == "sit" else "resting"
+                if (rmode == "sleep" and not fallback_sleep and not rest.get("owner_actor_id") and not home["bed_id"]
+                        and home["zone_id"] and self._bed_in_home_locked(actor, ent, home["space_id"], home["zone_id"])):
+                    actor.setdefault("home_beds", {})[realm] = eid
                 actor["x"] = int(ent["x"])
                 actor["y"] = int(ent["y"])
                 if not actor.get("is_player") and rmode != "sit":
@@ -8893,6 +9523,11 @@ class WorldEngine:
                     if w_changed:
                         self._record_weather_transition_locked(r_sid, prev_code, nxt_w)
 
+                open_room_spaces = {ent["space_id"] for ent in self._world["entities"].values()
+                                    if self._is_interior_door(ent) and ent["traits"]["portal"].get("is_open")
+                                    and ent["traits"]["portal"].get("is_locked")}
+                for sid in open_room_spaces:
+                    self._close_crossed_room_doors_locked(sid)
                 for eid, ent in self._world["entities"].items():
                     th = (ent.get("traits") or {}).get("thermal")
                     if not th:
@@ -9141,7 +9776,7 @@ class WorldEngine:
             if parent["z"] >= 0:
                 return parent
             parent_id = parent["parent_id"]
-        if parent_id.startswith(("actor:", "inventory:")) and parent_id.split(":", 1)[1] != viewer:
+        if parent_id.startswith(("actor:", "inventory:", "keyring:")) and parent_id.split(":", 1)[1] != viewer:
             return None
         return parent
 
@@ -9177,7 +9812,7 @@ class WorldEngine:
             entities_in_space: list[dict[str, Any]] = []
             viewer = self._entity_ui_viewer_locked(sid)
             for ent in self._world["entities"].values():
-                if ent.get("space_id") != sid or ent["parent_id"].startswith("inventory:"):
+                if ent.get("space_id") != sid or ent["parent_id"].startswith(("inventory:", "keyring:")):
                     continue
                 item = self._entity_ui_payload_locked(ent, viewer)
                 if item is not None:
@@ -9186,15 +9821,25 @@ class WorldEngine:
             realm_sid = self._realm_space_id_locked(sid)
             is_opaque = self._is_opaque_realm_locked(sid)
             actors_out: list[dict[str, Any]] = []
+            home_maps = {}
             for act in self._world["actors"].values():
                 if act.get("actor_status", "active") == "missing":
                     continue
                 a = copy.deepcopy(act)
+                a["room_keys"] = self._room_keys_locked(act["actor_id"])
                 a["sprite"] = self._sprite_with_data_url(a["sprite"])
                 a["active_sprite"] = self._actor_active_sprite_payload(a)
                 if not a.get("is_player") and a.get("space_id") in self._world["spaces"]:
                     a_realm = self._realm_space_id_locked(a["space_id"])
-                    a["resolved_home_space_id"] = self._resolve_actor_home_locked(a, a_realm)
+                    if a_realm not in home_maps:
+                        buildings = self._residence_buildings_locked(a_realm)
+                        home_maps[a_realm] = buildings, schedule.automatic_residences(
+                            self._realm_residents_locked(a_realm), buildings, a_realm,
+                        )
+                    buildings, assignments = home_maps[a_realm]
+                    a["resolved_home_space_id"] = self._resolve_actor_home_assignment_locked(
+                        act, a_realm, buildings=buildings, assignments=assignments,
+                    )["space_id"]
                 if is_opaque and not a.get("is_player"):
                     self._redact_actor_dict_for_opaque(a)
                 actors_out.append(a)

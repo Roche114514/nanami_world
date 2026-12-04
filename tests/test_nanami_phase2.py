@@ -158,11 +158,11 @@ class Phase2Tests(unittest.TestCase):
         self.enter(second, town, cafe)
         self.engine.record_social_feedback(first, cafe, "聊起了街上的樱花", peer_id=second)
         food = next(e for e in self.engine.snapshot_for_ui(cafe)["entities"] if e["blueprint_id"] == "default_cake")
-        sofa = next(e for e in self.engine.snapshot_for_ui(cafe)["entities"] if e["blueprint_id"] == "default_sofa")
+        bed = self.engine.place_from_blueprint("default_bed", cafe, 3, 5)
         self.engine.execute_act(first, food["entity_id"], "consume")
         self.engine.tick_physics(advance_minutes=5)
         self.assertNotIn("archive", self.memory(first))
-        self.engine.execute_act(first, sofa["entity_id"], "rest")
+        self.engine.execute_act(first, bed["entity_id"], "rest")
         self.engine.tick_physics(advance_minutes=1)
         self.assertNotIn("archive", self.memory(first))
 

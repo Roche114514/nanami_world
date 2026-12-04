@@ -457,14 +457,6 @@ def normalize_footprint(raw: Any) -> list[int]:
 
 _SLEEP_REST_TAGS = frozenset({"bedroom", "bed", "futon", "hammock"})
 _SLEEP_REST_NAME_TOKENS = ("床", "卧榻", "睡袋", "被褥", "吊床")
-_SIT_REST_TAGS = frozenset({"bench", "chair", "stool", "seat", "sofa"})
-_SIT_REST_NAME_TOKENS = (
-    "长椅", "长凳", "椅子", "木椅", "座椅", "靠背椅", "餐椅",
-    "扶手椅", "高脚凳", "木凳", "板凳", "吧凳", "圆凳", "方凳",
-    "卡座", "软座", "长沙发", "沙发",
-)
-
-
 def infer_rest_mode(
     restable: Mapping[str, Any] | None = None,
     *,
@@ -483,9 +475,29 @@ def infer_rest_mode(
     clean_name = str(name or "").strip()
     if tag_set & _SLEEP_REST_TAGS or any(tok in clean_name for tok in _SLEEP_REST_NAME_TOKENS):
         return "sleep"
-    if tag_set & _SIT_REST_TAGS or any(tok in clean_name for tok in _SIT_REST_NAME_TOKENS):
-        return "sit"
-    return "sleep"
+    return "sit"
+
+
+def infer_fallback_sleep(
+    restable: Mapping[str, Any] | None = None, *, name: str = "", tags: Sequence[str] = (),
+) -> bool:
+    src = restable or {}
+    if "fallback_sleep" in src:
+        return bool(src["fallback_sleep"])
+    if infer_rest_mode(src, name=name, tags=tags) == "sleep":
+        return False
+    return "sofa" in {str(tag).lower() for tag in tags} or any(
+        token in name.lower() for token in ("沙发", "sofa", "couch")
+    )
+
+
+def migrate_legacy_restable(raw: Mapping[str, Any], blueprint_id: str) -> Mapping[str, Any]:
+    restable = raw.get("restable")
+    if (blueprint_id in ("default_sofa", "default_cat_cushion") and isinstance(restable, Mapping)
+            and restable.get("rest_mode") == "sleep"):
+        return {**raw, "restable": {**restable, "rest_mode": "sit",
+                                   "fallback_sleep": blueprint_id == "default_sofa"}}
+    return raw
 
 
 def normalize_traits(
@@ -561,6 +573,8 @@ def normalize_traits(
             "energy_regen_per_min": clamp_float(regen_raw, 0.001, 0.2, 0.012),
             "comfort": clamp_float(rs.get("comfort"), 0.0, 1.0, 0.7),
             "occupied_by": str(occ).strip() if occ else None,
+            "fallback_sleep": infer_fallback_sleep(rs, name=name, tags=tags),
+            **({"owner_actor_id": str(rs["owner_actor_id"]).strip()[:80]} if rs.get("owner_actor_id") else {}),
         }
 
     if isinstance(src.get("activity"), Mapping):
@@ -602,6 +616,11 @@ def normalize_traits(
             "target_x": clamp_int(pt.get("target_x"), 0, MAX_SPACE_WIDTH - 1, 5),
             "target_y": clamp_int(pt.get("target_y"), 0, MAX_SPACE_HEIGHT - 1, 2),
             "is_open": bool(pt.get("is_open", False)),
+            **({"is_locked": bool(pt["is_locked"])} if "is_locked" in pt else {}),
+            **({"key_tag": clip_text(pt.get("key_tag"), 32, "").lower()} if pt.get("key_tag") else {}),
+            **({"room_zone_id": str(pt["room_zone_id"]).strip()} if pt.get("room_zone_id") else {}),
+            **({"unlock_until_min": clamp_float(pt["unlock_until_min"], 0, 1e12, 0)}
+               if "unlock_until_min" in pt else {}),
         }
 
     return out
@@ -697,7 +716,8 @@ def normalize_blueprint(raw: Mapping[str, Any], *, builtin: bool = False) -> dic
     if def_h > 32:
         def_h = 32
     tags = [clip_text(t, 32 if realm else 16).lower() for t in (raw.get("tags") or []) if clip_text(t, 16)]
-    traits = normalize_traits(raw.get("traits") if isinstance(raw.get("traits"), Mapping) else {}, name=name, tags=tags)
+    raw_traits = raw.get("traits") if isinstance(raw.get("traits"), Mapping) else {}
+    traits = normalize_traits(migrate_legacy_restable(raw_traits, bp_id), name=name, tags=tags)
     solid = bool(raw.get("solid", footprint[0] * footprint[1] > 1 or placement == "floor"))
     if "restable" in traits:
         solid = False
@@ -831,6 +851,10 @@ def normalize_zones(raw: Any, width: int, height: int) -> list[dict[str, Any]]:
             "color": _hex_color(item.get("color"), "#ffd166"),
             "description": clip_text(item.get("description"), 60, ""),
         }
+        usage = str(item.get("zone_usage") or "").strip().lower()
+        entry["zone_usage"] = usage if usage in ("public", "private", "dorm") else ""
+        if item.get("key_tag"):
+            entry["key_tag"] = clip_text(item["key_tag"], 32, "").lower()
         if "enclosed" in item:
             entry["enclosed"] = bool(item.get("enclosed", False))
         out.append(entry)
@@ -1323,6 +1347,8 @@ def normalize_actor(raw: Mapping[str, Any]) -> dict[str, Any]:
         "vitals": vitals,
         "autonomy": autonomy,
         "home_spaces": _normalize_home_spaces(raw.get("home_spaces")),
+        "home_zones": _normalize_home_spaces(raw.get("home_zones")),
+        "home_beds": _normalize_home_spaces(raw.get("home_beds")),
         "world_states": world_states,
     }
 

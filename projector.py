@@ -239,12 +239,9 @@ def project_terminal_data(
     if not actor.get("is_player"):
         l0_cfg = persona_bridge.read_world_perception_config(engine.project_root, actor_host)
         bp = persona_bridge.read_persona_behavior_profile(engine.project_root, actor_host)
-        realm_buildings = next(
-            (s.get("buildings") or () for s in (snap.get("spaces") or ()) if s.get("space_id") == realm_sid),
-            (),
-        )
-        home_sid = engine.get_actor_home_space(actor_id, sid)
-        sched = schedule.build_actor_schedule(actor, bp, l0_cfg, realm_buildings, home_space_id=home_sid)
+        realm_buildings = engine.list_realm_buildings(sid)
+        home = engine.get_actor_home_assignment(actor_id, sid)
+        sched = schedule.build_actor_schedule(actor, bp, l0_cfg, realm_buildings, home_assignment=home)
         hour_f = float(lighting.get("hour_float", lighting.get("hour", 12.0)))
         chrono = float(l0_cfg.get("chronotype_offset") or 0.0) if l0_cfg.get("enabled", True) else 0.0
         sched_ctx = schedule.active_schedule_context(

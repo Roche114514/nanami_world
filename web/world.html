@@ -21,9 +21,15 @@
     --px-font: "Consolas", "Courier New", "Microsoft YaHei", monospace;
     --ui-font: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
   }
-  * { box-sizing: border-box; }
+  * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--border-hi) #100e16; }
+  *::-webkit-scrollbar { width: 6px; height: 6px; }
+  *::-webkit-scrollbar-track { background: #100e16; }
+  *::-webkit-scrollbar-thumb { background: var(--border); border-radius: 0; }
+  *::-webkit-scrollbar-thumb:hover { background: var(--border-hi); }
   html, body { height: 100%; margin: 0; padding: 0; background: var(--bg); color: var(--text); font: 13px/1.45 var(--ui-font); overflow: hidden; }
   canvas { image-rendering: pixelated; image-rendering: crisp-edges; }
+  .px-ico { display: inline-block; width: 14px; height: 14px; flex: 0 0 auto; vertical-align: middle; shape-rendering: crispEdges; }
+  .px-ico.sm { width: 12px; height: 12px; }
 
   .app { display: flex; flex-direction: column; height: 100vh; width: 100vw; overflow: hidden; }
 
@@ -36,7 +42,43 @@
     border-bottom: 2px solid var(--border);
     min-height: 44px;
   }
-  .brand { font-family: var(--px-font); font-weight: 700; font-size: 14px; color: var(--accent); letter-spacing: 0.5px; margin-right: 4px; white-space: nowrap; }
+  #world-window > header.topbar {
+    flex-wrap: nowrap; height: 44px; min-height: 44px; padding: 0 10px; gap: 6px;
+    overflow: hidden;
+  }
+  .tb-group { display: inline-flex; align-items: center; gap: 4px; min-width: 0; flex: 0 1 auto; }
+  .tb-sep { width: 1px; height: 20px; background: var(--border); flex: 0 0 1px; margin: 0 2px; }
+  .tb-env {
+    display: inline-flex; align-items: center; gap: 0; min-width: 0;
+    border: 1px solid var(--border); background: #14121b; height: 28px;
+  }
+  .tb-env-title {
+    font-family: var(--px-font); font-weight: 700; font-size: 12px; color: var(--text);
+    padding: 0 9px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 190px;
+  }
+  .tb-env-meta {
+    display: inline-flex; align-items: center; gap: 5px; height: 100%;
+    padding: 0 8px; border-left: 1px solid var(--border);
+    font-family: var(--px-font); font-size: 11px; color: var(--muted); white-space: nowrap;
+  }
+  .tb-env-btn {
+    display: inline-flex; align-items: center; gap: 4px; height: 100%;
+    padding: 0 8px; border: none; border-left: 1px solid var(--border);
+    background: transparent; color: var(--muted); font-size: 11px; font-family: var(--px-font);
+    cursor: pointer; white-space: nowrap;
+  }
+  .tb-env-btn:hover { background: var(--panel-2); color: var(--text); }
+  .tb-sim {
+    display: inline-flex; align-items: center; gap: 0; height: 28px;
+    border: 1px solid var(--border); background: #14121b; flex: 0 0 auto;
+  }
+  .tb-sim > .px-btn, .tb-sim > .px-inp {
+    border: none; height: 100%; background: transparent; padding: 0 8px; font-size: 11px;
+  }
+  .tb-sim > * + * { border-left: 1px solid var(--border) !important; }
+  .tb-sim > .px-btn:hover { background: var(--panel-2); }
+  .tb-sim > .px-btn.eye-on { background: #1c3142; color: #cceeff; }
+  .brand { font-family: var(--px-font); font-weight: 700; font-size: 13px; color: var(--accent); letter-spacing: 0.4px; margin-right: 4px; white-space: nowrap; }
   .space-tabs { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
   .tab-btn {
     border: 2px solid var(--border); background: var(--panel-2); color: var(--muted);
@@ -47,20 +89,38 @@
 
   .pill {
     display: inline-flex; align-items: center; gap: 5px;
-    padding: 3px 8px; border: 2px solid var(--border); background: var(--panel-2);
+    padding: 3px 8px; border: 1px solid var(--border); background: var(--panel-2);
     font-family: var(--px-font); font-size: 11px; color: var(--muted); white-space: nowrap;
   }
-  .dot { width: 7px; height: 7px; background: var(--ok); display: inline-block; }
+  .dot { width: 7px; height: 7px; background: var(--ok); display: inline-block; flex: 0 0 7px; }
   .dot.dark { background: var(--accent-2); }
 
   .spacer { flex: 1 1 auto; }
 
   button.px-btn, select.px-sel, input.px-inp, textarea.px-txt {
-    border: 2px solid var(--border); background: var(--panel-2); color: var(--text);
+    border: 1px solid var(--border); background: var(--panel-2); color: var(--text);
     padding: 4px 9px; font-size: 12px; font-family: var(--ui-font);
     outline: none;
   }
-  button.px-btn { cursor: pointer; font-weight: 600; white-space: nowrap; }
+  button.px-btn {
+    cursor: pointer; font-weight: 600; white-space: nowrap;
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  }
+  button.px-btn.icon-btn { width: 28px; height: 28px; padding: 0; flex: 0 0 28px; color: var(--muted); }
+  button.px-btn.icon-btn:hover { color: var(--text); }
+  button.px-btn.compact-btn { height: 28px; padding: 0 9px; font-size: 11px; }
+  #world-window > header.topbar select#actor-select {
+    height: 28px; padding: 0 7px; font-size: 11px; max-width: 148px; min-width: 78px; flex: 0 1 136px;
+  }
+  #ext-overlay-lbl { max-width: 84px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; }
+  @media (max-width: 1180px) {
+    #world-window > header.topbar { gap: 4px; padding: 0 6px; }
+    .tb-env-title { max-width: 120px; padding: 0 6px; }
+    .tb-env-meta, .tb-env-btn { padding: 0 6px; }
+    #btn-go-hub-lbl, #auto-life-lbl, #btn-toggle-drawer > span { display: none; }
+    #btn-go-hub, #btn-toggle-drawer { width: 28px; padding: 0; }
+    #world-window > header.topbar select#actor-select { max-width: 108px; }
+  }
   button.px-btn:hover { border-color: var(--border-hi); background: #2c273a; }
   button.px-btn.primary { border-color: var(--accent); background: #3b2333; color: #ffd9e6; }
   button.px-btn.primary:hover { background: #4c2a40; }
@@ -73,7 +133,7 @@
   .main { display: flex; flex: 1 1 0; min-height: 0; overflow: hidden; position: relative; z-index: 1; }
   .stage-col {
     flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column;
-    padding: 10px 12px; gap: 8px; overflow: hidden; position: relative;
+    padding: 6px 8px; gap: 6px; overflow: hidden; position: relative;
   }
   .build-bar {
     border: 2px solid var(--border); background: var(--panel); padding: 5px 8px;
@@ -115,7 +175,7 @@
   }
   .stage-wrap {
     flex: 1 1 auto; min-width: 0; min-height: 0; display: flex;
-    background: #0c0b10; border: 2px solid var(--border); position: relative; overflow: auto; padding: 12px;
+    background: #0c0b10; border: 2px solid var(--border); position: relative; overflow: auto; padding: 10px;
   }
   .stage-wrap.panning { cursor: grabbing; }
   .stage-curtain, .location-card { position: absolute; pointer-events: none; }
@@ -124,7 +184,7 @@
     image-rendering: pixelated; opacity: 0; background: #100d19;
   }
   .location-card {
-    z-index: 5; top: 13px; left: 13px; max-width: calc(100% - 26px);
+    z-index: 5; top: 48px; left: 12px; max-width: calc(100% - 26px);
     padding: 7px 12px 8px; opacity: 0; color: #fff3dd; background: #20192a;
     border: 2px solid #b88a61; box-shadow: inset 0 0 0 2px #382a41, 3px 3px #100d19;
     font: bold 12px var(--px-font); overflow-wrap: anywhere;
@@ -132,23 +192,65 @@
   .location-card strong { display: block; color: #ffe0ad; font-size: 14px; }
   .location-card span { display: block; margin-top: 4px; color: #e2d4e3; }
   .stage-viewport-frame:has(#world-canvas.hidden) :is(.stage-curtain, .location-card) { visibility: hidden; }
-  .town-nav-bar {
-    border: 2px solid var(--border); background: var(--panel); padding: 5px 8px;
-    display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 0 0 auto; font-size: 11px;
+
+  /* 画布内悬浮像素风 HUD */
+  .stage-hud-top {
+    position: absolute; top: 8px; left: 8px; right: 8px; z-index: 25;
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 8px;
+    pointer-events: none;
+  }
+  .stage-hud {
+    position: absolute; z-index: 24; display: inline-flex; align-items: center; gap: 4px;
+    padding: 3px 5px; background: rgba(16, 14, 24, 0.88);
+    border: 1px solid var(--border-hi); box-shadow: 0 3px 10px rgba(0,0,0,0.48);
+    font-size: 11px; backdrop-filter: blur(2px);
+  }
+  .stage-hud-tl {
+    position: static; pointer-events: auto; min-width: 0; flex: 0 1 auto;
+    overflow-x: auto; scrollbar-width: none; white-space: nowrap;
+  }
+  .stage-hud-tl::-webkit-scrollbar { display: none; }
+  .stage-hud-tr {
+    position: static; pointer-events: auto; flex: 0 0 auto; margin-left: auto; z-index: 25;
+  }
+  .stage-hud-bl { left: 8px; bottom: 8px; z-index: 25; padding: 2px 4px; gap: 2px; }
+  .stage-hud .px-btn { border-width: 1px; height: 22px; padding: 0 7px; font-size: 11px; background: rgba(36, 32, 48, 0.86); }
+  .stage-hud .px-btn.icon-btn { width: 22px; height: 22px; padding: 0; flex: 0 0 22px; }
+  .stage-hud .hud-label {
+    font-family: var(--px-font); font-size: 11px; color: var(--muted);
+    padding: 0 4px; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
+  }
+  .hud-zone-dot { width: 7px; height: 7px; display: inline-block; flex: 0 0 7px; }
+  .hud-floor-group { display: inline-flex; align-items: center; gap: 2px; }
+  .hud-zoom-val {
+    border: none; background: transparent;
+    font-family: var(--px-font); font-size: 11px; color: var(--text);
+    min-width: 38px; height: 22px; text-align: center; padding: 0 3px; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .hud-zoom-val:hover, .hud-zoom-val:focus-visible { color: var(--accent-2); outline: 1px solid var(--accent-2); }
+  .stage-hud .mode-switch { border-width: 1px; padding: 1px; background: #100e17; }
+  .stage-hud .mode-pill { padding: 2px 7px; font-size: 11px; height: 20px; }
+  .stage-hud-cam-pill {
+    font-family: var(--px-font); font-size: 11px; color: var(--accent-2);
+    padding: 0 5px; max-width: 112px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
   .town-chip {
-    border: 1px solid var(--border); background: var(--panel-2); color: var(--text);
-    padding: 2px 7px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;
-    font-size: 11px; font-family: var(--px-font);
+    border: 1px solid var(--border); background: rgba(36, 32, 48, 0.88); color: var(--muted);
+    height: 22px; padding: 0 7px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;
+    font-size: 11px; font-family: var(--px-font); white-space: nowrap;
   }
-  .town-chip:hover { border-color: var(--accent); background: #2c243a; }
+  .town-chip:hover { border-color: var(--border-hi); color: var(--text); background: #2c243a; }
   .town-chip.has-actor { border-color: var(--ok); color: #ccffe0; }
+  .town-chip.active-floor { border-color: var(--warn); background: #332719; color: #ffe8b8; }
   .town-minimap-box {
-    position: absolute; top: 10px; right: 16px; z-index: 25;
-    border: 2px solid var(--border-hi); background: rgba(14, 12, 20, 0.9);
+    position: absolute; top: 8px; right: 8px; z-index: 24;
+    border: 1px solid var(--border-hi); background: rgba(14, 12, 20, 0.9);
     padding: 4px; box-shadow: 0 4px 12px rgba(0,0,0,0.6);
     display: flex; flex-direction: column; gap: 3px;
   }
+  .stage-viewport-frame:has(#stage-hud-tr:not(.hidden)) .town-minimap-box { top: 44px; }
+  .stage-viewport-frame:has(#town-nav-bar:not(.hidden)) .roam-inventory { top: 44px; }
   .town-minimap-title {
     font-size: 10px; font-family: var(--px-font); color: var(--muted);
     display: flex; justify-content: space-between; align-items: center; gap: 6px;
@@ -185,13 +287,14 @@
 
   /* 物体检查器条 */
   .inspector {
-    border: 2px solid var(--border); background: var(--panel); padding: 8px 12px;
-    display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 42px;
+    border: 1px solid var(--border-hi); background: var(--panel); padding: 6px 10px;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 36px; flex: 0 0 auto;
   }
-  .inspector .meta { flex: 1 1 260px; min-width: 0; }
-  .inspector .title { font-weight: 700; font-size: 13px; color: var(--accent); }
-  .inspector .sub { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .inspector .acts { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .inspector .meta { flex: 1 1 220px; min-width: 0; }
+  .inspector .title { font-weight: 700; font-size: 12px; color: var(--accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .inspector .sub { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .inspector .acts { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; }
+  .inspector .acts .px-btn { height: 24px; padding: 0 8px; font-size: 11px; }
 
   /* 角色实时心情立绘 + 世界对话框 */
   .dialogue-dock {
@@ -326,10 +429,11 @@
     .inventory-catalog { padding:12px 0 0; border-left:0; border-top:1px solid var(--border); }
   }
   .dock-reopen-pill {
-    position: absolute; right: 16px; bottom: 14px; z-index: 26;
-    border: 2px solid var(--accent); background: rgba(45, 28, 44, 0.92); color: #ffd9e6;
-    padding: 5px 10px; font-family: var(--px-font); font-size: 11px; cursor: pointer;
-    box-shadow: 0 4px 12px rgba(0,0,0,0.6);
+    position: absolute; right: 10px; bottom: 10px; z-index: 26;
+    display: inline-flex; align-items: center; gap: 5px;
+    border: 1px solid var(--accent); background: rgba(45, 28, 44, 0.92); color: #ffd9e6;
+    height: 26px; padding: 0 10px; font-family: var(--px-font); font-size: 11px; cursor: pointer;
+    box-shadow: 0 3px 10px rgba(0,0,0,0.55);
   }
   .dock-reopen-pill:hover { background: #4c2a40; }
 
@@ -346,7 +450,7 @@
 
   /* 右侧工作台 */
   .side-col {
-    width: 340px; flex: 0 0 auto; min-width: 210px; max-width: 65vw; border-left: 2px solid var(--border);
+    width: 312px; flex: 0 0 auto; min-width: 220px; max-width: 65vw; border-left: 2px solid var(--border);
     background: var(--panel); display: flex; flex-direction: column; min-height: 0;
   }
   .side-tabs { display: flex; border-bottom: 2px solid var(--border); }
@@ -356,10 +460,10 @@
     border: none; border-bottom: 2px solid transparent;
   }
   .side-tab.active { color: var(--text); background: var(--panel-2); border-bottom-color: var(--accent); }
-  .side-body { flex: 1 1 auto; overflow: auto; padding: 10px; display: flex; flex-direction: column; gap: 10px; }
+  .side-body { flex: 1 1 auto; overflow: auto; padding: 8px; display: flex; flex-direction: column; gap: 8px; }
 
-  .sec-box { border: 2px solid var(--border); background: #16141d; padding: 8px; }
-  .sec-title { font-size: 11px; color: var(--muted); font-family: var(--px-font); margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center; }
+  .sec-box { border: 1px solid var(--border); background: #16141d; padding: 8px; }
+  .sec-title { font-size: 11px; color: var(--muted); font-family: var(--px-font); margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center; gap: 6px; }
 
   .delivery-toggle { display: flex; gap: 6px; }
   .delivery-toggle button { flex: 1 1 50%; font-size: 11px; padding: 5px 6px; }
@@ -498,13 +602,15 @@
   .toast.err { border-color: var(--danger); color: #ffc6c6; }
   .hidden { display: none !important; }
 
-  /* ── 顶栏模式切换与状态视角条 ── */
+  /* ── 顶栏模式切换与角色档案卡 ── */
   .mode-switch {
-    display: inline-flex; border: 2px solid var(--border); background: #131119; padding: 2px; gap: 2px;
+    display: inline-flex; align-items: center; border: 1px solid var(--border); background: #131119; padding: 2px; gap: 2px;
+    height: 28px; flex: 0 0 auto;
   }
   .mode-pill {
     border: 1px solid transparent; background: transparent; color: var(--muted);
-    padding: 3px 9px; font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap;
+    padding: 0 10px; height: 22px; font-size: 11px; font-weight: 700; cursor: pointer; white-space: nowrap;
+    display: inline-flex; align-items: center; justify-content: center; gap: 4px;
   }
   .mode-pill:hover { color: var(--text); }
   .mode-pill.active {
@@ -515,10 +621,68 @@
     grid-template-rows: 0 minmax(0, 1fr) 0;
     gap: 0;
   }
-  .status-view-bar {
-    border: 2px solid var(--border); background: var(--panel); padding: 5px 8px;
-    display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex: 0 0 auto;
+  .char-card-head {
+    display: flex; align-items: center; gap: 8px; padding-bottom: 8px;
+    border-bottom: 1px solid var(--border); margin-bottom: 8px;
   }
+  .char-mini-avatar {
+    width: 34px; height: 34px; flex: 0 0 34px;
+    border: 1px solid var(--border-hi); background: #12101a;
+    display: flex; align-items: center; justify-content: center; overflow: hidden;
+    font-family: var(--px-font); font-weight: 700; color: var(--accent); font-size: 13px;
+  }
+  .char-mini-avatar img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 20%; display: block; }
+  .char-head-meta { flex: 1 1 auto; min-width: 0; }
+  .char-head-name { font-size: 13px; font-weight: 700; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .char-head-sub { font-size: 11px; color: var(--muted); font-family: var(--px-font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .char-head-acts { display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto; }
+  .vital-bars { display: flex; flex-direction: column; gap: 5px; }
+  .vital-bar-row { display: grid; grid-template-columns: 36px minmax(0, 1fr) 36px; align-items: center; gap: 6px; font-size: 11px; }
+  .vital-bar-label { color: var(--muted); font-family: var(--px-font); }
+  .vital-bar-track { height: 7px; background: #100e17; border: 1px solid var(--border); overflow: hidden; position: relative; }
+  .vital-bar-fill { height: 100%; width: 0%; transition: width .2s ease; }
+  .vital-bar-fill.energy { background: var(--ok); }
+  .vital-bar-fill.full { background: var(--warn); }
+  .vital-bar-fill.sleep { background: #8c82f0; }
+  .vital-bar-val { font-family: var(--px-font); font-size: 11px; color: var(--text); text-align: right; }
+  .mood-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--border); font-size: 11px;
+  }
+  .mood-pill {
+    display: inline-flex; align-items: center; gap: 5px; padding: 1px 7px;
+    border: 1px solid var(--border); background: var(--panel-2);
+    font-family: var(--px-font); font-size: 11px; color: var(--text);
+  }
+  .status-subtabs {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+    border: 1px solid var(--border); background: #131119; padding: 2px; gap: 2px; flex: 0 0 auto;
+  }
+  .ssub-tab {
+    border: 1px solid transparent; background: transparent; color: var(--muted);
+    padding: 4px 4px; font-size: 11px; font-weight: 700; cursor: pointer; text-align: center;
+  }
+  .ssub-tab:hover { color: var(--text); }
+  .ssub-tab.active { border-color: var(--accent); background: #362231; color: #ffd9e6; }
+  .status-pane { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+  .thought-goal { font-size: 12px; font-weight: 700; color: var(--ok); margin-bottom: 4px; line-height: 1.4; }
+  .thought-bubble {
+    font-size: 11px; color: var(--text); line-height: 1.45;
+    padding: 6px 8px; background: var(--panel-2); border-left: 2px solid var(--accent-2);
+  }
+  .key-chip-list { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+  .key-chip-list:empty { display: none; }
+  .key-chip-list .px-btn { height: 22px; padding: 0 7px; font-size: 11px; color: var(--warn); border-color: #5b4a2e; background: #231c14; }
+  .key-chip-list .px-btn:hover { border-color: var(--warn); color: #ffe5b3; }
+  .rel-type-badge {
+    font-family: var(--px-font); font-size: 10px; padding: 0 4px;
+    border: 1px solid var(--border); color: var(--muted); background: #14121b;
+  }
+  .side-col-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    padding: 6px 10px; border-bottom: 1px solid var(--border); background: #17141f; flex: 0 0 auto;
+  }
+  .side-col-title { font-family: var(--px-font); font-size: 11px; font-weight: 700; color: var(--muted); letter-spacing: 0.4px; }
 
   /* ── 建造侧栏 ── */
   .builder-subtabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
@@ -647,24 +811,24 @@
 <!-- 1. 世界选择大厅 -->
 <div id="world-hub" class="world-hub hidden">
   <header class="topbar">
-    <span class="brand">◈ NANAMI_WORLD · 世界大厅</span>
+    <span class="brand">NANAMI_WORLD · 世界大厅</span>
     <span class="pill" id="hub-world-count">0 个世界</span>
     <span class="pill" id="hub-light-pill"><span class="dot" id="hub-light-dot"></span><span id="hub-light-text">12:00 白天</span></span>
-    <span class="pill" id="hub-weather-pill">☀️ 晴朗</span>
+    <span class="pill" id="hub-weather-pill">晴朗</span>
     <div class="spacer"></div>
-    <button class="px-btn" id="btn-hub-char-mgr" style="border-color:var(--accent-2);color:var(--accent-2);" title="不进入世界即可管理角色皮肤外观、像素图包与各世界关系">🎭 角色管理</button>
-    <button class="px-btn" id="btn-hub-import-actor">👤 导入角色</button>
-    <button class="px-btn primary" id="btn-hub-default-town">🏘️ 创建默认示范小镇</button>
-    <button class="px-btn" id="btn-hub-gen-town">🏙️ 生成主题小镇</button>
-    <button class="px-btn" id="btn-hub-gen-world">🗺️ LLM 生成新世界</button>
-    <button class="px-btn" id="btn-hub-new-world">➕ 新建空白世界</button>
-    <button class="px-btn" id="btn-hub-popout" title="在独立浏览器窗口中打开世界大厅">↗ 独立窗口</button>
+    <button class="px-btn" id="btn-hub-char-mgr" style="border-color:var(--accent-2);color:var(--accent-2);" title="不进入世界即可管理角色皮肤外观、像素图包与各世界关系">角色管理</button>
+    <button class="px-btn" id="btn-hub-import-actor">导入角色</button>
+    <button class="px-btn primary" id="btn-hub-default-town">创建默认示范小镇</button>
+    <button class="px-btn" id="btn-hub-gen-town">生成主题小镇</button>
+    <button class="px-btn" id="btn-hub-gen-world">生成新世界</button>
+    <button class="px-btn" id="btn-hub-new-world">新建空白世界</button>
+    <button class="px-btn" id="btn-hub-popout" title="在独立浏览器窗口中打开世界大厅">独立窗口</button>
     <a class="px-btn hidden" id="hub-story-link">故事大厅</a>
-    <button class="px-btn" id="btn-hub-refresh">🔄 刷新</button>
+    <button class="px-btn" id="btn-hub-refresh">刷新</button>
   </header>
   <div class="hub-body">
     <div class="hub-intro">
-      <span>选择任一世界进入陪伴；也可点「🎭 角色管理」预设各角色皮肤与各世界关系，或点「↗ 独立窗口」为多个世界分别打开独立窗口。</span>
+      <span>选择任一世界进入陪伴；也可进入「角色管理」预设各角色皮肤与关系，或通过「独立窗口」为多个世界分别打开独立窗口。</span>
       <span id="hub-actor-summary" style="font-family:var(--px-font);color:var(--accent-2);"></span>
     </div>
     <div id="world-card-grid" class="world-grid"></div>
@@ -675,12 +839,12 @@
 <div id="char-manager" class="char-mgr hidden">
   <header class="topbar">
     <button class="px-btn" id="btn-cm-back" title="返回世界大厅">← 世界大厅</button>
-    <span class="brand">◈ 角色管理中心</span>
+    <span class="brand">角色管理中心</span>
     <span class="pill" id="cm-actor-count">0 位角色</span>
     <div class="spacer"></div>
-    <button class="px-btn" id="btn-cm-import-actor">👤 导入/管理角色</button>
-    <button class="px-btn" id="btn-cm-pixel-pack">📦 像素图包</button>
-    <button class="px-btn" id="btn-cm-refresh">🔄 刷新</button>
+    <button class="px-btn" id="btn-cm-import-actor">导入/管理角色</button>
+    <button class="px-btn" id="btn-cm-pixel-pack">像素图包</button>
+    <button class="px-btn" id="btn-cm-refresh">刷新</button>
   </header>
   <div class="cm-body">
     <aside class="cm-sidebar">
@@ -808,73 +972,63 @@
 <!-- 2. 独立世界窗口 -->
 <div id="world-window" class="app hidden">
   <header class="topbar">
-    <button class="px-btn" id="btn-go-hub" title="返回世界选择大厅">🌍 世界列表</button>
-    <span class="brand" id="cur-world-title">◈ NANAMI_WORLD</span>
-    <span class="pill" id="pill-light"><span class="dot" id="light-dot"></span><span id="light-text">12:00 白天</span></span>
-    <button class="px-btn" id="btn-weather-pill" title="查看或切换当前区域天气与环境雨声">☀️ 晴朗</button>
-    <button class="px-btn" id="btn-popout-world" title="在独立窗口中打开当前世界">↗ 独立窗口</button>
-    <button class="px-btn" id="btn-stage-fullscreen" title="全屏查看世界画布（Esc 退出）">⛶ 全屏</button>
+    <div class="tb-group">
+      <button class="px-btn compact-btn" id="btn-go-hub" title="返回世界选择大厅"><svg class="px-ico" viewBox="0 0 16 16" fill="currentColor"><path d="M6 3H8V5H6V7H14V9H6V11H8V13H6V11H4V9H2V7H4V5H6V3Z"/></svg><span id="btn-go-hub-lbl">大厅</span></button>
+      <div class="tb-env" title="当前空间、时间与天气">
+        <span class="tb-env-title" id="cur-world-title">NANAMI_WORLD</span>
+        <span class="tb-env-meta" id="pill-light"><span class="dot" id="light-dot"></span><span id="light-text">12:00 白天</span></span>
+        <button class="tb-env-btn" id="btn-weather-pill" title="查看或切换当前区域天气与环境雨声"><span id="weather-ico"></span><span id="weather-lbl">晴朗</span></button>
+      </div>
+    </div>
 
     <div class="mode-switch" id="ui-mode-switch">
-      <button class="mode-pill" data-uimode="roam" title="控制独立玩家小人自由漫游与当面互动 (WASD + E)">🎮 主控漫游</button>
-      <button class="mode-pill active" data-uimode="play" title="旁观角色生活并与当前角色对话">💬 旁观互动</button>
-      <button class="mode-pill" data-uimode="build" title="摆放家具、铺地形方块与文字造物">⛏ 建造装修</button>
-      <button class="mode-pill" data-uimode="status" title="查看她的文字视角、认知地图与社交关系">🧠 认知状态</button>
+      <button class="mode-pill" data-uimode="roam" title="控制玩家小人自由漫游与当面互动 (WASD + E)">漫游</button>
+      <button class="mode-pill active" data-uimode="play" title="观察角色自主生活、对话与查看角色档案">观察</button>
+      <button class="mode-pill" data-uimode="build" title="摆放家具、铺地形方块、划定分区与设置门锁">建造</button>
     </div>
 
     <div class="spacer"></div>
-    <div class="mode-switch hidden" id="camera-mode-switch" title="切换观剧/观测镜头模式">
-      <button class="mode-pill active" data-cam="free" title="自由切换房间与拖动画布，镜头不会被自动拉走">🧭 自由视角</button>
-      <button class="mode-pill" data-cam="follow" title="锁定并跨房间跟随右侧下拉框选中的角色">👁 观战视角</button>
-      <button class="mode-pill" data-cam="cinema" title="自动将镜头切到正在对话或行动的关键角色">🎬 电影视角</button>
+
+    <div class="tb-group">
+      <select id="actor-select" class="px-sel" title="切换当前关注/对话的角色"></select>
+      <div class="tb-sim" id="sim-control-group">
+        <button class="px-btn" id="btn-auto-life" title="开关角色自主生活"><span id="auto-life-ico"></span><span id="auto-life-lbl">自动</span></button>
+        <select class="px-inp hidden" id="live-speed" aria-label="自动生活速度" style="width:auto;">
+          <option value="0">暂停</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option>
+        </select>
+        <button class="px-btn" id="btn-auto-step" title="单步推进：让角色立刻按想法行动一次"><svg class="px-ico" viewBox="0 0 16 16" fill="currentColor"><path d="M3 3H5V5H7V7H9V9H7V11H5V13H3V3ZM11 3H13V13H11V3Z"/></svg></button>
+      </div>
+      <button class="px-btn compact-btn hidden" id="btn-external-overlay" title="打开外部事件/情报面板"><svg class="px-ico" viewBox="0 0 16 16" fill="currentColor"><path d="M3 2H11V4H13V14H3V2ZM5 4V12H11V6H9V4H5ZM6 7H10V8H6V7ZM6 9H10V10H6V9Z"/></svg><span id="ext-overlay-lbl">事件</span></button>
+      <span class="tb-sep"></span>
+      <button class="px-btn compact-btn" id="btn-toggle-drawer" title="展开/收起右侧角色档案"><svg class="px-ico" viewBox="0 0 16 16" fill="currentColor"><path d="M2 3H14V13H2V3ZM4 5V11H8V5H4ZM10 5V11H12V5H10Z"/></svg><span>档案</span></button>
+      <button class="px-btn icon-btn" id="btn-sound" title="开关 8-bit 音效"></button>
+      <button class="px-btn icon-btn" id="btn-stage-fullscreen" title="全屏查看世界画布（Esc 退出）"><svg class="px-ico" viewBox="0 0 16 16" fill="currentColor"><path d="M2 2H6V4H4V6H2V2ZM10 2H14V6H12V4H10V2ZM2 10H4V12H6V14H2V10ZM12 10H14V14H10V12H12V10Z"/></svg></button>
+      <button class="px-btn icon-btn" id="btn-world-menu" title="世界管理、导入角色、调色板与独立窗口"><svg class="px-ico" viewBox="0 0 16 16" fill="currentColor"><path d="M6 2H10V4H12V6H14V10H12V12H10V14H6V12H4V10H2V6H4V4H6V2ZM6 6V10H10V6H6Z"/></svg></button>
     </div>
-    <span class="pill hidden" id="camera-target-pill" style="color:var(--accent-2);max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
-    <select id="actor-select" class="px-sel" title="当前观测/对话角色"></select>
-    <button class="px-btn" id="btn-auto-step" title="立即推进一次心跳，让她按自己想法去行动">💓 自主行动</button>
-    <button class="px-btn" id="btn-auto-life" title="角色在后端连续自主行动">🤖 自动生活: 关</button>
-    <select class="px-inp hidden" id="live-speed" aria-label="自动生活速度" style="width:auto;">
-      <option value="0">暂停</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option>
-    </select>
-    <button class="px-btn" id="btn-sound" title="开关 8-bit Web Audio 音效">🔊 音效</button>
-    <button class="px-btn hidden" id="btn-external-overlay" title="打开外部事件/情报面板">📜 外部面板</button>
-    <button class="px-btn" id="btn-world-menu" title="地图生成、导入角色、调色板、时间与管理菜单">⚙ 世界菜单</button>
   </header>
 
   <main class="main">
     <section class="stage-col">
       <div class="build-bar hidden" id="build-bar">
-        <button class="px-btn tool-btn active" data-tool="select" title="点击查看互动、放置家具或拖拽移动">🖐 互动/移动</button>
-        <button class="px-btn tool-btn" data-tool="paint_tile" title="左键按住拖动画地形或墙体方块">🧱 铺方块</button>
-        <button class="px-btn tool-btn" data-tool="rect_tile" title="拖拽拉出矩形铺满地形">📐 矩形铺地</button>
-        <button class="px-btn tool-btn" data-tool="hollow_wall" title="拖拽围出空心房间墙体">🏰 矩形围墙</button>
-        <button class="px-btn tool-btn" data-tool="pickaxe" title="点按或拖拽拆除物品/墙体恢复地面">⛏ 镐子拆除</button>
-        <button class="px-btn tool-btn" data-tool="erase_tile" title="点按或拖拽直接挖除地块为虚空（按住 Shift 拖拽可矩形挖空）">🕳 挖除地块</button>
+        <button class="px-btn tool-btn active" data-tool="select" title="点击查看互动、放置家具或拖拽移动">选择/移动</button>
+        <button class="px-btn tool-btn" data-tool="paint_tile" title="左键按住拖动画地形或墙体方块">铺方块</button>
+        <button class="px-btn tool-btn" data-tool="rect_tile" title="拖拽拉出矩形铺满地形">矩形铺地</button>
+        <button class="px-btn tool-btn" data-tool="hollow_wall" title="拖拽围出空心房间墙体">矩形围墙</button>
+        <button class="px-btn tool-btn" data-tool="pickaxe" title="点按或拖拽拆除物品/墙体恢复地面">拆除</button>
+        <button class="px-btn tool-btn" data-tool="erase_tile" title="点按或拖拽直接挖除地块为虚空（按住 Shift 拖拽可矩形挖空）">挖空</button>
         <span class="build-sep"></span>
-        <button class="px-btn" id="btn-build-undo" disabled>↩ 撤销</button>
-        <button class="px-btn" id="btn-build-redo" disabled>↪ 重做</button>
-        <button class="px-btn" id="btn-build-trim">✂ 裁切虚空</button>
+        <button class="px-btn" id="btn-build-undo" disabled>撤销</button>
+        <button class="px-btn" id="btn-build-redo" disabled>重做</button>
+        <button class="px-btn" id="btn-build-trim">裁切虚空</button>
         <span class="build-sep"></span>
-        <label class="trait-chip" title="铺设方块触及地图边缘时自动向外延展 4 格"><input type="checkbox" id="chk-auto-expand" checked> ⚡ 边缘扩图</label>
+        <label class="trait-chip" title="铺设方块触及地图边缘时自动向外延展 4 格"><input type="checkbox" id="chk-auto-expand" checked> 边缘扩图</label>
         <div class="spacer"></div>
         <span class="pill" id="space-size-pill">12×9</span>
-        <button class="px-btn" id="btn-zoom-out" style="padding:2px 6px;" title="缩小视野">🔍-</button>
-        <span id="zoom-val" style="font-size:11px;font-family:var(--px-font);color:var(--muted);min-width:34px;text-align:center;">100%</span>
-        <button class="px-btn" id="btn-zoom-in" style="padding:2px 6px;" title="放大视野">🔍+</button>
-        <button class="px-btn" id="btn-focus-actor" style="padding:2px 6px;" title="镜头居中角色">🎯</button>
       </div>
-
-      <div class="status-view-bar hidden" id="status-view-bar">
-        <button class="px-btn" id="btn-eye">👁 她的文字视角</button>
-        <span style="font-size:11px;color:var(--muted);">开启后可直观看见 LLM 读取的世界文本与 [物品ID] 锚点；点击锚点可跳回像素定位。</span>
-        <div class="spacer"></div>
-        <button class="px-btn" id="btn-status-focus" style="padding:2px 7px;font-size:11px;">🎯 居中角色</button>
-      </div>
-
-      <div class="town-nav-bar hidden" id="town-nav-bar"></div>
 
       <div class="stage-shell compact" id="stage-shell">
-        <button class="expand-edge-btn expand-n hidden" data-expand="north" title="向北无限拓展地图边界 (+4 行)">⬆ 北扩 +4</button>
-        <button class="expand-edge-btn expand-w hidden" data-expand="west" title="向西无限拓展地图边界 (+4 列)">⬅ 西 +4</button>
+        <button class="expand-edge-btn expand-n hidden" data-expand="north" title="向北拓展地图边界 (+4 行)">北扩 +4</button>
+        <button class="expand-edge-btn expand-w hidden" data-expand="west" title="向西拓展地图边界 (+4 列)">西 +4</button>
         <div class="stage-viewport-frame">
           <div class="stage-wrap" id="stage-wrap">
             <canvas id="world-canvas" width="576" height="432"></canvas>
@@ -882,10 +1036,34 @@
           </div>
           <canvas class="stage-curtain" id="stage-curtain" aria-hidden="true"></canvas>
           <div class="location-card" id="location-card" aria-live="polite"><strong></strong><span></span></div>
+
+          <!-- 顶部共享悬浮 HUD 行（左：空间/楼层/分区，右：镜头模式，绝不重叠） -->
+          <div class="stage-hud-top" id="stage-hud-top">
+            <div class="stage-hud stage-hud-tl hidden" id="town-nav-bar"></div>
+            <div class="stage-hud stage-hud-tr hidden" id="stage-hud-tr">
+              <div class="mode-switch" id="camera-mode-switch" title="切换观测镜头模式">
+                <button class="mode-pill active" data-cam="free" title="自由切换房间与拖动画布">自由</button>
+                <button class="mode-pill" data-cam="follow" title="跨房间跟随选中的角色">跟随</button>
+                <button class="mode-pill" data-cam="cinema" title="自动聚焦正在互动或对话的角色">导演</button>
+              </div>
+              <span class="stage-hud-cam-pill hidden" id="camera-target-pill"></span>
+            </div>
+          </div>
+
           <div class="town-minimap-box hidden" id="town-minimap-box">
             <div class="town-minimap-title"><span id="minimap-zone-lbl">小地图</span><span id="minimap-pos-lbl"></span></div>
             <canvas id="town-minimap" width="120" height="90"></canvas>
           </div>
+
+          <!-- 左下角悬浮：缩放 / 自适应 / 定位角色 -->
+          <div class="stage-hud stage-hud-bl" id="stage-hud-zoom">
+            <button class="px-btn icon-btn" id="btn-zoom-out" title="缩小视野"><svg class="px-ico sm" viewBox="0 0 16 16" fill="currentColor"><rect x="3" y="7" width="10" height="2"/></svg></button>
+            <button type="button" class="hud-zoom-val" id="zoom-val" title="点击自适应铺满画布">100%</button>
+            <button class="px-btn icon-btn" id="btn-zoom-in" title="放大视野"><svg class="px-ico sm" viewBox="0 0 16 16" fill="currentColor"><path d="M7 3H9V7H13V9H9V13H7V9H3V7H7V3Z"/></svg></button>
+            <button class="px-btn" id="btn-zoom-fit" title="自动适配当前窗口大小">适配</button>
+            <button class="px-btn icon-btn" id="btn-focus-actor" title="镜头定位到当前角色"><svg class="px-ico sm" viewBox="0 0 16 16" fill="currentColor"><path d="M7 1H9V3H11V5H13V7H15V9H13V11H11V13H9V15H7V13H5V11H3V9H1V7H3V5H5V3H7V1ZM6 6V10H10V6H6Z"/></svg></button>
+          </div>
+
           <div class="roam-inventory hidden" id="roam-inventory">
             <div class="inventory-grid" id="player-hotbar" aria-label="快捷栏"></div>
             <div class="inventory-actions">
@@ -899,13 +1077,13 @@
             <span class="hotbar-selection hidden" id="hotbar-selection" role="status"></span>
             <span><span class="roam-key">WASD</span> 移动</span>
             <button class="px-btn primary" id="btn-roam-interact" style="padding:2px 8px;font-size:11px;" disabled><span class="roam-key">E</span> <span id="roam-prompt-label">靠近角色或门洞按 E 互动</span></button>
-            <button class="px-btn" id="btn-roam-skin" style="padding:2px 8px;font-size:11px;" title="更换主控角色外观与像素皮肤">🎨 换皮肤</button>
+            <button class="px-btn" id="btn-roam-skin" style="padding:2px 8px;font-size:11px;" title="更换主控角色外观与像素皮肤">外观</button>
             <button class="px-btn hidden" id="btn-pack-offers">待收礼</button>
           </div>
-          <button class="dock-reopen-pill hidden" id="btn-dock-reopen">💬 打开对话框</button>
+          <button class="dock-reopen-pill hidden" id="btn-dock-reopen"><svg class="px-ico sm" viewBox="0 0 16 16" fill="currentColor"><path d="M2 3H14V11H7L4 14V11H2V3ZM4 5V9H12V5H4Z"/></svg><span>打开对话</span></button>
         </div>
-        <button class="expand-edge-btn expand-e hidden" data-expand="east" title="向东无限拓展地图边界 (+4 列)">东 +4 ➡</button>
-        <button class="expand-edge-btn expand-s hidden" data-expand="south" title="向南无限拓展地图边界 (+4 行)">⬇ 南扩 +4</button>
+        <button class="expand-edge-btn expand-e hidden" data-expand="east" title="向东拓展地图边界 (+4 列)">东 +4</button>
+        <button class="expand-edge-btn expand-s hidden" data-expand="south" title="向南拓展地图边界 (+4 行)">南扩 +4</button>
       </div>
 
       <div class="inspector hidden" id="inspector">
@@ -914,7 +1092,7 @@
           <div class="sub" id="insp-sub">拖动物品或角色贴图可直接调整坐标。</div>
         </div>
         <div class="acts" id="insp-acts"></div>
-        <button class="px-btn" id="btn-unselect" style="padding:3px 7px;font-size:11px;" title="关闭选中栏">✕</button>
+        <button class="px-btn icon-btn" id="btn-unselect" title="关闭选中栏"><svg class="px-ico sm" viewBox="0 0 16 16" fill="currentColor"><path d="M3 3H5V5H7V7H9V5H11V3H13V5H11V7H9V9H11V11H13V13H11V11H9V9H7V11H5V13H3V11H5V9H7V7H5V5H3V3Z"/></svg></button>
       </div>
 
       <div class="splitter-h" id="split-dock-h" title="上下拖动调整底部对话栏高度（双击重置）"></div>
@@ -930,14 +1108,14 @@
         <div class="splitter-v" id="split-portrait-v" title="左右拖动调整立绘宽度（双击重置）"></div>
         <div class="chat-box">
           <div class="chat-head">
-            <span>💬 与 <b id="chat-actor-name">她</b> 对话</span>
+            <span>与 <b id="chat-actor-name">她</b> 对话</span>
             <span class="chat-mood-badge" id="chat-mood-badge">待机</span>
-            <span class="chat-mood-badge" id="chat-goal-badge" style="color:var(--ok);max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">🎯 待机</span>
+            <span class="chat-mood-badge" id="chat-goal-badge" style="color:var(--ok);max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">待机</span>
             <div class="spacer"></div>
             <button class="px-btn hidden" id="btn-chat-gift">赠礼</button>
-            <button class="px-btn" id="btn-open-expr" style="padding:2px 7px;font-size:11px;">🖼 切换立绘</button>
-            <button class="px-btn" id="btn-chat-clear" style="padding:2px 7px;font-size:11px;">清空记录</button>
-            <button class="px-btn" id="btn-dock-close" style="padding:2px 7px;font-size:11px;" title="收起立绘对话栏，放大画布视野">✕ 收起</button>
+            <button class="px-btn" id="btn-open-expr" style="height:22px;padding:0 7px;font-size:11px;">立绘</button>
+            <button class="px-btn" id="btn-chat-clear" style="height:22px;padding:0 7px;font-size:11px;">清空</button>
+            <button class="px-btn" id="btn-dock-close" style="height:22px;padding:0 7px;font-size:11px;" title="收起对话栏，放大画布视野">收起</button>
           </div>
           <div class="chat-log" id="chat-log"></div>
           <div class="chat-input-row">
@@ -950,24 +1128,28 @@
 
     <div class="splitter-v hidden" id="split-side-v" title="左右拖动调整右侧栏宽度（双击重置）"></div>
     <aside class="side-col hidden" id="side-col">
+      <div class="side-col-head">
+        <span class="side-col-title" id="side-col-title">角色档案</span>
+        <button class="px-btn icon-btn" id="btn-close-side" style="width:22px;height:22px;" title="收起侧栏"><svg class="px-ico sm" viewBox="0 0 16 16" fill="currentColor"><path d="M3 3H5V5H7V7H9V5H11V3H13V5H11V7H9V9H11V11H13V13H11V11H9V9H7V11H5V13H3V11H5V9H7V7H5V5H3V3Z"/></svg></button>
+      </div>
       <div class="side-body" id="tab-assets">
         <div class="sec-box">
           <div class="sec-title">
-            <span>放置手势</span>
+            <span>放置方式</span>
             <span id="place-hint">未选中放置笔刷</span>
             <button class="px-btn hidden" id="btn-cancel-brush" style="padding:1px 6px;font-size:10px;">取消放置</button>
           </div>
           <div class="delivery-toggle">
-            <button class="px-btn active" id="mode-silent" data-mode="silent">🤫 悄悄放在空间</button>
-            <button class="px-btn" id="mode-give" data-mode="give">🎁 直接递给她</button>
+            <button class="px-btn active" id="mode-silent" data-mode="silent">放到空间</button>
+            <button class="px-btn" id="mode-give" data-mode="give">直接递给她</button>
           </div>
         </div>
 
         <div class="builder-subtabs" id="builder-subtabs">
-          <button class="bsub-tab active" data-bsub="tiles">🧱 地形建筑</button>
-          <button class="bsub-tab" data-bsub="furniture">🪑 家具</button>
-          <button class="bsub-tab" data-bsub="forge">✨ 造物</button>
-          <button class="bsub-tab" data-bsub="stamps">📋 印章</button>
+          <button class="bsub-tab active" data-bsub="tiles">地形</button>
+          <button class="bsub-tab" data-bsub="furniture">家具</button>
+          <button class="bsub-tab" data-bsub="forge">造物</button>
+          <button class="bsub-tab" data-bsub="stamps">印章</button>
         </div>
 
         <div class="bsub-pane hidden" id="bsub-furniture">
@@ -988,7 +1170,7 @@
           <div class="sec-box">
             <div class="sec-title"><span id="stamp-active">拖拽框选地形与物品</span></div>
             <div class="delivery-toggle">
-              <button class="px-btn tool-btn" id="btn-stamp-copy" data-tool="stamp_copy">📋 框选</button>
+              <button class="px-btn tool-btn" id="btn-stamp-copy" data-tool="stamp_copy">框选</button>
               <button class="px-btn tool-btn" id="btn-stamp-use" data-tool="stamp_paste" disabled>用作笔刷</button>
               <button class="px-btn" id="btn-stamp-save" disabled>保存</button>
             </div>
@@ -1005,10 +1187,10 @@
           <div class="sec-box">
             <div class="sec-title"><span>高低台地与崖壁</span><span>最高 L16</span></div>
             <div class="material-tools">
-              <button class="px-btn tool-btn" data-tool="raise">⛰ 抬高 +1</button>
-              <button class="px-btn tool-btn" data-tool="lower">⬇ 降低 -1</button>
-              <button class="px-btn tool-btn" data-tool="set_0">⌙ 归平 L0</button>
-              <button class="px-btn tool-btn" data-tool="set_cliff">🎨 仅换崖壁</button>
+              <button class="px-btn tool-btn" data-tool="raise">抬高 +1</button>
+              <button class="px-btn tool-btn" data-tool="lower">降低 -1</button>
+              <button class="px-btn tool-btn" data-tool="set_0">归平 L0</button>
+              <button class="px-btn tool-btn" data-tool="set_cliff">仅换崖壁</button>
             </div>
             <div class="material-label" id="cliff-style-label">崖壁材质</div>
             <div class="material-options" role="group" aria-labelledby="cliff-style-label">
@@ -1041,24 +1223,24 @@
           </div>
 
           <div class="sec-box">
-            <div class="sec-title"><span>门、楼梯与区域</span></div>
+            <div class="sec-title"><span>门、楼梯与房间分区</span></div>
             <div class="material-tools">
-              <button class="px-btn tool-btn" data-tool="portal" data-portal-blueprint="default_door">🚪 双向木门</button>
-              <button class="px-btn tool-btn" data-tool="portal" data-portal-blueprint="default_staircase">🪜 跨层楼梯</button>
-              <button class="px-btn tool-btn" data-tool="zone">🏷 划定区域</button>
-              <button class="px-btn" id="btn-zone-manager">📋 区域管理</button>
+              <button class="px-btn tool-btn" data-tool="portal" data-portal-blueprint="default_door">双向木门</button>
+              <button class="px-btn tool-btn" data-tool="portal" data-portal-blueprint="default_staircase">跨层楼梯</button>
+              <button class="px-btn tool-btn" data-tool="zone">划定区域</button>
+              <button class="px-btn" id="btn-zone-manager">区域管理</button>
             </div>
           </div>
         </div>
 
         <div class="bsub-pane hidden" id="bsub-forge">
           <div class="sec-box">
-            <div class="sec-title"><span>✨ 以文生像素造物</span><span>0 显存</span></div>
+            <div class="sec-title"><span>以文生像素造物</span><span>0 显存</span></div>
             <div class="forge-row">
               <input class="px-inp" id="forge-input" placeholder="如：桌角一杯冒着热气的抹茶" maxlength="180">
               <button class="px-btn primary" id="btn-forge">生成</button>
             </div>
-            <button type="button" class="px-btn" id="btn-new-pixel-bp" style="width:100%;margin-top:6px;border-color:var(--accent);color:var(--accent);">🎨 像素画布手绘造物</button>
+            <button type="button" class="px-btn" id="btn-new-pixel-bp" style="width:100%;margin-top:6px;border-color:var(--accent);color:var(--accent);">像素画布手绘造物</button>
           </div>
 
           <div class="sec-box">
@@ -1069,63 +1251,114 @@
       </div>
 
       <div class="side-body hidden" id="tab-status">
+        <!-- 紧凑角色状态卡（面向玩家，零折行） -->
         <div class="sec-box">
-          <div class="sec-title"><span>角色状态监控（本世界独立）</span><div style="display:flex;align-items:center;gap:6px;"><span id="vital-source">builtin</span><button class="px-btn" id="btn-edit-appearance" style="padding:1px 6px;font-size:10px;">🎨 外观</button><button class="px-btn" id="btn-edit-world-mood" style="padding:1px 6px;font-size:10px;">🎛 心情参数</button></div></div>
-          <div id="actor-status-name" style="font-weight:700;">未导入角色</div>
-          <div id="actor-status-pos" style="font-size:11px;color:var(--muted);font-family:var(--px-font);">坐标：—</div>
-          <div id="actor-status-l0" style="font-size:11px;color:var(--accent-2);font-family:var(--px-font);margin-top:2px;">L0 感知：—</div>
-          <div class="vitals-row">
-            <div class="vital-cell"><b id="v-energy">—</b><span>精力</span></div>
-            <div class="vital-cell"><b id="v-sleep">—</b><span>困意</span></div>
-            <div class="vital-cell"><b id="v-mood">—</b><span>心情</span></div>
+          <div class="char-card-head">
+            <div class="char-mini-avatar" id="char-mini-avatar">?</div>
+            <div class="char-head-meta">
+              <div class="char-head-name" id="actor-status-name">未导入角色</div>
+              <div class="char-head-sub" id="actor-status-pos">—</div>
+            </div>
+            <div class="char-head-acts">
+              <button class="px-btn" id="btn-edit-appearance" style="height:24px;padding:0 7px;font-size:11px;" title="编辑角色外观与像素形象">外观</button>
+              <button class="px-btn" id="btn-edit-world-mood" style="height:24px;padding:0 7px;font-size:11px;" title="微调角色精力、困意与心情">微调</button>
+            </div>
+          </div>
+
+          <div class="vital-bars">
+            <div class="vital-bar-row">
+              <span class="vital-bar-label">精力</span>
+              <div class="vital-bar-track"><div class="vital-bar-fill energy" id="bar-energy"></div></div>
+              <span class="vital-bar-val" id="v-energy">—</span>
+            </div>
+            <div class="vital-bar-row">
+              <span class="vital-bar-label">饱腹</span>
+              <div class="vital-bar-track"><div class="vital-bar-fill full" id="bar-full"></div></div>
+              <span class="vital-bar-val" id="v-full">—</span>
+            </div>
+            <div class="vital-bar-row">
+              <span class="vital-bar-label">困意</span>
+              <div class="vital-bar-track"><div class="vital-bar-fill sleep" id="bar-sleep"></div></div>
+              <span class="vital-bar-val" id="v-sleep">—</span>
+            </div>
+          </div>
+
+          <div class="mood-row">
+            <span style="color:var(--muted);font-family:var(--px-font);">心情</span>
+            <span class="mood-pill" id="mood-pill-badge"><span class="dot" id="mood-dot"></span><span id="v-mood">—</span></span>
           </div>
         </div>
 
-        <div class="sec-box">
-          <div class="sec-title"><span>当前心愿与内在驱力</span><span id="aut-drive" style="color:var(--accent-2);">curiosity</span></div>
-          <div id="aut-goal" style="font-size:12px;font-weight:700;color:var(--ok);margin-bottom:3px;">🎯 —</div>
-          <div id="aut-thought" style="font-size:11px;color:var(--text);font-family:var(--px-font);line-height:1.45;margin-bottom:6px;">💭 暂无碎碎念</div>
-          <div class="vitals-row" style="grid-template-columns:repeat(2,1fr);margin-bottom:6px;">
-            <div class="vital-cell"><b id="v-full">—</b><span>饱腹度</span></div>
-            <div class="vital-cell"><b id="v-curiosity">—</b><span>好奇心</span></div>
+        <!-- 玩家生活 / 人际关系 / 高阶认知 三标签 -->
+        <div class="status-subtabs" id="status-subtabs">
+          <button class="ssub-tab active" data-ssub="life">生活</button>
+          <button class="ssub-tab" data-ssub="relations">关系 <span id="rel-count-label" style="opacity:.75;">0</span></button>
+          <button class="ssub-tab" data-ssub="advanced">高阶</button>
+        </div>
+
+        <!-- Tab 1: 生活（默认面向玩家） -->
+        <div class="status-pane" id="spane-life">
+          <div class="sec-box">
+            <div class="sec-title"><span>当前心声</span><button class="px-btn" id="btn-status-auto-step" style="height:20px;padding:0 7px;font-size:10px;" title="推进一次自主行动">行动一次</button></div>
+            <div class="thought-goal" id="aut-goal">—</div>
+            <div class="thought-bubble" id="aut-thought">安静地待在房间里</div>
           </div>
-          <button class="px-btn primary" id="btn-status-auto-step" style="width:100%;font-size:11px;">💓 让她立刻做件想做的事</button>
-        </div>
 
-        <div id="cognitive-status" class="sec-box hidden">
-          <div class="sec-title"><span>持久意图</span><span id="cognitive-phase"></span></div>
-          <div id="cognitive-goal"></div>
-          <div id="live-activity" class="muted"></div>
-          <progress id="live-progress" class="hidden" max="1" style="width:100%;"></progress>
-          <div id="live-reflection" class="muted" style="font-size:11px;"></div>
-          <div id="cognitive-drives" class="muted" style="display:grid;gap:3px;margin-top:8px;"></div>
-          <div class="sec-title" style="margin-top:9px;"><span>认知地图</span></div>
-          <ul id="cognitive-map" style="margin:0;padding-left:18px;font-size:11px;"></ul>
-          <div id="cognitive-error" class="muted" style="margin-top:4px;font-size:11px;"></div>
-          <div id="cognitive-memory-section" class="hidden">
-            <div class="sec-title" style="margin-top:9px;"><span>休息后记住的往事</span></div>
-            <ul id="cognitive-memories" style="margin:0;padding-left:18px;font-size:11px;"></ul>
+          <div id="schedule-status" class="sec-box hidden">
+            <div class="sec-title"><span>住处与作息</span><span id="sched-chrono" style="color:var(--accent-2);font-size:10px;"></span></div>
+            <div style="display:flex;align-items:center;gap:6px;margin-bottom:6px;">
+              <span style="font-size:11px;color:var(--muted);white-space:nowrap;">住处归属</span>
+              <select id="sched-home-select" class="px-sel" style="flex:1 1 auto;min-width:0;font-size:11px;padding:2px 6px;"></select>
+            </div>
+            <div id="actor-room-keys" class="key-chip-list" aria-label="房间钥匙"></div>
+            <div id="sched-bio-line" style="font-size:10px;color:var(--muted);font-family:var(--px-font);margin-bottom:5px;"></div>
+            <div id="sched-slots-list" style="display:flex;flex-direction:column;gap:4px;"></div>
           </div>
         </div>
 
-        <div id="schedule-status" class="sec-box hidden">
-          <div class="sec-title"><span>昼夜节律与作息</span><span id="sched-chrono" style="color:var(--accent-2);font-size:10px;"></span></div>
-          <div id="sched-bio-line" style="font-size:11px;color:var(--muted);font-family:var(--px-font);margin-bottom:6px;"></div>
-          <div style="display:flex;align-items:center;gap:6px;margin-bottom:7px;">
-            <span style="font-size:11px;color:var(--muted);white-space:nowrap;">住处归属</span>
-            <select id="sched-home-select" class="px-sel" style="flex:1 1 auto;min-width:0;font-size:11px;padding:2px 6px;"></select>
+        <!-- Tab 2: 关系 -->
+        <div class="status-pane hidden" id="spane-relations">
+          <div class="sec-box">
+            <div class="sec-title"><span>本世界人际关系</span><span style="font-size:10px;">各世界独立</span></div>
+            <div id="actor-relations-list" style="display:flex;flex-direction:column;gap:5px;"></div>
           </div>
-          <div id="sched-slots-list" style="display:flex;flex-direction:column;gap:4px;"></div>
         </div>
 
-        <div class="sec-box">
-          <div class="sec-title"><span>💞 态度与情感指针（本世界独立）</span><span id="rel-count-label">0</span></div>
-          <div id="actor-relations-list" style="display:flex;flex-direction:column;gap:5px;max-height:210px;overflow:auto;"></div>
-        </div>
+        <!-- Tab 3: 高阶（认知引擎 / 文字视角 / 世界日志） -->
+        <div class="status-pane hidden" id="spane-advanced">
+          <div class="sec-box">
+            <div class="sec-title"><span>文字视角与感知</span><span id="vital-source" style="font-size:10px;">builtin</span></div>
+            <div style="display:flex;align-items:center;gap:6px;margin-bottom:6px;">
+              <button class="px-btn" id="btn-eye" style="flex:1 1 auto;height:26px;font-size:11px;"><svg class="px-ico sm" viewBox="0 0 16 16" fill="currentColor"><path d="M5 4H11V5H13V6H14V7H15V9H14V10H13V11H11V12H5V11H3V10H2V9H1V7H2V6H3V5H5V4ZM6 6V10H10V6H6ZM7 7V9H9V7H7Z"/></svg><span>切换文字视角</span></button>
+            </div>
+            <div style="font-size:10px;color:var(--muted);line-height:1.45;margin-bottom:6px;">查看 LLM 读取的文字世界与 [物品ID] 锚点，点击锚点可跳回像素定位。</div>
+            <div id="actor-status-l0" style="font-size:11px;color:var(--accent-2);font-family:var(--px-font);margin-bottom:4px;">L0 感知：—</div>
+            <div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;font-family:var(--px-font);color:var(--muted);">
+              <span>当前驱力：<b id="aut-drive" style="color:var(--text);">—</b></span>
+              <span>好奇心：<b id="v-curiosity" style="color:var(--accent-2);">—</b></span>
+            </div>
+          </div>
 
-        <div class="sec-box" style="flex:1 1 auto; display:flex; flex-direction:column; min-height:140px;">
-          <div class="sec-title"><span>不可篡改事件流（events.jsonl）</span><button class="px-btn" id="btn-refresh" style="padding:1px 6px;font-size:10px;">刷新</button></div>
-          <ul class="event-list" id="event-list" style="overflow:auto; flex:1 1 auto;"></ul>
+          <div id="cognitive-status" class="sec-box hidden">
+            <div class="sec-title"><span>持久意图</span><span id="cognitive-phase"></span></div>
+            <div id="cognitive-goal"></div>
+            <div id="live-activity" class="muted"></div>
+            <progress id="live-progress" class="hidden" max="1" style="width:100%;"></progress>
+            <div id="live-reflection" class="muted" style="font-size:11px;"></div>
+            <div id="cognitive-drives" class="muted" style="display:grid;gap:3px;margin-top:8px;"></div>
+            <div class="sec-title" style="margin-top:9px;"><span>认知地图</span></div>
+            <ul id="cognitive-map" style="margin:0;padding-left:18px;font-size:11px;"></ul>
+            <div id="cognitive-error" class="muted" style="margin-top:4px;font-size:11px;"></div>
+            <div id="cognitive-memory-section" class="hidden">
+              <div class="sec-title" style="margin-top:9px;"><span>休息后记住的往事</span></div>
+              <ul id="cognitive-memories" style="margin:0;padding-left:18px;font-size:11px;"></ul>
+            </div>
+          </div>
+
+          <div class="sec-box" style="display:flex;flex-direction:column;max-height:240px;">
+            <div class="sec-title"><span>世界日志</span><button class="px-btn" id="btn-refresh" style="padding:1px 6px;font-size:10px;">刷新</button></div>
+            <ul class="event-list" id="event-list" style="overflow:auto;flex:1 1 auto;"></ul>
+          </div>
         </div>
       </div>
     </aside>
@@ -1151,7 +1384,9 @@ const state = {
   token: "",
   snap: null,
   view: "hub",        // "hub" | "characters" | "world"
-  uiMode: "play",     // "play" | "build" | "status"
+  uiMode: "play",     // "roam" | "play" | "build"
+  drawerOpen: true,   // 观察/漫游模式下是否展开右侧角色档案
+  statusSub: "life",  // "life" | "relations" | "advanced"
   builderSub: "tiles", // "furniture" | "tiles" | "forge" | "stamps"
   windowSpaceId: "",
   cmTab: "appearance", // "appearance" | "relations"
@@ -1214,6 +1449,7 @@ const state = {
   cinemaSwitching: false,
   lastNightSkipSeq: 0,
   zoom: 1.0,
+  autoFit: true,
   tileMap: new Map(),
   selectedBlueprintId: "",
   selectedEntityId: "",
@@ -1227,6 +1463,34 @@ const state = {
 };
 
 const el = (id) => document.getElementById(id);
+
+const PX_ICONS = {
+  play: '<path d="M4 3H6V4H8V5H10V6H12V7H13V9H12V10H10V11H8V12H6V13H4V3Z"/>',
+  pause: '<path d="M4 3H7V13H4V3ZM9 3H12V13H9V3Z"/>',
+  sound_on: '<path d="M2 6H5V4H7V2H9V14H7V12H5V10H2V6ZM11 5H13V11H11V5ZM14 3H15V13H14V3Z"/>',
+  sound_off: '<path d="M2 6H5V4H7V2H9V14H7V12H5V10H2V6ZM11 5H12V7H14V5H15V7H13V9H15V11H14V9H12V11H11V9H13V7H11V5Z"/>',
+  fullscreen: '<path d="M2 2H6V4H4V6H2V2ZM10 2H14V6H12V4H10V2ZM2 10H4V12H6V14H2V10ZM12 10H14V14H10V12H12V10Z"/>',
+  exit_fullscreen: '<path d="M4 2H6V6H2V4H4V2ZM10 2H12V4H14V6H10V2ZM2 10H6V14H4V12H2V10ZM10 10H14V12H12V14H10V10Z"/>',
+  sun: '<path d="M7 1H9V3H7V1ZM7 13H9V15H7V13ZM1 7H3V9H1V7ZM13 7H15V9H13V7ZM3 3H5V5H3V3ZM11 3H13V5H11V3ZM3 11H5V13H3V11ZM11 11H13V13H11V11ZM5 5H11V11H5V5Z"/>',
+  cloudy: '<path d="M5 5H10V6H12V8H14V12H3V8H4V6H5V5Z"/>',
+  rain: '<path d="M4 3H10V4H12V6H13V9H3V6H4V3ZM4 11H6V14H4V11ZM8 11H10V14H8V11ZM12 11H13V13H12V11Z"/>',
+  snow: '<path d="M7 2H9V14H7V2ZM2 7H14V9H2V7ZM4 4H6V6H4V4ZM10 4H12V6H10V4ZM4 10H6V12H4V10ZM10 10H12V12H10V10Z"/>',
+  sakura: '<path d="M6 2H10V5H13V9H10V12H6V9H3V5H6V2ZM7 6V8H9V6H7Z"/>',
+  key: '<path d="M3 5H8V7H14V9H13V11H11V9H10V11H8V9H7V11H3V5ZM5 7V9H6V7H5Z"/>',
+  back: '<path d="M6 3H8V5H6V7H14V9H6V11H8V13H6V11H4V9H2V7H4V5H6V3Z"/>',
+};
+function pxSvg(name, sm = false) {
+  const body = PX_ICONS[name] || PX_ICONS.sun;
+  return '<svg class="px-ico' + (sm ? ' sm' : '') + '" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">' + body + '</svg>';
+}
+function weatherIconKey(code) {
+  const c = String(code || "clear").toLowerCase();
+  if (c === "rain" || c === "storm") return "rain";
+  if (c === "snow") return "snow";
+  if (c === "cloudy" || c === "fog" || c === "overcast") return "cloudy";
+  if (c === "sakura" || c === "petal") return "sakura";
+  return "sun";
+}
 let roamInteractBusy = false;
 let roamSyncInFlight = null;
 let ambientSkyMoving = false;
@@ -1499,8 +1763,7 @@ const TransitionFX = (() => {
     const floorName = space.space_kind === "town" || space.floor_index == null || !Number.isFinite(floor)
       ? "" : (floor < 0 ? "B" + Math.abs(floor) : Math.max(1, floor) + "F");
     card.firstElementChild.textContent = [space.name, floorName].filter(Boolean).join(" · ");
-    card.lastElementChild.textContent = (weather?.icon || "☀") + " " + (weather?.label || "晴朗")
-      + "  " + (lighting?.clock || "12:00");
+    card.lastElementChild.textContent = (weather?.label || "晴朗") + " · " + (lighting?.clock || "12:00");
     reveal = card.animate([
       { opacity: 0, transform: "translateY(-4px)" }, { opacity: 1, transform: "translateY(0)", offset: 0.08 },
       { opacity: 1, transform: "translateY(0)", offset: 0.91 }, { opacity: 0, transform: "translateY(0)" },
@@ -2175,23 +2438,31 @@ function renderViewShell() {
   const story = isStoryWorld();
   const viewOnly = story && state.snap?.external_overlay?.view_only;
   for (const id of ["btn-world-menu", "btn-auto-step", "btn-weather-pill", "btn-open-expr", "btn-chat-clear"]) {
-    el(id).classList.toggle("hidden", Boolean(story));
+    if (el(id)) el(id).classList.toggle("hidden", Boolean(story));
   }
-  el("btn-go-hub").textContent = story ? "← 故事局" : "🌍 世界列表";
-  el("btn-go-hub").title = story ? "返回故事大厅" : "返回世界选择大厅";
+  const hubLbl = el("btn-go-hub-lbl");
+  if (hubLbl) hubLbl.textContent = story ? "故事局" : "大厅";
+  if (el("btn-go-hub")) el("btn-go-hub").title = story ? "返回故事大厅" : "返回世界选择大厅";
   el("ui-mode-switch").classList.toggle("hidden", Boolean(story));
   el("actor-select").classList.toggle("hidden", Boolean(story && !viewOnly));
 
   const isRoam = state.uiMode === "roam";
   const isBuild = state.uiMode === "build";
-  const isStatus = state.uiMode === "status";
+  const showStatusDrawer = !isBuild && !story && Boolean(state.drawerOpen);
+  const showSide = isBuild || showStatusDrawer;
+
   if (typeof renderCameraControls === "function") renderCameraControls();
   el("build-bar").classList.toggle("hidden", !isBuild);
-  el("status-view-bar").classList.toggle("hidden", !isStatus);
-  el("side-col").classList.toggle("hidden", !(isBuild || isStatus));
-  if (el("split-side-v")) el("split-side-v").classList.toggle("hidden", !(isBuild || isStatus));
+  el("side-col").classList.toggle("hidden", !showSide);
+  if (el("split-side-v")) el("split-side-v").classList.toggle("hidden", !showSide);
   el("tab-assets").classList.toggle("hidden", !isBuild);
-  el("tab-status").classList.toggle("hidden", !isStatus);
+  el("tab-status").classList.toggle("hidden", !showStatusDrawer);
+  if (el("side-col-title")) el("side-col-title").textContent = isBuild ? "建造工具" : "角色档案";
+  if (el("btn-toggle-drawer")) {
+    el("btn-toggle-drawer").classList.toggle("hidden", isBuild || Boolean(story));
+    el("btn-toggle-drawer").classList.toggle("eye-on", showStatusDrawer);
+  }
+  if (el("stage-hud-zoom")) el("stage-hud-zoom").classList.toggle("hidden", Boolean(state.eyeMode));
   el("stage-shell").classList.toggle("compact", !isBuild);
   document.querySelectorAll(".expand-edge-btn").forEach((b) => b.classList.toggle("hidden", !isBuild));
 
@@ -2216,6 +2487,14 @@ function renderViewShell() {
   el("bsub-tiles").classList.toggle("hidden", state.builderSub !== "tiles");
   el("bsub-forge").classList.toggle("hidden", state.builderSub !== "forge");
   el("bsub-stamps").classList.toggle("hidden", state.builderSub !== "stamps");
+
+  const ssub = state.statusSub || "life";
+  document.querySelectorAll("#status-subtabs .ssub-tab").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.ssub === ssub);
+  });
+  if (el("spane-life")) el("spane-life").classList.toggle("hidden", ssub !== "life");
+  if (el("spane-relations")) el("spane-relations").classList.toggle("hidden", ssub !== "relations");
+  if (el("spane-advanced")) el("spane-advanced").classList.toggle("hidden", ssub !== "advanced");
   renderBuildControls();
 }
 
@@ -2241,7 +2520,14 @@ function isCellWalkableLocal(nx, ny, ignoreActorId = "") {
     if (nx < ent.x || nx >= ent.x + fw || ny < ent.y || ny >= ent.y + fh) continue;
     const traits = ent.traits || {};
     if (traits.portal) {
-      if (!traits.portal.is_open) return false;
+      if (!traits.portal.is_open) {
+        const portal = traits.portal;
+        if (!portal.is_locked || !(ent.tags || []).includes("interior_door")) return false;
+        const avatar = (state.snap.actors || []).find((actor) => actor.actor_id === state.playerId);
+        const px = ROAM_POS.active ? ROAM_POS.gx : avatar?.x;
+        const py = ROAM_POS.active ? ROAM_POS.gy : avatar?.y;
+        if ((px !== nx || py !== ny) && !canOpenRoomDoorLocal(sp, portal, avatar, px, py)) return false;
+      }
       hasOpenDoor = true;
     } else if (ent.solid && !traits.restable) {
       return false;
@@ -2251,6 +2537,18 @@ function isCellWalkableLocal(nx, ny, ignoreActorId = "") {
   return !(state.snap.actors || []).some((act) => (
     act.space_id === sp.space_id && act.actor_id !== state.playerId && act.actor_id !== ignoreActorId && act.x === nx && act.y === ny
   ));
+}
+
+function canOpenRoomDoorLocal(space, portal, avatar, x, y) {
+  if (!portal.is_locked) return true;
+  const inside = (space.zones || []).filter((zone) =>
+    x >= zone.x && x < zone.x + zone.w && y >= zone.y && y < zone.y + zone.h
+  ).sort((a, b) => a.w * a.h - b.w * b.h)[0];
+  if (inside && inside.zone_id === portal.room_zone_id) return true;
+  const tag = portal.key_tag;
+  return Boolean(tag && ((avatar?.room_keys || []).some((key) => key.key_tag === tag)
+    || (state.playerInventory?.items || []).some((item) => (item.tags || []).includes(tag))
+    || (state.snap.entities || []).some((item) => item.entity_id === avatar?.holding_id && (item.tags || []).includes(tag))));
 }
 
 function refreshLocalRoamPrompt(p = state.snap?.actors.find((a) => a.actor_id === state.playerId)) {
@@ -2304,14 +2602,15 @@ function refreshLocalRoamPrompt(p = state.snap?.actors.find((a) => a.actor_id ==
       const isStair = Array.isArray(ent.tags) && ent.tags.includes("stair");
       consider(score, throughActor ? 2 : 0, 0, {
         kind: "portal", target_id: ent.entity_id, name: ent.name,
-        label: (isStair ? "🪜 踏上「" : "推开「") + ent.name + "」",
+        label: (isStair ? "踏上「" : "推开「") + ent.name + "」",
       });
       continue;
     }
     if (tr.portal && !tr.portal.is_open && Array.isArray(ent.tags) && ent.tags.includes("interior_door")) {
+      const knock = !canOpenRoomDoorLocal(sp, tr.portal, p, px, py);
       consider(score, 0, 0, {
-        kind: "entity", target_id: ent.entity_id, name: ent.name, action: "open",
-        label: "推开「" + ent.name + "」",
+        kind: "entity", target_id: ent.entity_id, name: ent.name, action: knock ? "knock" : "open",
+        label: (knock ? "敲门「" : "推开「") + ent.name + "」",
       });
       continue;
     }
@@ -2346,10 +2645,13 @@ function refreshLocalRoamPrompt(p = state.snap?.actors.find((a) => a.actor_id ==
 }
 
 function setUiMode(mode) {
-  if (!allowedWorldMode(mode) || (isStoryWorld() && !state.snap)) return;
-  state.uiMode = (mode === "roam" || mode === "build" || mode === "status") ? mode : "play";
+  const normalized = mode === "status" ? "play" : ((mode === "roam" || mode === "build") ? mode : "play");
+  if (!allowedWorldMode(normalized) || (isStoryWorld() && !state.snap)) return;
+  state.uiMode = normalized;
+  if (mode === "status") state.drawerOpen = true;
   if (state.uiMode === "roam") {
     state.dockOpen = false;
+    state.drawerOpen = false;
     state.playerPrompt = { kind: "", target_id: "", name: "", label: "" };
     const sid = (state.snap && state.snap.active_space_id) || state.windowSpaceId || "";
     runAction("player_spawn", { space_id: sid }).then((res) => {
@@ -2370,14 +2672,27 @@ function setUiMode(mode) {
     const hintEl = el("place-hint");
     if (hintEl) hintEl.textContent = "未选中放置笔刷";
   }
-  if (state.uiMode !== "status" && state.eyeMode) {
+  if (state.uiMode !== "play" && state.eyeMode) {
     state.eyeMode = false;
     if (el("btn-eye")) el("btn-eye").classList.remove("eye-on");
   }
   renderViewShell();
+  renderTownNavBar();
   renderAssetsPanel();
   renderInspector();
-  renderViewport();
+  if (state.autoFit) fitCanvasToViewport({ onlyIfFits: false, silent: true });
+  else renderViewport();
+}
+
+function setStatusSub(sub) {
+  state.statusSub = (sub === "relations" || sub === "advanced") ? sub : "life";
+  renderViewShell();
+}
+
+function toggleDrawer(force) {
+  state.drawerOpen = typeof force === "boolean" ? force : !state.drawerOpen;
+  renderViewShell();
+  if (state.autoFit) requestAnimationFrame(() => fitCanvasToViewport({ onlyIfFits: false, silent: true }));
 }
 
 function setBuilderSub(sub) {
@@ -2430,13 +2745,34 @@ function openStandaloneWorld(spaceId) {
   _openPopupOrShareUrl(url, "nanami_world_" + String(spaceId || "main"), spaceId);
 }
 
-function setZoom(nextZoom) {
-  state.zoom = Math.max(0.5, Math.min(2.0, Math.round(nextZoom * 4) / 4));
+function setZoom(nextZoom, { manual = true } = {}) {
+  if (manual) state.autoFit = false;
+  state.zoom = Math.max(0.5, Math.min(2.0, Math.round(nextZoom * 20) / 20));
   const zv = el("zoom-val");
   if (zv) zv.textContent = Math.round(state.zoom * 100) + "%";
-  const nzv = el("nav-zoom-val");
-  if (nzv) nzv.textContent = Math.round(state.zoom * 100) + "%";
+  const fitBtn = el("btn-zoom-fit");
+  if (fitBtn) fitBtn.classList.toggle("eye-on", Boolean(state.autoFit));
   renderViewport();
+}
+
+function fitCanvasToViewport({ onlyIfFits = false, silent = false } = {}) {
+  const wrap = el("stage-wrap");
+  const space = state.snap?.space;
+  if (!wrap || !space || state.view !== "world" || state.eyeMode) return;
+  const availW = Math.max(160, wrap.clientWidth - 26);
+  const availH = Math.max(120, wrap.clientHeight - 26);
+  const rawW = Math.max(1, Number(space.width || 12) * TILE);
+  const rawH = Math.max(1, Number(space.height || 9) * TILE + spaceTopPad(space));
+  if (onlyIfFits && space.space_kind === "town" && (rawW > availW * 1.4 || rawH > availH * 1.4)) {
+    state.autoFit = false;
+    setZoom(1.0, { manual: false });
+    return;
+  }
+  const ideal = Math.min(availW / rawW, availH / rawH);
+  const clamped = Math.max(0.5, Math.min(1.35, Math.floor(ideal * 20) / 20));
+  state.autoFit = true;
+  setZoom(clamped, { manual: false });
+  if (!silent) toast("已适配当前视野（" + Math.round(state.zoom * 100) + "%）");
 }
 
 function scrollToCell(cx, cy, smooth = true) {
@@ -2485,9 +2821,11 @@ function openDefaultTown(replace) {
 }
 
 function renderCameraControls(cinemaFocus = null) {
+  const hud = el("stage-hud-tr");
   const sw = el("camera-mode-switch");
   const pill = el("camera-target-pill");
-  const showCam = state.view === "world" && state.uiMode !== "roam" && state.uiMode !== "build";
+  const showCam = state.view === "world" && state.uiMode !== "roam" && state.uiMode !== "build" && !state.eyeMode;
+  if (hud) hud.classList.toggle("hidden", !showCam);
   if (sw) {
     sw.classList.toggle("hidden", !showCam);
     sw.querySelectorAll("[data-cam]").forEach((btn) => {
@@ -2495,7 +2833,7 @@ function renderCameraControls(cinemaFocus = null) {
     });
   }
   if (!pill) return;
-  if (!showCam || !state.snap) {
+  if (!showCam || !state.snap || state.cameraMode === "free") {
     pill.classList.add("hidden");
     return;
   }
@@ -2504,20 +2842,18 @@ function renderCameraControls(cinemaFocus = null) {
   if (state.cameraMode === "follow") {
     const tid = state.followActorId || state.snap.active_actor_id || "";
     const tAct = actors.find((a) => a.actor_id === tid);
-    label = tAct ? ("👁 跟随：" + tAct.name) : "👁 请选择角色";
+    label = tAct ? ("跟随 " + tAct.name) : "未选角色";
   } else if (state.cameraMode === "cinema") {
     const cid = state.cinemaTargetActorId || cinemaFocus?.actor_id || "";
     const cAct = actors.find((a) => a.actor_id === cid);
-    const reasonMap = { speaking: "对话中", conversing: "交谈中", recent_dialogue: "余音", activity: "行动中" };
+    const reasonMap = { speaking: "对话", conversing: "交谈", recent_dialogue: "余音", activity: "行动" };
     const rTxt = cinemaFocus && (cinemaFocus.actor_id === cid || cinemaFocus.partner_id === cid)
       ? (reasonMap[cinemaFocus.reason] || "聚焦")
-      : "巡览中";
-    label = cAct ? ("🎬 " + cAct.name + " · " + rTxt) : "🎬 等待事件…";
-  } else {
-    label = "🧭 自由探索 · " + (state.snap.space?.name || "");
+      : "巡览";
+    label = cAct ? (cAct.name + " · " + rTxt) : "等待事件";
   }
   pill.textContent = label;
-  pill.classList.remove("hidden");
+  pill.classList.toggle("hidden", !label);
 }
 
 function smoothCenterOnCell(cx, cy, { deadzoneRatio = 0.22, smooth = true } = {}) {
@@ -2585,7 +2921,7 @@ function setCameraMode(mode, { userInitiated = true, targetActorId = "", silent 
     }
     if (userInitiated && !silent && prev !== next) {
       const tAct = (state.snap?.actors || []).find((a) => a.actor_id === targetId);
-      toast("👁 已切换观战视角" + (tAct ? ("：跟随「" + tAct.name + "」") : ""));
+      toast("已切换跟随镜头" + (tAct ? ("：「" + tAct.name + "」") : ""));
     }
     return;
   }
@@ -2595,14 +2931,22 @@ function setCameraMode(mode, { userInitiated = true, targetActorId = "", silent 
     state.cinemaHoldUntil = 0;
     renderCameraControls();
     if (userInitiated && !silent && prev !== next) {
-      toast("🎬 已切换电影视角：自动切镜至对话与关键事件");
+      toast("已切换导演镜头：自动聚焦对话与关键事件");
     }
     return;
   }
   renderCameraControls();
   if (userInitiated && !silent && prev !== next) {
-    toast("🧭 已切换自由视角：可自由进出房间浏览");
+    toast("已切换自由镜头：可自由进出房间浏览");
   }
+}
+
+function setEyeMode(on) {
+  state.eyeMode = Boolean(on);
+  if (el("btn-eye")) el("btn-eye").classList.toggle("eye-on", state.eyeMode);
+  renderViewShell();
+  renderTownNavBar();
+  renderViewport();
 }
 
 function enterWorld(spaceId) {
@@ -2615,7 +2959,10 @@ function enterWorld(spaceId) {
   state.view = "world";
   renderViewShell();
   runAction(isStoryWorld() ? "get_world_snapshot" : "switch_space", { space_id: spaceId }).then(() => {
-    if (state.cameraMode !== "free" || !isStoryWorld()) focusActiveActor();
+    requestAnimationFrame(() => {
+      if (state.autoFit) fitCanvasToViewport({ onlyIfFits: true, silent: true });
+      if (state.cameraMode !== "free" || !isStoryWorld()) focusActiveActor();
+    });
   }).catch((e) => toast(e.message, true));
 }
 
@@ -2635,12 +2982,16 @@ function applySnapshot(snap, terminal, chatHistory) {
   } else if (snap.night_skip && Number(snap.night_skip.seq || 0) > (state.lastNightSkipSeq | 0)) {
     state.lastNightSkipSeq = Number(snap.night_skip.seq);
   }
-  if (state.snap?.active_space_id !== snap.active_space_id) {
+  const spaceChanged = state.snap?.active_space_id !== snap.active_space_id;
+  if (spaceChanged) {
     state.drag = null;
     state.hoverCell = null;
   }
   TransitionFX.change(state.snap, snap);
   state.snap = snap;
+  if (spaceChanged && state.view === "world") {
+    requestAnimationFrame(() => fitCanvasToViewport({ onlyIfFits: true, silent: true }));
+  }
   if (state.view === "world") {
     if (snap.isolated_persona) {
       state.storyRealm = snap.realm_space_id;
@@ -5255,7 +5606,7 @@ function renderViewport() {
     });
     if (hoveredDoor) {
       const targetSp = (snap.spaces || []).find((s) => s.space_id === hoveredDoor.traits.portal.target_space_id);
-      const tip = "🚪 双击进入 · " + (targetSp ? targetSp.name : hoveredDoor.name);
+      const tip = "双击进入 · " + (targetSp ? targetSp.name : hoveredDoor.name);
       ctx.save();
       ctx.strokeStyle = "#ffd166";
       ctx.lineWidth = 3;
@@ -5299,28 +5650,31 @@ function renderTerminal() {
     return '<span class="term-anchor" data-eid="' + esc(eid) + '" data-x="' + hit.x + '" data-y="' + hit.y + '" style="color:' + esc(pal.accent || "#ff9dbb") + '">[' + esc(eid) + "]</span>";
   });
   term.innerHTML =
-    '<div class="term-head"><span>👁 她此刻眼中的文字世界（唯一物理真相）</span><span style="font-size:11px;color:' + esc(pal.muted || "#728096") + '">点击任意 [物品ID] 可跳回像素画布定位</span></div>'
+    '<div class="term-head"><span>文字视角（LLM 读取的世界状态）</span><div style="display:flex;align-items:center;gap:8px;"><span style="font-size:11px;color:' + esc(pal.muted || "#728096") + '">点击 [物品ID] 跳回定位</span><button class="px-btn" id="btn-term-close" style="height:22px;padding:0 8px;font-size:11px;">返回画布</button></div></div>'
     + "<div>" + escaped + "</div>";
+
+  const closeTerm = el("btn-term-close");
+  if (closeTerm) {
+    closeTerm.onclick = () => setEyeMode(false);
+  }
 
   term.querySelectorAll(".term-anchor").forEach((node) => {
     node.addEventListener("click", () => {
       state.selectedEntityId = node.dataset.eid || "";
       state.highlightPos = { x: Number(node.dataset.x || 0), y: Number(node.dataset.y || 1) };
-      state.eyeMode = false;
-      el("btn-eye").classList.remove("eye-on");
+      setEyeMode(false);
       renderInspector();
-      renderViewport();
       setTimeout(() => { state.highlightPos = null; renderViewport(); }, 1800);
     });
   });
 }
 
-/* ── 城镇导航条与像素小地图 ── */
+/* ── 画布左上角悬浮导航（返回 / 楼层 / 分区 / 建筑捷径） ── */
 function renderTownNavBar() {
   const bar = el("town-nav-bar");
   const snap = state.snap;
   if (!bar) return;
-  if (!snap || !snap.space || state.view !== "world") {
+  if (!snap || !snap.space || state.view !== "world" || state.eyeMode) {
     bar.classList.add("hidden");
     return;
   }
@@ -5329,35 +5683,30 @@ function renderTownNavBar() {
   const hasChildren = Array.isArray(snap.child_spaces) && snap.child_spaces.length > 0;
   const buildingFloors = Array.isArray(snap.building_floors) ? snap.building_floors : [];
   const isMultiFloorBuilding = kind === "building" && buildingFloors.length > 1;
-  if (kind !== "town" && kind !== "building" && !hasChildren && !snap.parent_space) {
+  const hasZone = Boolean(snap.current_zone && snap.current_zone.name);
+  if (kind !== "town" && kind !== "building" && !hasChildren && !snap.parent_space && !hasZone) {
     bar.classList.add("hidden");
     return;
   }
-  bar.classList.remove("hidden");
   bar.innerHTML = "";
 
+  const appendZoneLabel = (zone) => {
+    const zEl = document.createElement("span");
+    zEl.className = "hud-label";
+    zEl.style.color = zone.color || "var(--text)";
+    zEl.innerHTML = '<span class="hud-zone-dot" style="background:' + esc(zone.color || "#ffd166") + '"></span>' + esc(zone.name);
+    bar.appendChild(zEl);
+  };
+
   if (kind === "town" || (hasChildren && !isMultiFloorBuilding && !snap.parent_space)) {
-    const titlePill = document.createElement("span");
-    titlePill.className = "pill";
-    titlePill.style.color = "var(--accent-2)";
-    titlePill.textContent = (kind === "town" ? "🏘️ " : "🏛️ ") + (sp.name || (kind === "town" ? "城镇" : "建筑群"));
-    bar.appendChild(titlePill);
-
-    if (snap.current_zone && snap.current_zone.name) {
-      const zonePill = document.createElement("span");
-      zonePill.className = "pill";
-      zonePill.style.color = snap.current_zone.color || "#ffd166";
-      zonePill.textContent = "📍 " + snap.current_zone.name;
-      bar.appendChild(zonePill);
-    }
-
+    if (hasZone) appendZoneLabel(snap.current_zone);
     const children = Array.isArray(snap.child_spaces) ? snap.child_spaces : [];
     for (const ch of children) {
       const btn = document.createElement("button");
       const occ = Array.isArray(ch.actor_names) ? ch.actor_names.length : 0;
       btn.className = "town-chip" + (occ > 0 ? " has-actor" : "");
       btn.title = "单击定位门前；双击直接推门进入「" + ch.name + "」";
-      btn.textContent = (ch.icon || "🏠") + " " + ch.name + (occ > 0 ? (" (" + occ + "人)") : "");
+      btn.textContent = ch.name + (occ > 0 ? (" · " + occ) : "");
       btn.onclick = () => {
         if (ch.door_entity_id) state.selectedEntityId = ch.door_entity_id;
         if (ch.door_x != null && ch.door_y != null) {
@@ -5375,86 +5724,43 @@ function renderTownNavBar() {
     }
   } else {
     const parent = snap.parent_space;
-    const crumb = document.createElement("span");
-    crumb.className = "pill";
-    crumb.style.color = "var(--accent-2)";
-    const parentIcon = parent && parent.space_kind === "town" ? "🏘️ " : "🏛️ ";
-    crumb.textContent = parentIcon + (parent ? parent.name + " › " : "") + (sp.name || "室内") + (sp.district ? (" · " + sp.district) : "");
-    bar.appendChild(crumb);
-
-    if (snap.current_zone && snap.current_zone.name) {
-      const zPill = document.createElement("span");
-      zPill.className = "pill";
-      zPill.style.color = snap.current_zone.color || "#ffd166";
-      zPill.textContent = "📍 " + snap.current_zone.name;
-      bar.appendChild(zPill);
-    }
-
-    if (buildingFloors.length > 1) {
-      const ascFloors = [...buildingFloors].sort((a, b) => Number(a.floor_index || 0) - Number(b.floor_index || 0));
-      for (const fl of ascFloors) {
-        const flBtn = document.createElement("button");
-        flBtn.className = "town-chip" + (fl.is_current ? " has-actor" : "");
-        if (fl.is_current) {
-          flBtn.style.borderColor = "#ffd166";
-          flBtn.style.color = "#fff8e8";
-        }
-        flBtn.title = fl.is_current ? "当前所在楼层" : ("前往「" + (fl.name || fl.floor_label) + "」");
-        flBtn.textContent = (fl.is_current ? "🪜 " : "") + String(fl.floor_label || fl.name || "");
-        flBtn.onclick = () => {
-          if (fl.is_current) return;
-          const directStair = (snap.entities || []).find((e) => e.traits?.portal?.target_space_id === fl.space_id);
-          if (directStair) runDoorTransition(directStair.entity_id);
-          else enterWorld(fl.space_id);
-        };
-        bar.appendChild(flBtn);
-      }
-    }
-
     if (parent) {
       const exitPortal = snap.entities.find((ent) => ent.traits?.portal?.target_space_id === parent.space_id);
       const btnBack = document.createElement("button");
       btnBack.className = "px-btn primary";
-      btnBack.style.padding = "3px 9px";
-      btnBack.textContent = (parent.space_kind === "town" ? "🚪 走出大门返回" : "返回") + "「" + parent.name + "」";
+      btnBack.innerHTML = pxSvg("back", true) + "<span>" + esc(parent.space_kind === "town" ? "出街" : parent.name) + "</span>";
+      btnBack.title = (parent.space_kind === "town" ? "走出大门返回" : "返回") + "「" + parent.name + "」";
       btnBack.onclick = () => {
         if (exitPortal) runDoorTransition(exitPortal.entity_id);
         else enterWorld(parent.space_id);
       };
       bar.appendChild(btnBack);
     }
+
+    if (buildingFloors.length > 1) {
+      const flWrap = document.createElement("div");
+      flWrap.className = "hud-floor-group";
+      const ascFloors = [...buildingFloors].sort((a, b) => Number(a.floor_index || 0) - Number(b.floor_index || 0));
+      for (const fl of ascFloors) {
+        const flBtn = document.createElement("button");
+        flBtn.className = "town-chip" + (fl.is_current ? " active-floor" : "");
+        flBtn.title = fl.is_current ? "当前所在楼层" : ("前往「" + (fl.name || fl.floor_label) + "」");
+        flBtn.textContent = String(fl.floor_label || fl.name || "");
+        flBtn.onclick = () => {
+          if (fl.is_current) return;
+          const directStair = (snap.entities || []).find((e) => e.traits?.portal?.target_space_id === fl.space_id);
+          if (directStair) runDoorTransition(directStair.entity_id);
+          else enterWorld(fl.space_id);
+        };
+        flWrap.appendChild(flBtn);
+      }
+      bar.appendChild(flWrap);
+    }
+
+    if (hasZone) appendZoneLabel(snap.current_zone);
   }
 
-  const spacer = document.createElement("div");
-  spacer.className = "spacer";
-  bar.appendChild(spacer);
-
-  const btnFocus = document.createElement("button");
-  btnFocus.className = "px-btn";
-  btnFocus.style.padding = "2px 7px";
-  btnFocus.textContent = "🎯 定位角色";
-  btnFocus.onclick = focusActiveActor;
-  bar.appendChild(btnFocus);
-
-  const btnOut = document.createElement("button");
-  btnOut.className = "px-btn";
-  btnOut.style.padding = "2px 6px";
-  btnOut.textContent = "🔍-";
-  btnOut.onclick = () => setZoom(state.zoom - 0.25);
-  bar.appendChild(btnOut);
-
-  const zVal = document.createElement("span");
-  zVal.id = "nav-zoom-val";
-  zVal.style.cssText = "font-size:11px;font-family:var(--px-font);color:var(--muted);min-width:34px;text-align:center;";
-  zVal.textContent = Math.round(state.zoom * 100) + "%";
-  bar.appendChild(zVal);
-
-  const btnIn = document.createElement("button");
-  btnIn.className = "px-btn";
-  btnIn.style.padding = "2px 6px";
-  btnIn.textContent = "🔍+";
-  btnIn.onclick = () => setZoom(state.zoom + 0.25);
-  bar.appendChild(btnIn);
+  bar.classList.toggle("hidden", bar.childElementCount === 0);
 }
 
 function minimapViewport(space, wrap, canvas) {
@@ -5574,7 +5880,7 @@ function renderWorldHub() {
 
   const defTownBtn = el("btn-hub-default-town");
   if (defTownBtn) {
-    defTownBtn.textContent = spaceIdSet.has("town_sakura") ? "🏘️ 进入樱町示范小镇" : "🏘️ 创建默认示范小镇";
+    defTownBtn.textContent = spaceIdSet.has("town_sakura") ? "进入樱町示范小镇" : "创建默认示范小镇";
   }
 
   const lt = snap.lighting || {};
@@ -5583,7 +5889,7 @@ function renderWorldHub() {
   el("hub-light-text").textContent = (lt.clock || "12:00") + " " + (pMap[lt.period] || "白天");
   const hw = snap.weather || {};
   const hubWPill = el("hub-weather-pill");
-  if (hubWPill) hubWPill.textContent = (hw.icon || "☀️") + " " + (hw.label || "晴朗");
+  if (hubWPill) hubWPill.innerHTML = pxSvg(weatherIconKey(hw.current || hw.mode), true) + "<span>" + esc(hw.label || "晴朗") + "</span>";
 
   const actors = (snap.actors || []).filter((actor) => spaceIdSet.has(actor.space_id));
   el("hub-actor-summary").textContent = actors.length
@@ -5704,17 +6010,23 @@ function renderTopbar() {
 
   const sp = snap.space || {};
   const titleEl = el("cur-world-title");
-  if (titleEl) titleEl.textContent = "◈ " + (sp.name || "文字世界") + " (" + Number(sp.width || 12) + "×" + Number(sp.height || 9) + ")";
+  if (titleEl) {
+    titleEl.textContent = sp.name || "文字世界";
+    titleEl.title = (sp.name || "文字世界") + " (" + Number(sp.width || 12) + "×" + Number(sp.height || 9) + ")";
+  }
 
   const lt = snap.lighting || {};
   const pMap = { dawn: "清晨", day: "白天", dusk: "傍晚", night: "夜晚" };
   el("light-dot").className = "dot" + (lt.is_dark ? " dark" : "");
-  el("light-text").textContent = (lt.clock || "12:00") + " " + (pMap[lt.period] || "白天") + (lt.is_dark ? " · 暗" : "");
+  el("light-text").textContent = (lt.clock || "12:00") + " " + (pMap[lt.period] || "白天");
   const wInfo = snap.weather || {};
   const wBtn = el("btn-weather-pill");
   if (wBtn) {
     const lockTag = wInfo.mode && wInfo.mode !== "auto" ? "·锁" : "";
-    wBtn.textContent = (wInfo.icon || "☀️") + " " + (wInfo.label || "晴朗") + lockTag;
+    const wIco = el("weather-ico");
+    const wLbl = el("weather-lbl");
+    if (wIco) wIco.innerHTML = pxSvg(weatherIconKey(wInfo.current || wInfo.mode), true);
+    if (wLbl) wLbl.textContent = (wInfo.label || "晴朗") + lockTag;
     wBtn.title = (wInfo.description || "天气晴朗") + "（点击切换天气或雨声）";
   }
 
@@ -5726,7 +6038,8 @@ function renderTopbar() {
     );
     ovBtn.classList.toggle("hidden", !hasOv);
     if (hasOv) {
-      ovBtn.textContent = "📜 " + (ov.badge || ov.title || "外部面板");
+      const ovLbl = el("ext-overlay-lbl");
+      if (ovLbl) ovLbl.textContent = ov.badge || ov.title || "外部面板";
       ovBtn.title = ov.summary || ov.title || "打开外部事件/情报面板";
     }
   }
@@ -5737,7 +6050,7 @@ function renderTopbar() {
   if (!npcActors.length) {
     const opt = document.createElement("option");
     opt.value = "";
-    opt.textContent = "（未导入角色）";
+    opt.textContent = "未导入角色";
     sel.appendChild(opt);
   } else {
     const spMap = new Map((snap.spaces || []).map((s) => [s.space_id, s.name]));
@@ -5747,7 +6060,7 @@ function renderTopbar() {
       opt.value = act.actor_id;
       const inCur = act.space_id === snap.active_space_id;
       const spLabel = spMap.get(act.space_id) || act.space_id;
-      opt.textContent = act.name + (inCur ? " [当前世界]" : (" [在:" + spLabel + "]"));
+      opt.textContent = inCur ? act.name : (act.name + " · " + spLabel);
       if (act.actor_id === snap.active_actor_id) opt.selected = true;
       sel.appendChild(opt);
     }
@@ -6074,11 +6387,11 @@ function renderDialogueDock() {
   const goalBadge = el("chat-goal-badge");
   if (goalBadge) {
     if (isActorMindHidden(act)) {
-      goalBadge.textContent = "🕶 暗箱视角";
+      goalBadge.textContent = "暗箱视角";
       goalBadge.title = "暗箱视角下不可查看他人内在目标";
     } else {
       const aut = act.autonomy || {};
-      goalBadge.textContent = "🎯 " + (aut.current_goal || "四处打量");
+      goalBadge.textContent = aut.current_goal || "四处打量";
       goalBadge.title = aut.last_thought ? ("心声：" + aut.last_thought) : goalBadge.textContent;
     }
   }
@@ -6095,7 +6408,7 @@ function renderDialogueDock() {
       return '<div class="chat-msg user"><span class="who">你：</span>' + esc(m.text) + "</div>";
     }
     if (role === "action") {
-      return '<div class="chat-msg action"><span class="who">⚡</span>' + esc(m.text) + "</div>";
+      return '<div class="chat-msg action"><span class="who">·</span>' + esc(m.text) + "</div>";
     }
     let speaker = act.name;
     let listener = "";
@@ -6195,7 +6508,7 @@ function renderCognitiveStatus(cognition) {
   }
   for (const peer of (cognition.peers || [])) {
     const row = document.createElement("li");
-    row.textContent = "🎭 " + peer.name + " · 曾在「" + peer.space + "」";
+    row.textContent = "[同伴] " + peer.name + " · 曾在「" + peer.space + "」";
     map.append(row);
   }
   el("cognitive-error").textContent = cognition.prediction_error || "";
@@ -6224,25 +6537,38 @@ function renderScheduleStatus(act, sched) {
   el("sched-bio-line").textContent = "生理时钟 " + (sched.bio_clock || "12:00") + " · 节律强度 " + cStr;
 
   const sel = el("sched-home-select");
-  if (sel) {
+  if (sel && document.activeElement !== sel) {
     sel.innerHTML = "";
     const autoOpt = document.createElement("option");
     autoOpt.value = "";
-    const hasCustom = Boolean(act.home_spaces && state.snap && act.home_spaces[state.snap.realm_space_id || state.snap.space?.space_id]);
-    autoOpt.textContent = "自动分配" + (!hasCustom && sched.home_name ? ("（" + sched.home_name + "）") : "");
+    const realm = state.snap?.realm_space_id || state.snap?.space?.space_id;
+    const customSpace = act.home_spaces?.[realm] || "";
+    const customZone = act.home_zones?.[realm] || "";
+    autoOpt.textContent = "自动分配" + (!customSpace && sched.home_name ? ("（" + sched.home_name + "）") : "");
     sel.appendChild(autoOpt);
     const cands = Array.isArray(sched.home_candidates) ? sched.home_candidates : [];
     for (const c of cands) {
-      const opt = document.createElement("option");
-      opt.value = c.space_id;
-      opt.textContent = (c.icon || "🏠") + " " + c.name;
-      if (hasCustom && c.space_id === sched.home_space_id) opt.selected = true;
-      sel.appendChild(opt);
+      const group = document.createElement("optgroup");
+      group.label = c.name;
+      const addOption = (zoneId, label) => {
+        const opt = document.createElement("option");
+        opt.value = JSON.stringify([c.space_id, zoneId]);
+        opt.textContent = label;
+        opt.selected = customSpace === c.space_id && customZone === zoneId;
+        group.appendChild(opt);
+      };
+      addOption("", c.name + "（整层 · " + c.bed_count + " 床）");
+      for (const zone of c.zones || []) {
+        const names = (zone.residents || []).map((resident) => resident.name).join("、");
+        addOption(zone.zone_id, zone.name + " · " + zone.bed_count + " 床" + (names ? " · " + names : ""));
+      }
+      sel.appendChild(group);
     }
     sel.disabled = cands.length === 0;
     sel.onchange = () => {
       const sid = state.snap?.space?.space_id || "";
-      runAction("set_actor_home", { actor_id: act.actor_id, space_id: sid, home_space_id: sel.value })
+      const [homeSpace, homeZone] = sel.value ? JSON.parse(sel.value) : ["", ""];
+      runAction("set_actor_home", { actor_id: act.actor_id, space_id: sid, home_space_id: homeSpace, home_zone_id: homeZone })
         .then(() => toast("已更新「" + act.name + "」的住处归属"))
         .catch((e) => toast(e.message, true));
     };
@@ -6277,25 +6603,48 @@ function renderScheduleStatus(act, sched) {
 function renderStatusPanel() {
   const snap = state.snap;
   const act = snap.actors.find((a) => a.actor_id === snap.active_actor_id);
+  const miniAv = el("char-mini-avatar");
+  const setBar = (id, pct) => {
+    const bar = el(id);
+    if (bar) bar.style.width = Math.max(0, Math.min(100, Math.round(pct))) + "%";
+  };
+
   if (!act) {
+    if (miniAv) miniAv.textContent = "?";
     el("actor-status-name").textContent = "尚未导入角色";
-    el("actor-status-pos").textContent = "坐标：—";
+    el("actor-status-pos").textContent = "—";
     if (el("actor-status-l0")) el("actor-status-l0").textContent = "L0 感知：—";
     el("v-energy").textContent = "—";
     el("v-sleep").textContent = "—";
     el("v-mood").textContent = "—";
+    setBar("bar-energy", 0);
+    setBar("bar-full", 0);
+    setBar("bar-sleep", 0);
     el("aut-drive").textContent = "—";
-    el("aut-goal").textContent = "🎯 尚未导入角色";
-    el("aut-thought").textContent = "💭 暂无碎碎念";
+    el("aut-goal").textContent = "尚未导入角色";
+    el("aut-thought").textContent = "暂无心声";
     el("v-full").textContent = "—";
     el("v-curiosity").textContent = "—";
   } else {
     const vit = act.vitals || {};
     const aut = act.autonomy || {};
     const spName = (snap.spaces.find((s) => s.space_id === act.space_id) || {}).name || act.space_id;
+    const activeSp = act.active_sprite || {};
+    const spSprite = act.sprite || {};
+    if (miniAv) {
+      const imgUrl = activeSp.data_url || spSprite.image_data_url || "";
+      if (imgUrl) {
+        miniAv.innerHTML = '<img src="' + esc(imgUrl) + '" alt="' + esc(act.name) + '">';
+      } else {
+        miniAv.textContent = (act.name || "?").slice(0, 1);
+      }
+    }
     el("vital-source").textContent = vit.source || "builtin";
-    el("actor-status-name").textContent = act.name + (vit.disengaged ? "（沉默离开中）" : "");
-    el("actor-status-pos").textContent = spName + " (" + act.x + ", " + act.y + ") · " + (act.posture === "resting" ? "休息中" : (act.posture === "sitting" ? "坐着" : "站立"));
+    el("actor-status-name").textContent = act.name + (vit.disengaged ? " · 沉默" : "");
+    const postureTxt = act.posture === "resting" ? "休息中" : (act.posture === "sitting" ? "坐着" : "站立");
+    const zoneTxt = (act.space_id === snap.active_space_id && snap.current_zone?.name) ? (" · " + snap.current_zone.name) : "";
+    el("actor-status-pos").textContent = spName + zoneTxt + " · " + postureTxt;
+    el("actor-status-pos").title = spName + " (" + act.x + ", " + act.y + ") · " + postureTxt;
     if (el("actor-status-l0")) {
       const l0 = snap.active_l0 || {};
       if (!l0.enabled) {
@@ -6305,24 +6654,57 @@ function renderStatusPanel() {
         el("actor-status-l0").textContent = "L0：" + (l0.stage || "unfamiliar") + "(" + Number(l0.familiarity || 0).toFixed(2) + ") · 焦点：" + foc;
       }
     }
-    el("v-energy").textContent = Number(vit.energy || 0).toFixed(2);
-    el("v-sleep").textContent = Number(vit.sleep_pressure || 0).toFixed(2);
-    el("v-mood").textContent = Number(vit.mood_v || 0).toFixed(2);
+    const energyPct = Math.max(0, Math.min(100, Math.round(Number(vit.energy || 0) * 100)));
+    const sleepPct = Math.max(0, Math.min(100, Math.round(Number(vit.sleep_pressure || 0) * 100)));
+    const fullPct = Math.max(0, Math.min(100, Math.round((1 - Number(aut.hunger || 0)) * 100)));
+    const moodVal = Number(vit.mood_v || 0);
+    setBar("bar-energy", energyPct);
+    setBar("bar-full", fullPct);
+    setBar("bar-sleep", sleepPct);
+    el("v-energy").textContent = energyPct + "%";
+    el("v-full").textContent = fullPct + "%";
+    el("v-sleep").textContent = sleepPct + "%";
+    const moodText = vit.disengaged ? "沉默疏离"
+      : (act.posture === "resting" ? "安睡中"
+      : (sleepPct >= 75 ? "很困"
+      : (moodVal >= 0.35 ? "开心"
+      : (moodVal >= 0.12 ? "不错"
+      : (moodVal <= -0.35 ? "低落"
+      : (moodVal <= -0.12 ? "有点郁闷" : "平静"))))));
+    const moodColor = vit.disengaged ? "var(--muted)"
+      : (moodVal >= 0.12 ? "var(--ok)"
+      : (moodVal <= -0.12 ? "var(--danger)" : "var(--accent-2)"));
+    el("v-mood").textContent = moodText + " (" + (moodVal >= 0 ? "+" : "") + moodVal.toFixed(2) + ")";
+    const mDot = el("mood-dot");
+    if (mDot) mDot.style.background = moodColor;
+
     if (isActorMindHidden(act)) {
       el("aut-drive").textContent = "—";
-      el("aut-goal").textContent = "🔒 内心未公开";
-      el("aut-thought").textContent = "💭（处于暗箱视角，无法窥视他人内心）";
+      el("aut-goal").textContent = "内心未公开";
+      el("aut-thought").textContent = "处于暗箱视角，无法查看角色内心。";
     } else {
       el("aut-drive").textContent = aut.current_drive || "curiosity";
-      el("aut-goal").textContent = "🎯 " + (aut.current_goal || "四处打量");
-      el("aut-thought").textContent = aut.last_thought ? ("💭 " + aut.last_thought) : "💭 安静地待在房间里";
+      el("aut-goal").textContent = aut.current_goal || "四处打量";
+      el("aut-thought").textContent = aut.last_thought || "安静地待在房间里";
     }
-    el("v-full").textContent = Math.max(0, Math.round((1 - Number(aut.hunger || 0)) * 100)) + "%";
     el("v-curiosity").textContent = Math.round(Number(aut.curiosity || 0) * 100) + "%";
   }
 
   renderCognitiveStatus(isActorMindHidden(act) ? null : (act && snap.active_cognition));
   renderScheduleStatus(act, snap.active_schedule);
+  const keyring = el("actor-room-keys");
+  if (keyring) {
+    keyring.replaceChildren();
+    for (const key of act?.room_keys || []) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "px-btn";
+      button.innerHTML = pxSvg("key", true) + "<span>" + esc(key.name) + "</span>";
+      button.title = "点击可借出「" + key.name + "」";
+      button.onclick = () => openRoomKeyLoan(act.actor_id, key);
+      keyring.appendChild(button);
+    }
+  }
   const relBox = el("actor-relations-list");
   if (relBox) {
     const relMap = snap.actor_relations || {};
@@ -6339,13 +6721,13 @@ function renderStatusPanel() {
         const row = document.createElement("div");
         row.style.cssText = "border:1px solid var(--border);background:var(--panel-2);padding:5px 7px;display:flex;flex-direction:column;gap:3px;";
         const top = document.createElement("div");
-        top.style.cssText = "display:flex;align-items:center;gap:6px;font-size:11px;";
+        top.style.cssText = "display:flex;align-items:center;gap:5px;font-size:11px;";
         const isUser = r.target_type === "user";
-        const icon = isUser ? "👤 " : "🎭 ";
+        const typeTag = '<span class="rel-type-badge">' + (isUser ? "你" : "同伴") + "</span>";
         const stText = r.known ? (stageLabels[r.rel_stage] || r.rel_stage || "相识") : "不认识";
         const stColor = r.known ? "var(--ok)" : "var(--warn)";
-        top.innerHTML = '<b style="color:var(--text);">' + icon + esc(r.target_name || r.target_key) + "</b>"
-          + '<span style="color:' + stColor + ';font-family:var(--px-font);">[' + esc(stText) + "]</span>"
+        top.innerHTML = typeTag + '<b style="color:var(--text);">' + esc(r.target_name || r.target_key) + "</b>"
+          + '<span style="color:' + stColor + ';font-family:var(--px-font);">' + esc(stText) + "</span>"
           + (r.call_name ? '<span style="color:var(--accent-2);">称:' + esc(r.call_name) + "</span>" : "");
 
         const btnWrap = document.createElement("div");
@@ -6357,8 +6739,8 @@ function renderStatusPanel() {
         if (sameRoomPeer) {
           const talkBtn = document.createElement("button");
           talkBtn.className = "px-btn";
-          talkBtn.textContent = "💬 交流";
-          talkBtn.style.cssText = "padding:1px 6px;font-size:10px;";
+          talkBtn.textContent = "交谈";
+          talkBtn.style.cssText = "height:20px;padding:0 6px;font-size:10px;";
           talkBtn.onclick = () => {
             talkBtn.disabled = true;
             runAction("trigger_social_talk", { initiator_id: act.actor_id, target_actor_id: sameRoomPeer.actor_id, space_id: curSid })
@@ -6373,8 +6755,8 @@ function renderStatusPanel() {
         }
         const editBtn = document.createElement("button");
         editBtn.className = "px-btn";
-        editBtn.textContent = "✎ 编辑";
-        editBtn.style.cssText = "padding:1px 6px;font-size:10px;";
+        editBtn.textContent = "编辑";
+        editBtn.style.cssText = "height:20px;padding:0 6px;font-size:10px;";
         editBtn.onclick = () => openWorldRelationModal(r, act);
         btnWrap.appendChild(editBtn);
         top.appendChild(btnWrap);
@@ -6462,7 +6844,11 @@ function renderInspector() {
   boxEl.classList.remove("hidden");
 
   const tags = (ent.state_tags || []).join(" · ");
-  titleEl.textContent = "[" + ent.entity_id + "] " + ent.name + " (" + ent.x + "," + ent.y + " z=" + ent.z + ")" + (tags ? "｜" + tags : "");
+  const debugMeta = "[" + ent.entity_id + "] (" + ent.x + "," + ent.y + " z=" + ent.z + ")";
+  titleEl.textContent = state.uiMode === "build"
+    ? (ent.name + " " + debugMeta + (tags ? " · " + tags : ""))
+    : (ent.name + (tags ? " · " + tags : ""));
+  titleEl.title = ent.name + " " + debugMeta + (tags ? " · " + tags : "");
   subEl.textContent = ent.detail ? ent.brief + " — " + ent.detail : ent.brief;
 
   const tr = ent.traits || {};
@@ -6505,13 +6891,17 @@ function renderInspector() {
   if (tr.portal) {
     if (tr.portal.target_space_id) {
       const tsp = (snap.spaces || []).find((s) => s.space_id === tr.portal.target_space_id);
-      addAct("🚪 推门进入" + (tsp ? ("「" + tsp.name + "」") : ""), () => runDoorTransition(ent.entity_id), "primary");
+      addAct("进入" + (tsp ? ("「" + tsp.name + "」") : ""), () => runDoorTransition(ent.entity_id), "primary");
     }
     addAct(
-      tr.portal.is_open ? "关门（恢复碰撞）" : "开门（变为无碰撞）",
+      tr.portal.is_open ? "关门" : "开门",
       () => interactAndToast(ent.entity_id, tr.portal.is_open ? "close" : "open"),
     );
-    addAct("双向连接", () => openPortalLinkModal(null, ent));
+    if ((ent.tags || []).includes("interior_door")) {
+      if (!tr.portal.is_open) addAct("敲门", () => interactAndToast(ent.entity_id, "knock"));
+    } else {
+      addAct("双向连接", () => openPortalLinkModal(null, ent));
+    }
   }
   // 放入当前空间内已打开的容器
   if (tr.portable) {
@@ -6738,6 +7128,20 @@ function openZoneEditor(zone, fromManager = false) {
   const space = state.snap.space;
   const presets = ["#ffd166", "#7cd4ff", "#78d69a", "#c98cff", "#f07a7a"];
   const color = zone.color || presets[0];
+  const isInterior = Boolean(space.parent_space_id);
+  const residence = state.snap.active_schedule?.home_candidates?.find((place) => place.space_id === space.space_id)
+    ?.zones?.find((candidate) => candidate.zone_id === zone.zone_id);
+  const assigned = new Set((residence?.residents || []).map((resident) => resident.actor_id));
+  const realm = state.snap.realm_space_id;
+  const residents = (state.snap.actors || []).map((actor) => {
+    const checked = assigned.has(actor.actor_id) || (actor.home_spaces?.[realm] === space.space_id
+      && actor.home_zones?.[realm] === zone.zone_id);
+    return '<label class="trait-chip"><input type="checkbox" name="zone-resident" value="' + esc(actor.actor_id)
+      + '"' + (checked ? " checked" : "") + '> ' + esc(actor.name) + '</label>';
+  }).join("");
+  const usageOptions = Object.entries({ "": "默认", public: "公共区", private: "私人卧室", dorm: "合住宿舍" })
+    .map(([value, label]) => '<option value="' + value + '"' + ((zone.zone_usage || "") === value ? " selected" : "")
+      + '>' + label + '</option>').join("");
   const numberField = (field, label, max, min) => '<div class="field"><label for="zone-' + field + '">' + label
     + '</label><input id="zone-' + field + '" class="px-inp" type="number" min="' + min + '" max="' + max + '" value="' + zone[field] + '"></div>';
   const picker = presets.map((value) => '<button type="button" class="zone-swatch" data-color="' + value
@@ -6750,6 +7154,9 @@ function openZoneEditor(zone, fromManager = false) {
     + '<div class="field full"><label for="zone-color">颜色</label><div class="zone-colors">' + picker
     + '<input type="color" id="zone-color" value="' + esc(color) + '"></div></div>'
     + '<div class="field full"><label for="zone-description">简短描述</label><textarea class="px-txt" id="zone-description" maxlength="60" rows="2">' + esc(zone.description) + '</textarea></div>'
+    + '<div class="field full"><label for="zone-usage">区域用途</label><select class="px-sel" id="zone-usage">'
+    + usageOptions + '</select></div>'
+    + (isInterior && residents ? '<fieldset class="field full"><legend>住户</legend>' + residents + '</fieldset>' : "")
     + '<label class="trait-chip"><input id="zone-enclosed" type="checkbox"' + (zone.enclosed ? " checked" : "") + '> 封闭区域</label></div>',
     [
       { label: "取消", onClick: fromManager ? openZoneManager : closeModal },
@@ -6760,10 +7167,15 @@ function openZoneEditor(zone, fromManager = false) {
         if (![x, y, w, h].every(Number.isInteger) || x < 0 || y < 0 || w < 1 || h < 1
             || x + w > space.width || y + h > space.height) return toast("区域范围必须在地图内", true);
         const payload = { ...zone, name, x, y, w, h, color: el("zone-color").value,
-          description: el("zone-description").value, enclosed: el("zone-enclosed").checked };
+          description: el("zone-description").value, enclosed: el("zone-enclosed").checked, zone_usage: el("zone-usage").value };
+        const values = { space_id: space.space_id, zone: payload };
+        if (isInterior && residents) {
+          const selected = Array.from(document.querySelectorAll('input[name="zone-resident"]:checked'), (box) => box.value);
+          if (zone.zone_id || selected.length) values.resident_ids = selected;
+        }
         button.disabled = true;
         try {
-          await runBuildAction("upsert_space_zone", { space_id: space.space_id, zone: payload });
+          await runBuildAction("upsert_space_zone", values);
           if (fromManager) openZoneManager();
           else closeModal();
           toast("已保存区域");
@@ -7564,6 +7976,39 @@ function renderInventoryCatalog(panel, inventory) {
   render();
 }
 
+async function openRoomKeyLoan(actorId, key) {
+  const actor = (state.snap.actors || []).find((entry) => entry.actor_id === actorId);
+  const spaceId = actor?.space_id || state.snap.space.space_id;
+  try {
+    const result = await runAction("key_loan", { operation: "list", actor_id: actorId }, false);
+    const loan = (result.loans || []).find((entry) => entry.item_id === key.entity_id && entry.status === "open");
+    const peers = (state.snap.actors || []).filter((entry) => entry.space_id === spaceId && entry.actor_id !== actorId);
+    const options = peers.map((peer) => '<option value="' + esc(peer.actor_id) + '">' + esc(peer.name) + '</option>').join("");
+    const borrowed = loan?.borrower_id === actorId;
+    const buttons = [{ label: "关闭", onClick: closeModal }];
+    if (borrowed || (!loan && peers.length)) {
+      buttons.push({ label: borrowed ? "归还钥匙" : "借出钥匙", cls: "primary", onClick: async () => {
+        try {
+          const payload = borrowed ? { operation: "return", loan_id: loan.id } : {
+            operation: "lend", item_id: key.entity_id, borrower_id: el("room-key-borrower").value,
+          };
+          const response = await runAction("key_loan", { ...payload, actor_id: actorId, space_id: spaceId });
+          closeModal();
+          toast(response.feedback);
+        } catch (error) {
+          toast(error.message, true);
+        }
+      } });
+    }
+    const body = loan ? '<p>借用中</p>' : options
+      ? '<label for="room-key-borrower">借给</label><select class="px-sel" id="room-key-borrower">' + options + '</select>'
+      : '<p>附近没有可以交接钥匙的角色。</p>';
+    showModal(key.name, body, buttons);
+  } catch (error) {
+    toast(error.message, true);
+  }
+}
+
 function renderInventoryModal() {
   const panel = state.inventoryPanel;
   const inv = state.playerInventory;
@@ -7584,10 +8029,19 @@ function renderInventoryModal() {
       + '<div class="bp-grid inventory-catalog-grid" id="inv-catalog-grid"></div>'
       + '<div class="inventory-catalog-footer"><span class="muted" id="inv-catalog-description"></span>'
       + '<button type="button" class="px-btn primary" id="inv-catalog-claim">领取到背包</button></div></section>' : "")
-    + "</div>" + (showCatalog ? "" : details) + '<div id="inv-extra"></div>';
+    + "</div>" + (showCatalog ? "" : details)
+    + ((inv.room_keys || []).length ? '<section class="inventory-pane"><h3>房间钥匙</h3><div id="inv-room-keys"></div></section>' : "")
+    + '<div id="inv-extra"></div>';
   showModal(panel.recipient ? "赠礼给 " + panel.recipient.name : (chest ? chest.name : "主控背包"), body, [
     { label: "关闭", onClick: closeModal },
   ]);
+  for (const key of inv.room_keys || []) {
+    const button = document.createElement("button");
+    button.className = "px-btn";
+    button.textContent = "🔑 " + key.name;
+    button.onclick = () => openRoomKeyLoan(inv.actor_id, key);
+    el("inv-room-keys").appendChild(button);
+  }
   if (showCatalog) {
     el("modal-card").classList.add("inventory-catalog-modal");
     renderInventoryCatalog(panel, inv);
@@ -7712,22 +8166,36 @@ function openNoteModal(ent) {
 function openEntityEditModal(ent) {
   const isPortal = Boolean(ent.traits && ent.traits.portal);
   const container = ent.traits?.container;
-  const ownerOpts = container ? state.snap.actors.filter((actor) => actor.space_id === ent.space_id)
+  const bed = ent.traits?.restable?.rest_mode === "sleep" ? ent.traits.restable : null;
+  const portal = ent.traits?.portal;
+  const interior = isPortal && (ent.tags || []).includes("interior_door");
+  const ownerOptions = (owner) => (state.snap.actors || [])
     .map((actor) => '<option value="' + esc(actor.actor_id) + '"'
-      + (container.owner_actor_id === actor.actor_id ? " selected" : "") + ">" + esc(actor.name) + "</option>").join("") : "";
+      + (owner === actor.actor_id ? " selected" : "") + ">" + esc(actor.name) + "</option>").join("");
+  const zoneOptions = (state.snap.space.zones || []).map((zone) =>
+    '<option value="' + esc(zone.zone_id) + '"' + (portal?.room_zone_id === zone.zone_id ? " selected" : "")
+      + '>' + esc(zone.name) + '</option>').join("");
   const spaceOpts = (state.snap.spaces || []).map((s) => '<option value="' + esc(s.space_id) + '"' + (isPortal && ent.traits.portal.target_space_id === s.space_id ? " selected" : "") + ">" + esc(s.name) + "</option>").join("");
   showModal("编辑物品规范：" + ent.name,
     '<div class="form-grid">'
     + '<div class="field"><label>名称（2-12字）</label><input class="px-inp" id="ed-name" value="' + esc(ent.name) + '" maxlength="12"></div>'
     + '<div class="field"><label>一眼白描（<=25字）</label><input class="px-inp" id="ed-brief" value="' + esc(ent.brief) + '" maxlength="25"></div>'
     + '<div class="field full"><label>凑近细节（<=60字）</label><input class="px-inp" id="ed-detail" value="' + esc(ent.detail) + '" maxlength="60"></div>'
-    + (isPortal ? '<div class="field full"><label>门通往的空间</label><select class="px-sel" id="ed-portal"><option value="">（未连接）</option>' + spaceOpts + "</select></div>" : "")
+    + (isPortal && !interior ? '<div class="field full"><label>门通往的空间</label><select class="px-sel" id="ed-portal"><option value="">（未连接）</option>' + spaceOpts + "</select></div>" : "")
     + (container ? '<div class="field full"><label for="ed-chest-owner">箱子使用权限</label>'
-      + '<select class="px-sel" id="ed-chest-owner"><option value="">公共箱</option>' + ownerOpts + "</select></div>" : "")
+      + '<select class="px-sel" id="ed-chest-owner"><option value="">公共箱</option>' + ownerOptions(container.owner_actor_id) + "</select></div>" : "")
+    + (bed ? '<div class="field full"><label for="ed-bed-owner">床位归属</label>'
+      + '<select class="px-sel" id="ed-bed-owner"><option value="">公共床</option>'
+      + ownerOptions(bed.owner_actor_id) + '</select></div>' : "")
+    + (interior ? '<div class="field full"><label for="ed-door-zone">绑定房间</label>'
+      + '<select class="px-sel" id="ed-door-zone"><option value="">自动识别相邻房间</option>' + zoneOptions + '</select>'
+      + '<label class="trait-chip"><input id="ed-door-lock" type="checkbox"' + (portal.is_locked ? " checked" : "")
+      + '> 从外侧上锁</label>' + (portal.key_tag ? '<div class="muted">钥匙标记 ' + esc(portal.key_tag) + '</div>' : "")
+      + '</div>' : "")
     + "</div>",
     [
       { label: "取消", onClick: closeModal },
-      ...(isPortal ? [{ label: "双向连接", onClick: () => openPortalLinkModal(null, ent) }] : []),
+      ...(isPortal && !interior ? [{ label: "双向连接", onClick: () => openPortalLinkModal(null, ent) }] : []),
       {
         label: "保存修改",
         cls: "primary",
@@ -7738,10 +8206,14 @@ function openEntityEditModal(ent) {
             brief: el("ed-brief").value,
             detail: el("ed-detail").value,
           };
-          if (isPortal && el("ed-portal").value !== ent.traits.portal.target_space_id) {
+          if (isPortal && !interior && el("ed-portal").value !== ent.traits.portal.target_space_id) {
             payload.portal_target_space_id = el("ed-portal").value;
           }
           if (container) payload.traits = { ...ent.traits, container: { ...container, owner_actor_id: el("ed-chest-owner").value } };
+          if (bed) payload.traits = { ...(payload.traits || ent.traits), restable: { ...bed, owner_actor_id: el("ed-bed-owner").value } };
+          if (interior) payload.traits = { ...(payload.traits || ent.traits), portal: {
+            ...portal, room_zone_id: el("ed-door-zone").value, is_locked: el("ed-door-lock").checked,
+          } };
           runAction("update_entity_spec", payload).then(() => { closeModal(); toast("已更新物品规范"); }).catch((e) => toast(e.message, true));
         },
       },
@@ -10904,21 +11376,21 @@ function openWorldMenuModal() {
   const isTownRealm = realmSpace && realmSpace.space_kind === "town";
   const canDelete = (snap.spaces || []).length > 1;
   const hasDefTown = (snap.spaces || []).some((s) => s.space_id === "town_sakura");
-  showModal("⚙ 世界管理与工具 — " + (sp.name || "当前世界"),
+  showModal("世界管理与工具 — " + (sp.name || "当前世界"),
     '<div class="menu-grid">'
-    + '<button class="menu-item-btn primary" id="wm-default-town"><b>🏘️ ' + (hasDefTown ? "进入樱町示范小镇" : "创建并进入樱町示范小镇") + '</b><span>5 个街区 + 6 栋推门可进入的建筑子世界</span></button>'
-    + '<button class="menu-item-btn" id="wm-gen-town"><b>🏙️ 分层生成新主题小镇</b><span>海港/雪国/霓虹/学院等整座城镇与可进入建筑</span></button>'
-    + (isTownRealm ? '<button class="menu-item-btn" id="wm-add-building"><b>🏗️ 在本镇加盖一栋建筑</b><span>自动避让道路选址，连同内室与布告栏一并建成</span></button>' : "")
-    + '<button class="menu-item-btn" id="wm-gen-map"><b>🗺️ LLM 生成 / 改造地图</b><span>输入场景描述一键生成家具与地形</span></button>'
-    + '<button class="menu-item-btn" id="wm-import-actor"><b>👤 导入角色包</b><span>从宿主或自定义立绘导入角色</span></button>'
-    + '<button class="menu-item-btn" id="wm-char-mgr"><b>🎭 角色管理中心</b><span>管理角色皮肤外观与各世界社交关系</span></button>'
-    + '<button class="menu-item-btn" id="wm-palette"><b>🎨 切换 / 编辑调色板</b><span>调整世界色彩风格或导入 Lospec</span></button>'
-    + '<button class="menu-item-btn" id="wm-tick"><b>⏱ 推进世界时钟 +1h</b><span>推进时间并触发昼夜与生物钟变化</span></button>'
-    + '<button class="menu-item-btn" id="wm-starter"><b>📦 摆入基础测试包</b><span>在当前世界生成一套预设测试物品</span></button>'
-    + '<button class="menu-item-btn" id="wm-new-space"><b>➕ 新建空白世界</b><span>创建一个新的独立像素世界并进入</span></button>'
-    + '<button class="menu-item-btn" id="wm-popout"><b>↗ 独立窗口打开此世界</b><span>另开一个专属浏览器窗口查看本世界</span></button>'
-    + '<button class="menu-item-btn danger" id="wm-clear"><b>🧹 清空当前世界物品</b><span>仅清空室内家具与小物，保留自定义蓝图</span></button>'
-    + '<button class="menu-item-btn danger" id="wm-delete-space"' + (canDelete ? "" : " disabled") + '><b>🗑 删除当前世界</b><span>' + (canDelete ? "永久删除此世界并迁移其中的角色" : "至少需要保留一个世界") + "</span></button>"
+    + '<button class="menu-item-btn primary" id="wm-default-town"><b>' + (hasDefTown ? "进入樱町示范小镇" : "创建并进入樱町示范小镇") + '</b><span>5 个街区 + 6 栋推门可进入的建筑子世界</span></button>'
+    + '<button class="menu-item-btn" id="wm-gen-town"><b>分层生成新主题小镇</b><span>海港/雪国/霓虹/学院等整座城镇与可进入建筑</span></button>'
+    + (isTownRealm ? '<button class="menu-item-btn" id="wm-add-building"><b>在本镇加盖一栋建筑</b><span>自动避让道路选址，连同内室与布告栏一并建成</span></button>' : "")
+    + '<button class="menu-item-btn" id="wm-gen-map"><b>LLM 生成 / 改造地图</b><span>输入场景描述一键生成家具与地形</span></button>'
+    + '<button class="menu-item-btn" id="wm-import-actor"><b>导入角色包</b><span>从宿主或自定义立绘导入角色</span></button>'
+    + '<button class="menu-item-btn" id="wm-char-mgr"><b>角色管理中心</b><span>管理角色皮肤外观与各世界社交关系</span></button>'
+    + '<button class="menu-item-btn" id="wm-palette"><b>切换 / 编辑调色板</b><span>调整世界色彩风格或导入 Lospec</span></button>'
+    + '<button class="menu-item-btn" id="wm-tick"><b>推进世界时钟 +1h</b><span>推进时间并触发昼夜与生物钟变化</span></button>'
+    + '<button class="menu-item-btn" id="wm-starter"><b>摆入基础测试包</b><span>在当前世界生成一套预设测试物品</span></button>'
+    + '<button class="menu-item-btn" id="wm-new-space"><b>新建空白世界</b><span>创建一个新的独立像素世界并进入</span></button>'
+    + '<button class="menu-item-btn" id="wm-popout"><b>独立窗口打开此世界</b><span>另开一个专属浏览器窗口查看本世界</span></button>'
+    + '<button class="menu-item-btn danger" id="wm-clear"><b>清空当前世界物品</b><span>仅清空室内家具与小物，保留自定义蓝图</span></button>'
+    + '<button class="menu-item-btn danger" id="wm-delete-space"' + (canDelete ? "" : " disabled") + '><b>删除当前世界</b><span>' + (canDelete ? "永久删除此世界并迁移其中的角色" : "至少需要保留一个世界") + "</span></button>"
     + "</div>",
     [{ label: "关闭", onClick: closeModal }],
   );
@@ -11012,15 +11484,25 @@ async function controlLive(actor, command, speed = Number(el("live-speed").value
   return result.live;
 }
 
+function syncAutoLifeBtn(enabled) {
+  const btn = el("btn-auto-life");
+  if (!btn) return;
+  btn.classList.toggle("eye-on", Boolean(enabled));
+  const ico = el("auto-life-ico");
+  const lbl = el("auto-life-lbl");
+  if (ico) ico.innerHTML = pxSvg(enabled ? "pause" : "play", true);
+  if (lbl) lbl.textContent = enabled ? "运行" : "自动";
+  btn.title = enabled ? "暂停角色自主生活" : "开启角色自主生活";
+}
+
 function setLiveEnabled(enabled) {
   state.autoLife = enabled;
   state.liveGeneration++;
   clearTimeout(state.liveTimer);
-  el("btn-auto-life").classList.toggle("eye-on", enabled);
-  el("btn-auto-life").textContent = enabled ? "🤖 自动生活: 开" : "🤖 自动生活: 关";
+  syncAutoLifeBtn(enabled);
   el("live-speed").classList.toggle("hidden", !enabled);
   el("btn-auto-step").disabled = enabled || state.autoStepping;
-  el("btn-status-auto-step").disabled = enabled || state.autoStepping;
+  if (el("btn-status-auto-step")) el("btn-status-auto-step").disabled = enabled || state.autoStepping;
   if (enabled) {
     void pollLive(state.liveGeneration);
   } else {
@@ -11134,7 +11616,7 @@ async function pollLive(generation) {
             state.snap.current_zone = row.actor.zone;
             renderTownNavBar();
           }
-          if (state.uiMode === "status") renderStatusPanel();
+          if (state.uiMode !== "build" && state.drawerOpen) renderStatusPanel();
         }
       }
       actor.runtime_activity = {...row.activity, speed: row.speed};
@@ -11151,7 +11633,7 @@ async function pollLive(generation) {
     }
     if (state.uiMode === "roam") {
       refreshLocalRoamPrompt();
-    } else if (!state.drag && el("modal-mask").classList.contains("hidden")) {
+    } else if (state.uiMode !== "build" && !state.drag && el("modal-mask").classList.contains("hidden")) {
       if (state.cameraMode === "follow") {
         const followId = state.followActorId || aid;
         const followAct = followId ? state.snap.actors.find((a) => a.actor_id === followId && a.actor_status !== "missing") : null;
@@ -11314,12 +11796,10 @@ function init() {
     renderViewShell();
     runAction("get_world_snapshot", {}).catch((e) => toast(e.message, true));
   };
-  el("btn-popout-world").onclick = () => {
-    if (state.snap && state.snap.space) openStandaloneWorld(state.snap.space.space_id);
-  };
   el("btn-hub-popout").onclick = () => {
     _openPopupOrShareUrl(withToken(window.location.pathname), "nanami_world_hub", "");
   };
+  let nativeFullscreenActive = false;
   const setStageFullscreen = (on) => {
     state.stageFullscreen = Boolean(on);
     const win = el("world-window");
@@ -11327,26 +11807,44 @@ function init() {
     if (win) win.classList.toggle("stage-fullscreen", state.stageFullscreen);
     if (btn) {
       btn.classList.toggle("eye-on", state.stageFullscreen);
-      btn.textContent = state.stageFullscreen ? "⛶ 退出全屏" : "⛶ 全屏";
+      btn.innerHTML = pxSvg(state.stageFullscreen ? "exit_fullscreen" : "fullscreen");
+      btn.title = state.stageFullscreen ? "退出全屏视图（Esc）" : "全屏查看世界画布（Esc 退出）";
     }
+    if (state.autoFit) requestAnimationFrame(() => fitCanvasToViewport({ onlyIfFits: false, silent: true }));
     try {
       if (state.stageFullscreen && document.documentElement.requestFullscreen && !document.fullscreenElement) {
-        Promise.resolve(document.documentElement.requestFullscreen()).catch(() => {});
+        Promise.resolve(document.documentElement.requestFullscreen()).then(() => {
+          nativeFullscreenActive = true;
+        }).catch(() => {
+          nativeFullscreenActive = false;
+          if (state.stageFullscreen && btn) btn.title = "退出窗口全屏（Esc）";
+        });
       } else if (!state.stageFullscreen && document.fullscreenElement && document.exitFullscreen) {
+        nativeFullscreenActive = false;
         Promise.resolve(document.exitFullscreen()).catch(() => {});
+      } else if (!state.stageFullscreen) {
+        nativeFullscreenActive = false;
       }
-    } catch {}
+    } catch {
+      nativeFullscreenActive = false;
+    }
   };
   el("btn-stage-fullscreen").onclick = () => setStageFullscreen(!state.stageFullscreen);
   document.addEventListener("keydown", (ev) => {
     if (ev.key === "Escape" && state.stageFullscreen) setStageFullscreen(false);
   });
   document.addEventListener("fullscreenchange", () => {
-    if (!document.fullscreenElement && state.stageFullscreen) setStageFullscreen(false);
+    const isNative = Boolean(document.fullscreenElement);
+    if (!isNative && nativeFullscreenActive && state.stageFullscreen) {
+      nativeFullscreenActive = false;
+      setStageFullscreen(false);
+    } else {
+      nativeFullscreenActive = isNative;
+    }
   });
   (() => {
     const KEY = "nanami_world_layout_v1";
-    const DEFAULTS = { dockH: 176, portraitW: 118, sideW: 340 };
+    const DEFAULTS = { dockH: 176, portraitW: 118, sideW: 312 };
     let cfg = { ...DEFAULTS };
     try {
       const saved = JSON.parse(localStorage.getItem(KEY) || "{}");
@@ -11357,6 +11855,9 @@ function init() {
       if (dock) dock.style.height = Math.max(76, Math.min(Math.round(window.innerHeight * 0.7), Number(cfg.dockH) || DEFAULTS.dockH)) + "px";
       if (port) port.style.width = Math.max(64, Math.min(280, Number(cfg.portraitW) || DEFAULTS.portraitW)) + "px";
       if (side) side.style.width = Math.max(210, Math.min(Math.round(window.innerWidth * 0.65), Number(cfg.sideW) || DEFAULTS.sideW)) + "px";
+      if (state.view === "world" && state.autoFit && !state.eyeMode) {
+        requestAnimationFrame(() => fitCanvasToViewport({ onlyIfFits: false, silent: true }));
+      }
     };
     const save = () => { try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch {} };
     const bindSplit = (splitId, onMove, onReset) => {
@@ -11368,15 +11869,26 @@ function init() {
         sp.classList.add("dragging");
         const startX = ev.clientX, startY = ev.clientY;
         const snapCfg = { ...cfg };
-        const move = (mv) => { onMove(mv.clientX - startX, mv.clientY - startY, snapCfg); apply(); };
-        const up = () => {
+        try { sp.setPointerCapture?.(ev.pointerId); } catch {}
+        let active = true;
+        const move = (mv) => { if (active) { onMove(mv.clientX - startX, mv.clientY - startY, snapCfg); apply(); } };
+        const finish = (commit) => {
+          if (!active) return;
+          active = false;
           sp.classList.remove("dragging");
+          try { if (sp.hasPointerCapture?.(ev.pointerId)) sp.releasePointerCapture(ev.pointerId); } catch {}
           window.removeEventListener("pointermove", move);
-          window.removeEventListener("pointerup", up);
-          save();
+          window.removeEventListener("pointerup", onUp);
+          window.removeEventListener("pointercancel", onCancel);
+          sp.removeEventListener("lostpointercapture", onCancel);
+          if (commit) save();
         };
+        const onUp = () => finish(true);
+        const onCancel = () => finish(false);
         window.addEventListener("pointermove", move);
-        window.addEventListener("pointerup", up);
+        window.addEventListener("pointerup", onUp);
+        window.addEventListener("pointercancel", onCancel);
+        sp.addEventListener("lostpointercapture", onCancel);
       });
     };
     bindSplit("split-dock-h", (_dx, dy, s) => { cfg.dockH = s.dockH - dy; }, () => { cfg.dockH = DEFAULTS.dockH; });
@@ -11388,32 +11900,45 @@ function init() {
       wrap.addEventListener("wheel", (ev) => {
         if (!ev.ctrlKey) return;
         ev.preventDefault();
-        if (typeof setZoom === "function") setZoom((state.zoom || 1) + (ev.deltaY < 0 ? 0.15 : -0.15));
+        if (typeof setZoom === "function") setZoom((state.zoom || 1) + (ev.deltaY < 0 ? 0.15 : -0.15), { manual: true });
       }, { passive: false });
+      if (typeof ResizeObserver === "function") {
+        let fitRaf = 0;
+        const ro = new ResizeObserver(() => {
+          if (state.view !== "world" || !state.autoFit || state.eyeMode || fitRaf) return;
+          fitRaf = requestAnimationFrame(() => {
+            fitRaf = 0;
+            if (state.view === "world" && state.autoFit && !state.eyeMode) {
+              fitCanvasToViewport({ onlyIfFits: false, silent: true });
+            }
+          });
+        });
+        ro.observe(wrap);
+      }
     }
   })();
 function openWeatherModal() {
   const snap = state.snap;
   if (!snap || !snap.space) return;
-  const w = snap.weather || { mode: "auto", current: "clear", label: "晴朗", icon: "☀️", description: "晴空万里" };
+  const w = snap.weather || { mode: "auto", current: "clear", label: "晴朗", description: "晴空万里" };
   const modes = [
-    ["auto", "🔄 自动演替", "按世界时钟在晴/阴/雨/樱间自然切换"],
-    ["clear", "☀️ 晴朗", "晴空万里，视野开阔"],
-    ["cloudy", "⛅ 多云", "微阴多云，凉爽宜人"],
-    ["rain", "🌧️ 细雨", "户外视野略缩，角色更易进屋饮暖"],
-    ["sakura", "🌸 飘樱", "樱花瓣随微风飘落"],
-    ["snow", "❄️ 轻雪", "冬日细雪飘落"],
+    ["auto", "自动演替", "按世界时钟在晴/阴/雨/樱间自然切换"],
+    ["clear", "晴朗", "晴空万里，视野开阔"],
+    ["cloudy", "多云", "微阴多云，凉爽宜人"],
+    ["rain", "细雨", "户外视野略缩，角色更易进屋饮暖"],
+    ["sakura", "飘樱", "樱花瓣随微风飘落"],
+    ["snow", "轻雪", "冬日细雪飘落"],
   ];
   const btns = modes.map(([m, title, desc]) =>
     '<button class="menu-item-btn' + (w.mode === m ? " primary" : "") + '" data-wmode="' + esc(m) + '"><b>'
     + esc(title) + "</b><span>" + esc(desc) + "</span></button>"
   ).join("");
-  showModal("🌦️ 天气控制 — " + (snap.space.name || "当前区域"),
-    '<div style="font-size:12px;margin-bottom:8px;">当前状态：<b>' + esc((w.icon || "☀️") + " " + (w.label || "晴朗")) + "</b> · "
+  showModal("天气控制 — " + (snap.space.name || "当前区域"),
+    '<div style="font-size:12px;margin-bottom:8px;">当前状态：<b>' + esc(w.label || "晴朗") + "</b> · "
     + esc(w.description || "") + "</div>"
     + '<div class="menu-grid">' + btns + "</div>"
     + '<label class="trait-chip" style="margin-top:10px;"><input type="checkbox" id="chk-rain-sound"'
-    + (state.rainSoundEnabled ? " checked" : "") + "> 🌧️ 雨天播放极轻环境雨声（需开启右上角🔊音效）</label>",
+    + (state.rainSoundEnabled ? " checked" : "") + "> 雨天播放轻柔环境雨声（需开启顶栏音效）</label>",
     [{ label: "关闭", onClick: closeModal }],
   );
   document.querySelectorAll('[data-wmode]').forEach((b) => {
@@ -11436,18 +11961,24 @@ function openWeatherModal() {
 
   el("btn-world-menu").onclick = openWorldMenuModal;
   if (el("btn-weather-pill")) el("btn-weather-pill").onclick = openWeatherModal;
+  if (el("btn-toggle-drawer")) el("btn-toggle-drawer").onclick = () => toggleDrawer();
+  if (el("btn-close-side")) {
+    el("btn-close-side").onclick = () => {
+      if (state.uiMode === "build") setUiMode("play");
+      else toggleDrawer(false);
+    };
+  }
   document.querySelectorAll("#ui-mode-switch .mode-pill").forEach((btn) => {
     btn.onclick = () => setUiMode(btn.dataset.uimode || "play");
   });
   document.querySelectorAll("#builder-subtabs .bsub-tab").forEach((btn) => {
     btn.onclick = () => setBuilderSub(btn.dataset.bsub || "furniture");
   });
+  document.querySelectorAll("#status-subtabs .ssub-tab").forEach((btn) => {
+    btn.onclick = () => setStatusSub(btn.dataset.ssub || "life");
+  });
 
-  el("btn-eye").onclick = () => {
-    state.eyeMode = !state.eyeMode;
-    el("btn-eye").classList.toggle("eye-on", state.eyeMode);
-    renderViewport();
-  };
+  el("btn-eye").onclick = () => setEyeMode(!state.eyeMode);
 
   document.querySelectorAll(".tool-btn[data-tool]").forEach((btn) => {
     btn.onclick = () => {
@@ -11509,10 +12040,16 @@ function openWeatherModal() {
     };
   });
 
-  el("btn-zoom-out").onclick = () => setZoom(state.zoom - 0.25);
-  el("btn-zoom-in").onclick = () => setZoom(state.zoom + 0.25);
+  el("btn-zoom-out").onclick = () => setZoom(state.zoom - 0.15, { manual: true });
+  el("btn-zoom-in").onclick = () => setZoom(state.zoom + 0.15, { manual: true });
+  if (el("btn-zoom-fit")) el("btn-zoom-fit").onclick = () => fitCanvasToViewport({ onlyIfFits: false, silent: false });
+  if (el("zoom-val")) el("zoom-val").onclick = () => fitCanvasToViewport({ onlyIfFits: false, silent: false });
   el("btn-focus-actor").onclick = focusActiveActor;
-  el("btn-status-focus").onclick = focusActiveActor;
+  window.addEventListener("resize", () => {
+    if (state.view === "world" && state.autoFit && !state.eyeMode) {
+      fitCanvasToViewport({ onlyIfFits: false, silent: true });
+    }
+  });
 
   el("btn-unselect").onclick = () => {
     state.selectedEntityId = "";
@@ -11544,7 +12081,7 @@ function openWeatherModal() {
         void showPlayerGreeting(res.player_greeting);
         const decs = (res.tick_result && res.tick_result.decisions) || [];
         const d = decs[0] || {};
-        if (!silent) toast(d.thought ? ("💭 " + d.thought) : (d.goal || "她自己活动了一下"));
+        if (!silent) toast(d.thought || d.goal || "她自己活动了一下");
       })
       .catch((e) => { if (!silent) toast(e.message, true); })
       .finally(() => {
@@ -11702,10 +12239,12 @@ function openWeatherModal() {
   const syncSoundBtn = () => {
     const b = el("btn-sound");
     if (!b) return;
-    b.textContent = state.soundEnabled ? "🔊 音效" : "🔇 静音";
+    b.innerHTML = pxSvg(state.soundEnabled ? "sound_on" : "sound_off");
+    b.title = state.soundEnabled ? "音效已开启（点击静音）" : "音效已静音（点击开启）";
     b.classList.toggle("eye-on", state.soundEnabled);
   };
   syncSoundBtn();
+  syncAutoLifeBtn(false);
   if (el("btn-sound")) {
     el("btn-sound").onclick = () => {
       state.soundEnabled = !state.soundEnabled;
@@ -11748,6 +12287,7 @@ function openWeatherModal() {
       state.dockOpen = false;
       renderViewShell();
       sendChatPresence(false);
+      if (state.autoFit) requestAnimationFrame(() => fitCanvasToViewport({ onlyIfFits: false, silent: true }));
     };
   }
   if (el("btn-dock-reopen")) {
@@ -11755,6 +12295,7 @@ function openWeatherModal() {
       state.dockOpen = true;
       renderViewShell();
       renderDialogueDock();
+      if (state.autoFit) requestAnimationFrame(() => fitCanvasToViewport({ onlyIfFits: false, silent: true }));
     };
   }
   if (el("chat-input")) {
@@ -11938,6 +12479,7 @@ function openWeatherModal() {
     }, false)
       .then((res) => {
         if (roamInteractBusy || !ROAM_POS.active || ROAM_POS.sid !== res.space_id) return;
+        if (res.changes) applyEntityDelta(res.changes);
         const pNow = state.snap && state.snap.actors.find((a) => a.actor_id === state.playerId);
         if (pNow && res.space_id === state.snap.active_space_id) {
           pNow.move_seq = Math.max(pNow.move_seq | 0, res.move_seq | 0);

@@ -84,6 +84,68 @@ def default_home_space_id(
     return str(homes[0]["interior_space_id"]).strip()
 
 
+def _residence_name_rank(actor: Mapping[str, Any], name: str) -> int:
+    label = name.casefold()
+    tokens = [str(actor.get(field) or "").strip().casefold() for field in ("name", "host_character")]
+    if any(token and (token == label or (len(token) >= 2 and token in label)) for token in tokens):
+        return 2
+    return int(any(len(token) > 2 and token[:2] in label for token in tokens))
+
+
+def automatic_residences(
+    actors: Sequence[Mapping[str, Any]], buildings: Sequence[Mapping[str, Any]], realm_id: str,
+) -> dict[str, tuple[str, str]]:
+    """Allocate unnamed residences by the ratio of residents to available beds."""
+    homes = [b for b in buildings if venue_semantics.is_lodging_building(b)]
+    zones = [
+        (str(b["interior_space_id"]), z) for b in homes for z in b.get("zones", ())
+        if z.get("zone_usage") != "public"
+    ]
+    capacity = {(sid, z["zone_id"]): z["bed_count"] for sid, z in zones if z["bed_count"]}
+    for b in homes:
+        sid = str(b["interior_space_id"])
+        if b.get("unzoned_bed_count"):
+            capacity[sid, ""] = b["unzoned_bed_count"]
+
+    assignments = {}
+    remaining = []
+    loads: dict[tuple[str, str], int] = {}
+    for actor in actors:
+        aid = actor["actor_id"]
+        explicit = actor.get("home_spaces", {}).get(realm_id)
+        if explicit:
+            home = (explicit, actor.get("home_zones", {}).get(realm_id, ""))
+        elif actor.get("is_player"):
+            continue
+        else:
+            ranked_zones = [(_residence_name_rank(actor, z["name"]), sid, z["zone_id"]) for sid, z in zones]
+            match_rank, match_sid, match_zid = max(ranked_zones, key=lambda row: row[0], default=(0, "", ""))
+            if match_rank:
+                home = (match_sid, match_zid)
+            else:
+                ranked_floors = [(_residence_name_rank(actor, b["name"]), b["interior_space_id"]) for b in homes]
+                rank = max((row[0] for row in ranked_floors), default=0)
+                named_floors = [sid for match, sid in ranked_floors if rank and match == rank]
+                remaining.append((actor, named_floors))
+                continue
+        assignments[aid] = home
+        loads[home] = loads.get(home, 0) + 1
+
+    # Reserve named buildings before distributing actors who have no match.
+    for actor, named in sorted(remaining, key=lambda row: not row[1]):
+        eligible = [pair for pair in capacity if not named or pair[0] in named]
+        if eligible:
+            home = min(eligible, key=lambda pair: loads.get(pair, 0) / capacity[pair])
+        elif named:
+            home = (named[0], "")
+        else:
+            home = (default_home_space_id(actor["name"], actor.get("host_character", ""), buildings,
+                                          actor_id=actor["actor_id"]), "")
+        assignments[actor["actor_id"]] = home
+        loads[home] = loads.get(home, 0) + 1
+    return assignments
+
+
 def _pick_building_place(
     realm_buildings: Sequence[Mapping[str, Any]],
     categories: tuple[str, ...],
@@ -122,6 +184,7 @@ def build_actor_schedule(
     realm_buildings: Sequence[Mapping[str, Any]] = (),
     *,
     home_space_id: str = "",
+    home_assignment: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """根据 L0 时型与 L1–L8 人格画像为角色生成当日 6 段生理作息表。"""
     bp = behavior_profile if isinstance(behavior_profile, Mapping) else {}
@@ -152,14 +215,14 @@ def build_actor_schedule(
     else:
         top_axis = "reading"
 
-    resolved_home = default_home_space_id(
+    resolved_home = str((home_assignment or {}).get("space_id") or "") or default_home_space_id(
         str(actor.get("name") or ""),
         str(actor.get("host_character") or ""),
         realm_buildings,
         explicit_home=home_space_id,
         actor_id=str(actor.get("actor_id") or ""),
     )
-    home_name = next(
+    home_name = str((home_assignment or {}).get("display_name") or "") or next(
         (str(b.get("name") or "") for b in realm_buildings if str(b.get("interior_space_id") or "") == resolved_home),
         "",
     )

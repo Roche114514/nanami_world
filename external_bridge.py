@@ -383,6 +383,8 @@ class WorldBridge:
                 status_note=str(data.get("status_note") or ""),
                 persona_brief=str(data.get("persona_brief") or ""),
                 home_space_id=str(data.get("home_space_id") or "").strip(),
+                home_zone_id=str(data.get("home_zone_id") or "").strip() if "home_zone_id" in data else None,
+                home_bed_id=str(data.get("home_bed_id") or "").strip() if "home_bed_id" in data else None,
                 seed_familiar_realm=bool(data.get("seed_familiar_realm", False)),
             )
             if "autonomy_enabled" in data:

@@ -95,3 +95,18 @@ test("a bare cliff edge and a wall still block player steps", () => {
   assert.deepEqual(roam.move(["d"], 16), [4, 2]);
   assert.deepEqual(roam.sent, []);
 });
+
+test("room locks allow one-way exit and entry with a carried key", () => {
+  const zone = { zone_id: "private", x: 3, y: 1, w: 2, h: 3 };
+  const space = { zones: [zone] };
+  const avatar = { actor_id: "player" };
+  const portal = { is_locked: true, room_zone_id: "private", key_tag: "room_key_tag" };
+  const canOpen = vm.runInNewContext(
+    section("function canOpenRoomDoorLocal(", "function refreshLocalRoamPrompt(") + "canOpenRoomDoorLocal",
+    { state: { snap: { entities: [] } } },
+  );
+  assert.equal(canOpen(space, portal, avatar, 2, 2), false);
+  assert.equal(canOpen(space, portal, avatar, 3, 2), true);
+  avatar.room_keys = [{ key_tag: "room_key_tag" }];
+  assert.equal(canOpen(space, portal, avatar, 2, 2), true);
+});

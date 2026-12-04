@@ -496,13 +496,12 @@ class SocialArbitrationTests(unittest.TestCase):
         nanami = self.engine.import_actor(name="七海千秋", host_character="七海千秋")["actor_id"]
         town = self.engine.create_default_town(move_actor_id=nanami)["town_space_id"]
         home = f"{town}__home"
-        cushion = next(
-            (e for e in self.engine.snapshot_for_ui(town)["entities"]
-             if e["x"] == 35 and e["y"] == 21 and "restable" in e.get("traits", {})),
-            None,
-        ) or self.engine.place_from_blueprint("default_cat_cushion", town, 35, 21)
+        cushion = next(e for e in self.engine.snapshot_for_ui(town)["entities"]
+                       if (e["x"], e["y"]) == (35, 21) and e["blueprint_id"] == "default_cat_cushion")
+        self.engine.remove_entity(cushion["entity_id"])
+        bed = self.engine.place_from_blueprint("default_bed", town, 35, 21)
         hinata = self.engine.import_actor(name="日向创", host_character="日向创", space_id=town, x=35, y=21)["actor_id"]
-        self.engine.execute_act(hinata, cushion["entity_id"], "rest")
+        self.engine.execute_act(hinata, bed["entity_id"], "rest")
         self.engine.update_actor_autonomy(hinata, {"enabled": False})
 
         self.engine.place_actor(nanami, town, 6, 8)
@@ -672,9 +671,9 @@ class SocialArbitrationTests(unittest.TestCase):
         self.addCleanup(hb.stop)
         room = eng.create_space(name="卧室", width=10, height=8, wall_rows=0)["space_id"]
         aid = eng.import_actor(name="七海千秋", host_character="七海千秋", space_id=room, x=4, y=4)["actor_id"]
-        cushion = eng.place_from_blueprint("default_cat_cushion", room, 4, 4)
-        eng.execute_act(aid, cushion["entity_id"], "rest")
-        eng.set_actor_world_mood(aid, space_id=room, vitals_patch={"energy": 0.65, "sleep_pressure": 0.50, "source": "builtin"})
+        bed = eng.place_from_blueprint("default_bed", room, 4, 4)
+        eng.execute_act(aid, bed["entity_id"], "rest")
+        eng.set_actor_world_mood(aid, space_id=room, vitals_patch={"energy": 0.65, "sleep_pressure": 0.56, "source": "builtin"})
         baseline_seq = max((ev["seq"] for ev in eng.read_recent_events(500)), default=0)
 
         for _ in range(6):
@@ -930,7 +929,7 @@ class SocialArbitrationTests(unittest.TestCase):
         self.assertEqual(self.engine.live_actor_frame(hinata)["space_id"], cafe)
         self.assertEqual(self.engine.live_actor_frame(nanami)["space_id"], cafe)
 
-        # Case 2: Visiting cafe with drive="rest" must NOT trigger bedroom 5-corner _look_for_bed wandering.
+        # Case 2: Visiting cafe with drive="rest" uses a seat without exploring for a bed.
         self.engine.update_actor_autonomy(nanami, {
             "cognition": {
                 "active_intention": {
@@ -955,9 +954,9 @@ class SocialArbitrationTests(unittest.TestCase):
             cog_n = next(a for a in self.engine.list_actors() if a["actor_id"] == nanami)["autonomy"]["cognition"]
             intent_n = cog_n.get("active_intention") or {}
             self.assertNotIn("bed_search_index", intent_n)
-            if self.engine.live_actor_frame(nanami)["posture"] == "resting":
+            if self.engine.live_actor_frame(nanami)["posture"] == "sitting":
                 break
-        self.assertEqual(self.engine.live_actor_frame(nanami)["posture"], "resting")
+        self.assertEqual(self.engine.live_actor_frame(nanami)["posture"], "sitting")
 
         # Case 3: Fallback hot-drink inference without LLM speech_act + hungry non-food pfc guardrail with food available.
         hungry = self.engine.import_actor(name="饿肚子测试", host_character="饿肚子测试", space_id=town, x=15, y=15)["actor_id"]

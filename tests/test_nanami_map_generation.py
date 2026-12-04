@@ -1030,8 +1030,8 @@ class MapGenerationAndScheduleTests(unittest.TestCase):
                     self.assertGreaterEqual(wall_cnt, 8, f"{shape} should carve structural wall blocks")
 
     def test_multiroom_floorplans_multifloor_buildings_and_interior_doors(self) -> None:
-        self.assertEqual(len(schema.TILE_CATALOG), 16)
-        self.assertEqual(len(self.engine.all_blueprints()), 28)
+        original_tiles = set(schema.TILE_CATALOG)
+        original_blueprints = set(self.engine.all_blueprints())
 
         comp = map_generator.compile_map_plan(
             "山脚工坊小镇，包含杂货铺、旧书馆、游艺厅、工坊与住民宿舍",
@@ -1111,6 +1111,7 @@ class MapGenerationAndScheduleTests(unittest.TestCase):
         door_eid = test_door["entity_id"]
         self.assertTrue(test_door["solid"])
         self.assertEqual(test_door["traits"]["portal"]["target_space_id"], "")
+        self.assertIn(test_door["traits"]["portal"]["room_zone_id"], {zone["zone_id"] for zone in target_sp["zones"]})
         self.assertFalse(test_door["traits"]["portal"]["is_open"])
         self.assertIn("open", (test_door.get("sprite") or {}).get("frames") or {})
 
@@ -1193,8 +1194,8 @@ class MapGenerationAndScheduleTests(unittest.TestCase):
         home_meta = next(b for b in realm_bldgs if b.get("interior_space_id") == resolved_home)
         self.assertGreater(int(home_meta.get("bed_count") or 0), 0)
 
-        self.assertEqual(len(schema.TILE_CATALOG), 16)
-        self.assertEqual(len(self.engine.all_blueprints()), 28)
+        self.assertEqual(set(schema.TILE_CATALOG), original_tiles)
+        self.assertEqual(set(self.engine.all_blueprints()), original_blueprints)
 
 
 if __name__ == "__main__":
