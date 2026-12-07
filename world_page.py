@@ -378,6 +378,7 @@ def register_pages(
     def _act_entity_ui_interact(v: dict[str, Any]) -> dict[str, Any]:
         eid = str(v.get("entity_id") or "")
         action = str(v.get("action") or "").strip()
+        space_id = str(v.get("space_id") or "")
         aid = str(v.get("actor_id") or "") or engine.resolve_actor_id()
         if not aid:
             raise ValueError("请先导入一个角色，再在画布上操作。")
@@ -389,7 +390,7 @@ def register_pages(
             feedback = engine.execute_act(aid, eid, action, str(v.get("target_id") or ""),
                                           persona_dir=settings_store.get().persona_data_dir)
         heartbeat.deliver_persona_events()
-        return _snap_ok({"feedback": feedback})
+        return _snap_ok({"feedback": feedback}, space_id=space_id)
 
     def _act_compile_text_bp(v: dict[str, Any]) -> dict[str, Any]:
         cfg = settings_store.get()
@@ -1475,6 +1476,7 @@ def register_pages(
             space_id=str(v.get("space_id") or ""),
             target_kind=str(v.get("target_kind") or ""),
             target_id=str(v.get("target_id") or ""),
+            action=str(v.get("action") or "").strip(),
             persona_dir=settings_store.get().persona_data_dir,
         )
         if res.get("kind") == "talk_actor" and _face_to_face_player(res["target_actor_id"], pid):
@@ -1490,6 +1492,16 @@ def register_pages(
         elif res.get("action") == "take":
             out["inventory"] = engine.inventory_state(pid)
         return out
+
+    def _act_player_note(v: dict[str, Any]) -> dict[str, Any]:
+        entry = v.get("expected_entry")
+        return {"ok": True, **engine.player_edit_note(
+            str(v.get("player_id") or ""), str(v.get("entity_id") or ""),
+            op=str(v.get("op") or ""), text=str(v.get("text") or ""),
+            entry_index=v.get("entry_index"),
+            expected_entry=entry if isinstance(entry, Mapping) else None,
+            space_id=str(v.get("space_id") or ""),
+        )}
 
     def _act_player_inventory(v: dict[str, Any]) -> dict[str, Any]:
         pid = str(v.get("player_id") or engine.player_actor_id(str(v.get("space_id") or "")))
@@ -1514,11 +1526,18 @@ def register_pages(
                 out["gift"] = engine.respond_to_gift(pid, offer_id, accept=operation == "accept_gift")
                 out["message"] = out["gift"]["message"]
             elif operation != "list":
+                verb = str(v.get("verb") or "")
                 out["message"] = engine.inventory_action(
                     pid, operation, entity_id=eid, chest_id=chest_id, blueprint_id=str(v.get("blueprint_id") or ""),
-                    verb=str(v.get("verb") or ""), slot=int(v.get("slot", -1)), owner_id=owner_id,
+                    verb=verb, slot=int(v.get("slot", -1)), owner_id=owner_id,
                     facing=str(v.get("facing") or ""),
                 )
+                if operation == "use":
+                    note = engine._player_reader_entity_locked(
+                        engine._world["actors"][pid], engine._world["entities"].get(eid), verb,
+                    )
+                    if note:
+                        out["note_entity"] = note
             out["player"] = engine.live_actor_frame(pid)
             out["inventory"] = engine.inventory_state(pid, "" if operation == "assign_chest" and owner_id not in ("", pid) else chest_id)
             dirty_id = chest_id if operation == "assign_chest" else eid
@@ -1658,6 +1677,7 @@ def register_pages(
         ("player_spawn", "生成或切换主控玩家小人", _act_player_spawn),
         ("player_move", "主控玩家单步移动", _act_player_move),
         ("player_interact", "主控玩家眼前交互", _act_player_interact),
+        ("player_note", "主控玩家留字与修改", _act_player_note),
         ("player_inventory", "主控背包、箱子与赠礼", _act_player_inventory),
         ("user_chat_presence", "同步玩家面对面交谈状态", _act_user_chat_presence),
         ("open_player_greeting", "接收角色的当面招呼", _act_open_player_greeting),

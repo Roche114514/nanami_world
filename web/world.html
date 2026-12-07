@@ -386,6 +386,31 @@
     display: inline-block; padding: 1px 5px; border: 1px solid var(--accent-2);
     background: #1b2d3c; color: #cceeff; font-weight: 700;
   }
+  .roam-candidates {
+    position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 6px; width: max-content; max-width: min(420px, 86vw);
+    padding: 4px 6px; background: var(--panel); border: 1px solid var(--border-hi);
+    box-shadow: 0 4px 12px #0008; border-radius: 6px;
+  }
+  .roam-candidate-list { display: flex; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: thin; }
+  .roam-candidate {
+    flex: 0 0 auto; max-width: 116px; overflow: hidden; text-overflow: ellipsis;
+    padding: 3px 6px; border-radius: 9px; font-size: 11px;
+  }
+  .roam-candidate[aria-pressed="true"] { border-color: var(--accent-2); color: #cceeff; }
+  .roam-candidate[aria-pressed="true"]::before { content: "[E] "; font-weight: 700; }
+  .roam-candidates:not(.hidden) ~ .hotbar-selection { bottom: calc(100% + 44px); }
+  .roam-action-hint { color: var(--muted); font-size: 11px; }
+  .roam-action-popover {
+    position: absolute; z-index: 28; width: max-content; max-width: min(220px, calc(100% - 16px));
+    max-height: calc(100% - 16px); overflow: auto; display: grid; gap: 5px;
+    padding: 8px; background: var(--panel); border: 1px solid var(--border-hi);
+    border-radius: 6px; box-shadow: 0 4px 14px #000a; font-size: 12px;
+  }
+  .roam-action-popover .px-btn { text-align: left; white-space: normal; }
+  .roam-reading-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.65; }
+  .roam-note-entry { display: grid; gap: 5px; margin: 6px 0; padding: 7px; border: 1px solid var(--border); }
+  .roam-note-entry textarea, #roam-note-new { width: 100%; resize: vertical; }
   .roam-inventory {
     position:absolute; z-index:27; top:10px; left:50%; transform:translateX(-50%);
     display:grid; justify-items:center; gap:4px; max-width:calc(100% - 20px);
@@ -1074,12 +1099,17 @@
             </div>
           </div>
           <div class="roam-hud hidden" id="roam-hud">
+            <div class="roam-candidates hidden" id="roam-candidates">
+              <div class="roam-candidate-list" id="roam-candidate-list" aria-label="附近互动目标"></div>
+              <span class="roam-action-hint">[Q] 切换</span>
+            </div>
             <span class="hotbar-selection hidden" id="hotbar-selection" role="status"></span>
             <span><span class="roam-key">WASD</span> 移动</span>
             <button class="px-btn primary" id="btn-roam-interact" style="padding:2px 8px;font-size:11px;" disabled><span class="roam-key">E</span> <span id="roam-prompt-label">靠近角色或门洞按 E 互动</span></button>
             <button class="px-btn" id="btn-roam-skin" style="padding:2px 8px;font-size:11px;" title="更换主控角色外观与像素皮肤">外观</button>
             <button class="px-btn hidden" id="btn-pack-offers">待收礼</button>
           </div>
+          <div class="roam-action-popover hidden" id="roam-action-popover" role="group" aria-label="物品操作"></div>
           <button class="dock-reopen-pill hidden" id="btn-dock-reopen"><svg class="px-ico sm" viewBox="0 0 16 16" fill="currentColor"><path d="M2 3H14V11H7L4 14V11H2V3ZM4 5V9H12V5H4Z"/></svg><span>打开对话</span></button>
         </div>
         <button class="expand-edge-btn expand-e hidden" data-expand="east" title="向东拓展地图边界 (+4 列)">东 +4</button>
@@ -1424,7 +1454,8 @@ const state = {
   soundEnabled: localStorage.getItem("nanami_world_sound") !== "0",
   rainSoundEnabled: localStorage.getItem("nanami_world_rain_sound") !== "0",
   playerId: "player_avatar",
-  playerPrompt: { kind: "", target_id: "", name: "", label: "" },
+  playerPrompt: null,
+  playerPrompts: [],
   playerInventory: null,
   hotbarSlot: 0,
   hotbarOpen: false,
@@ -2467,6 +2498,7 @@ function renderViewShell() {
   document.querySelectorAll(".expand-edge-btn").forEach((b) => b.classList.toggle("hidden", !isBuild));
 
   if (el("roam-hud")) el("roam-hud").classList.toggle("hidden", !isRoam);
+  if (!isRoam || !inWorld) dismissRoamPopover();
   renderInventoryHud();
   el("btn-chat-gift").classList.toggle("hidden", !isRoam);
   const showDock = state.dockOpen && !isBuild;
@@ -2507,7 +2539,51 @@ function updateRoamPromptUi() {
   btn.disabled = !(p.kind && p.label);
   if (lbl.textContent !== label) lbl.textContent = label;
   const item = p.kind === "entity" && state.snap?.entities.find((ent) => ent.entity_id === p.target_id);
-  el("btn-pack-pickup").disabled = item?.traits?.portable?.weight !== "light";
+  el("btn-pack-pickup").disabled = item?.traits?.portable?.weight !== "light" || Boolean(item.traits.restable?.occupied_by);
+  const strip = el("roam-candidates");
+  const prompts = state.playerPrompts;
+  const showStrip = state.uiMode === "roam" && prompts.length >= 2;
+  strip.classList.toggle("hidden", !showStrip);
+  if (!showStrip) return;
+  const list = el("roam-candidate-list");
+  const markup = prompts.map((candidate, index) =>
+    '<button type="button" class="px-btn roam-candidate" data-prompt-index="' + index + '" title="'
+      + esc(candidate.label) + '">' + esc(candidate.name) + "</button>"
+  ).join("");
+  if (list.dataset.markup !== markup) {
+    list.innerHTML = markup;
+    list.dataset.markup = markup;
+  }
+  for (const [index, pill] of Array.from(list.children).entries()) {
+    const active = prompts[index] === state.playerPrompt;
+    const pressed = String(active);
+    if (pill.getAttribute("aria-pressed") === pressed) continue;
+    pill.setAttribute("aria-pressed", pressed);
+    if (active) {
+      const offset = pill.getBoundingClientRect().left - list.getBoundingClientRect().left;
+      if (offset < 0) list.scrollLeft += offset;
+      else if (offset + pill.offsetWidth > list.clientWidth) list.scrollLeft += offset + pill.offsetWidth - list.clientWidth;
+    }
+  }
+}
+
+function selectRoamPrompt(prompt) {
+  if (state.uiMode !== "roam" || !prompt) return;
+  state.playerPrompt = prompt;
+  updateRoamPromptUi();
+  renderViewport();
+}
+
+function cycleRoamPrompt(step = 1) {
+  const prompts = state.playerPrompts;
+  if (state.uiMode !== "roam" || prompts.length < 2 || !el("modal-mask").classList.contains("hidden")) return false;
+  const index = prompts.indexOf(state.playerPrompt);
+  selectRoamPrompt(prompts[(index + step + prompts.length) % prompts.length]);
+  return true;
+}
+
+function handleRoamCandidateWheel(ev) {
+  if (ev.deltaY && !ev.ctrlKey && !ev.metaKey && cycleRoamPrompt(Math.sign(ev.deltaY))) ev.preventDefault();
 }
 
 function isCellWalkableLocal(nx, ny, ignoreActorId = "") {
@@ -2520,6 +2596,7 @@ function isCellWalkableLocal(nx, ny, ignoreActorId = "") {
     if (nx < ent.x || nx >= ent.x + fw || ny < ent.y || ny >= ent.y + fh) continue;
     const traits = ent.traits || {};
     if (traits.portal) {
+      if (roamPortalDestination(ent)) return false;
       if (!traits.portal.is_open) {
         const portal = traits.portal;
         if (!portal.is_locked || !(ent.tags || []).includes("interior_door")) return false;
@@ -2539,6 +2616,58 @@ function isCellWalkableLocal(nx, ny, ignoreActorId = "") {
   ));
 }
 
+const ROAM_COLLISION_RADIUS = 0.28;
+
+function roamHitboxIsWalkable(x, y) {
+  const r = ROAM_COLLISION_RADIUS;
+  const right = Math.round(x + r), bottom = Math.round(y + r);
+  for (let tx = Math.round(x - r); tx <= right; tx++) {
+    for (let ty = Math.round(y - r); ty <= bottom; ty++) {
+      if (!isCellWalkableLocal(tx, ty)) return false;
+    }
+  }
+  return true;
+}
+
+function clampRoamPosAwayFromBlocked() {
+  const { active, sid, x, y, gx, gy } = ROAM_POS;
+  if (!active || state.uiMode !== "roam" || sid !== state.snap?.space?.space_id
+      || !isCellWalkableLocal(gx, gy) || roamHitboxIsWalkable(x, y)) return;
+
+  const edge = 0.5 - ROAM_COLLISION_RADIUS - 0.01;
+  const safeX = Math.max(gx - edge, Math.min(gx + edge, x));
+  const safeY = Math.max(gy - edge, Math.min(gy + edge, y));
+  // Prefer the smallest correction. At a blocked corner, either axis may be enough.
+  const corrections = [[safeX, y], [x, safeY]].sort(([ax, ay], [bx, by]) =>
+    Math.abs(ax - x) + Math.abs(ay - y) - Math.abs(bx - x) - Math.abs(by - y)
+  );
+  [ROAM_POS.x, ROAM_POS.y] = corrections.find(([tx, ty]) => roamHitboxIsWalkable(tx, ty)) || [safeX, safeY];
+}
+
+function entityFootprintDistance(ent, x, y) {
+  const [fw, fh] = ent.footprint || [1, 1];
+  return Math.max(ent.x - x, x - (ent.x + fw - 1), ent.y - y, y - (ent.y + fh - 1), 0);
+}
+
+function releaseLocalRoamRest(player) {
+  const rest = state.snap.entities.find((ent) => ent.entity_id === player.resting_on_id)?.traits?.restable;
+  if (rest?.occupied_by === player.actor_id) rest.occupied_by = null;
+  player.posture = "standing";
+  player.resting_on_id = null;
+}
+
+function reconcileLocalRoamRest(player) {
+  const released = ROAM_POS.releasedRest;
+  if (!released || state.uiMode !== "roam" || !ROAM_POS.active
+      || !player || player.actor_id !== state.playerId || player.space_id !== ROAM_POS.sid) return;
+  const restedAgain = player.last_act?.verb === "rest" && player.last_act.seq > released.actSeq;
+  if (player.resting_on_id === released.id && !restedAgain) {
+    releaseLocalRoamRest(player);
+  } else {
+    ROAM_POS.releasedRest = null;
+  }
+}
+
 function canOpenRoomDoorLocal(space, portal, avatar, x, y) {
   if (!portal.is_locked) return true;
   const inside = (space.zones || []).filter((zone) =>
@@ -2551,10 +2680,70 @@ function canOpenRoomDoorLocal(space, portal, avatar, x, y) {
     || (state.snap.entities || []).some((item) => item.entity_id === avatar?.holding_id && (item.tags || []).includes(tag))));
 }
 
+function roamPortalDestination(ent) {
+  const sid = ent.traits?.portal?.target_space_id;
+  return sid ? (state.snap.spaces || []).find((s) => s.space_id === sid) : null;
+}
+
+function roamEntityActions(ent, player, pos) {
+  const tr = ent.traits || {};
+  if ((tr.container?.owner_actor_id && tr.container.owner_actor_id !== player.actor_id)
+      || ent.tags?.includes("room_key")) return [];
+  const actions = [];
+  const add = (verb, label, disabled = false) => actions.push({ verb, label, disabled });
+  if (tr.inscribable) add("read", tr.inscribable.writable === false || state.snap.external_overlay?.view_only ? "阅读" : "阅读 / 留字修改");
+  if (tr.restable) {
+    const rest = tr.restable;
+    if (rest.occupied_by === player.actor_id) add("leave_rest", "起身");
+    else if (!rest.occupied_by && (!rest.owner_actor_id || rest.owner_actor_id === player.actor_id)) {
+      add("rest", rest.rest_mode === "sit" ? "坐下" : "休息");
+    }
+  }
+  if (tr.consumable?.uses_left > 0) add("consume", tr.consumable.consume_verb || "使用");
+  if (tr.activity && (tr.activity.battery == null || tr.activity.battery > 0)) {
+    const domain = tr.activity.domain;
+    if (domain !== "reading" || !tr.inscribable) {
+      add("interact", domain === "reading" ? "翻阅" : (domain === "game" ? "玩一会" : "互动"));
+    }
+  }
+  if (tr.switchable) {
+    const on = tr.switchable.is_on;
+    const labels = tr.switchable.provides_light ? ["开灯", "关灯"] : (tr.activity ? ["开机", "关机"] : ["打开", "关掉"]);
+    add(on ? "turn_off" : "turn_on", labels[Number(Boolean(on))]);
+  }
+  if (tr.container) {
+    const box = tr.container;
+    if (box.is_locked) add("unlock", "开锁");
+    else if (box.is_open) add("close", "合上箱子");
+    else add("open", "打开箱子");
+  }
+  if (tr.portal) {
+    const portal = tr.portal;
+    const destination = roamPortalDestination(ent);
+    const locked = !portal.is_open && !canOpenRoomDoorLocal(state.snap.space, portal, player, pos.gx, pos.gy);
+    if (destination) add("enter", "进入「" + destination.name + "」", locked);
+    const interior = ent.tags?.includes("interior_door");
+    if (portal.is_open) {
+      const occupied = entityFootprintDistance(ent, pos.gx, pos.gy) === 0
+        || state.snap.actors.some((actor) => actor.space_id === ent.space_id && actor.actor_id !== player.actor_id
+          && actor.actor_status !== "missing" && entityFootprintDistance(ent, actor.x, actor.y) === 0);
+      if (!occupied) add("close", interior ? "关上" : "关门");
+    } else {
+      if (!locked || !interior) add("open", interior ? "推开" : "开门", locked);
+      const zone = state.snap.space.zones?.find((item) => item.zone_id === portal.room_zone_id);
+      const inside = zone && pos.gx >= zone.x && pos.gx < zone.x + zone.w && pos.gy >= zone.y && pos.gy < zone.y + zone.h;
+      if (interior && !inside) add("knock", "敲门");
+    }
+  }
+  if (tr.portable?.weight === "light" && !tr.restable?.occupied_by && !tr.portal) add("take", "拾取");
+  return actions;
+}
+
 function refreshLocalRoamPrompt(p = state.snap?.actors.find((a) => a.actor_id === state.playerId)) {
   const sp = state.snap?.space;
   if (state.uiMode !== "roam" || !p || !sp || p.space_id !== sp.space_id) {
     state.playerPrompt = null;
+    state.playerPrompts = [];
     updateRoamPromptUi();
     return;
   }
@@ -2562,15 +2751,8 @@ function refreshLocalRoamPrompt(p = state.snap?.actors.find((a) => a.actor_id ==
   const { gx: px, gy: py } = pos;
   const [dx, dy] = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] }[pos.dir] || [0, 1];
   const fx = px + dx, fy = py + dy;
-  let best = null, bestScore = Infinity, bestPriority = Infinity, bestZ = 0;
-  const consider = (score, priority, z, prompt) => {
-    if (score < bestScore || (score === bestScore && (priority < bestPriority || (priority === bestPriority && z > bestZ)))) {
-      best = prompt;
-      bestScore = score;
-      bestPriority = priority;
-      bestZ = z;
-    }
-  };
+  const ranked = [];
+  const consider = (front, dist, priority, z, prompt) => ranked.push({ front, dist, priority, z, prompt });
   let frontActor = null;
   for (const actor of state.snap.actors || []) {
     if (actor.actor_id === state.playerId || actor.space_id !== sp.space_id || actor.actor_status === "missing") continue;
@@ -2582,7 +2764,7 @@ function refreshLocalRoamPrompt(p = state.snap?.actors.find((a) => a.actor_id ==
     const label = isIncap
       ? ("查探 " + actor.name + (actor.status_note ? ("（" + actor.status_note + "）") : ""))
       : ("和 " + actor.name + " 对话");
-    consider(front ? 1 : 10 + dist, 3, 0, {
+    consider(front, dist, 3, 0, {
       kind: "actor", target_id: actor.actor_id, name: actor.name, label,
     });
   }
@@ -2592,67 +2774,58 @@ function refreshLocalRoamPrompt(p = state.snap?.actors.find((a) => a.actor_id ==
     if (ent.space_id !== sp.space_id || z < 0) continue;
     const [fw, fh] = ent.footprint || [1, 1];
     const contains = (x, y) => x >= ent.x && x < ent.x + fw && y >= ent.y && y < ent.y + fh;
-    const dist = Math.max(ent.x - px, px - (ent.x + fw - 1), ent.y - py, py - (ent.y + fh - 1), 0);
+    const dist = entityFootprintDistance(ent, px, py);
     const tr = ent.traits || {};
-    const isDoor = tr.portal && (state.snap.spaces || []).some((s) => s.space_id === tr.portal.target_space_id);
+    const isDoor = roamPortalDestination(ent);
     const throughActor = dist > 1 && blockedApproach && isDoor && contains(fx + dx, fy + dy);
     if (dist > 1 && !throughActor) continue;
-    const score = contains(fx, fy) || throughActor ? 1 : 10 + dist;
+    const front = contains(fx, fy) || Boolean(throughActor);
     if (isDoor) {
       const isStair = Array.isArray(ent.tags) && ent.tags.includes("stair");
-      consider(score, throughActor ? 2 : 0, 0, {
+      consider(front, throughActor ? 1 : dist, throughActor ? 2 : 0, z, {
         kind: "portal", target_id: ent.entity_id, name: ent.name,
         label: (isStair ? "踏上「" : "推开「") + ent.name + "」",
       });
       continue;
     }
-    if (tr.portal && !tr.portal.is_open && Array.isArray(ent.tags) && ent.tags.includes("interior_door")) {
-      const knock = !canOpenRoomDoorLocal(sp, tr.portal, p, px, py);
-      consider(score, 0, 0, {
-        kind: "entity", target_id: ent.entity_id, name: ent.name, action: knock ? "knock" : "open",
-        label: (knock ? "敲门「" : "推开「") + ent.name + "」",
-      });
-      continue;
-    }
-    const doorOccupied = Boolean(
-      tr.portal && !isDoor && (
-        contains(px, py)
-        || (state.snap.actors || []).some((a) => (
-          a.space_id === sp.space_id && a.actor_id !== state.playerId
-          && a.actor_status !== "missing" && contains(a.x, a.y)
-        ))
-      )
-    );
-    if (tr.portal && tr.portal.is_open && !isDoor && !tr.container && !doorOccupied) {
-      consider(score, 1, z, {
-        kind: "entity", target_id: ent.entity_id, name: ent.name, action: "close",
-        label: "关上「" + ent.name + "」",
-      });
-      continue;
-    }
-    const occupiedBy = tr.restable?.occupied_by;
-    const hasAction = tr.container || tr.switchable || tr.inscribable || (tr.portal && !doorOccupied)
-      || (tr.restable && (occupiedBy == null || occupiedBy === p.actor_id))
-      || (tr.portable && (tr.portable.weight ?? "light") === "light" && occupiedBy !== p.actor_id)
-      || tr.consumable?.uses_left > 0
-      || (tr.activity && (tr.activity.battery == null || tr.activity.battery > 0));
-    consider(score, hasAction ? 1 : 4, z, {
-      kind: "entity", target_id: ent.entity_id, name: ent.name, label: "互动「" + ent.name + "」",
+    const actions = roamEntityActions(ent, p, pos).filter((act) => !act.disabled);
+    const doorAction = tr.portal && !tr.portal.is_open && actions.find((act) => act.verb === "open" || act.verb === "knock");
+    const action = doorAction || actions[0];
+    let label = action?.label || "凑近看";
+    if (action?.verb === "read") label = "阅读";
+    if (action?.verb === "close" && tr.container?.is_open) label = "查看箱内";
+    consider(front, front ? 1 : dist, doorAction ? 0 : (action ? 1 : 4), z, {
+      kind: "entity", target_id: ent.entity_id, name: ent.name, action: action?.verb || "look",
+      label: label + "「" + ent.name + "」",
     });
   }
-  state.playerPrompt = best;
+  ranked.sort((a, b) => Number(b.front) - Number(a.front) || a.dist - b.dist || a.priority - b.priority || b.z - a.z);
+  const actionable = ranked.filter(({ prompt }) => prompt.action !== "look");
+  if (!actionable.length && ranked.length) {
+    actionable.push(ranked.reduce((nearest, item) => item.dist < nearest.dist ? item : nearest));
+  }
+  const previous = state.playerPrompt;
+  state.playerPrompts = actionable.map(({ prompt }) => prompt);
+  state.playerPrompt = state.playerPrompts.find((prompt) =>
+    prompt.kind === previous?.kind && prompt.target_id === previous.target_id
+  ) || state.playerPrompts[0] || null;
   updateRoamPromptUi();
 }
 
 function setUiMode(mode) {
   const normalized = mode === "status" ? "play" : ((mode === "roam" || mode === "build") ? mode : "play");
   if (!allowedWorldMode(normalized) || (isStoryWorld() && !state.snap)) return;
+  if (state.uiMode !== normalized) {
+    dismissRoamPopover();
+    state.playerPrompt = null;
+    state.playerPrompts = [];
+  }
   state.uiMode = normalized;
   if (mode === "status") state.drawerOpen = true;
   if (state.uiMode === "roam") {
     state.dockOpen = false;
     state.drawerOpen = false;
-    state.playerPrompt = { kind: "", target_id: "", name: "", label: "" };
+    updateRoamPromptUi();
     const sid = (state.snap && state.snap.active_space_id) || state.windowSpaceId || "";
     runAction("player_spawn", { space_id: sid }).then((res) => {
       applyPlayerInventory(res.inventory);
@@ -2986,6 +3159,9 @@ function applySnapshot(snap, terminal, chatHistory) {
   if (spaceChanged) {
     state.drag = null;
     state.hoverCell = null;
+    dismissRoamPopover();
+    state.playerPrompt = null;
+    state.playerPrompts = [];
   }
   TransitionFX.change(state.snap, snap);
   state.snap = snap;
@@ -3003,12 +3179,15 @@ function applySnapshot(snap, terminal, chatHistory) {
   if (typeof ROAM_POS !== "undefined" && ROAM_POS.active) {
     if (!snap || !snap.space || snap.space.space_id !== ROAM_POS.sid) {
       ROAM_POS.active = false;
-    } else if (ROAM_POS.moving || state._roamSyncBusy) {
+    } else {
       const p = (snap.actors || []).find((a) => a.actor_id === state.playerId);
       if (p && p.space_id === ROAM_POS.sid) {
-        p.x = ROAM_POS.gx;
-        p.y = ROAM_POS.gy;
-        p.facing = ROAM_POS.dir;
+        if (ROAM_POS.moving || state._roamSyncBusy) {
+          p.x = ROAM_POS.gx;
+          p.y = ROAM_POS.gy;
+          p.facing = ROAM_POS.dir;
+        }
+        reconcileLocalRoamRest(p);
       }
     }
   }
@@ -3018,6 +3197,7 @@ function applySnapshot(snap, terminal, chatHistory) {
     state.windowSpaceId = snap.space.space_id;
   }
   state.tileMap = new Map((snap.tile_catalog || []).map((t) => [t.tile_id, t]));
+  clampRoamPosAwayFromBlocked();
   const sizePill = el("space-size-pill");
   if (sizePill && snap.space) sizePill.textContent = snap.space.width + "×" + snap.space.height;
   renderViewShell();
@@ -4178,7 +4358,7 @@ function pdSprite(a, dir, frame, pose, variant) {
 const PD_ANIM = new Map();
 const PD_SPEED = 7.2;
 let PD_LOOP = { moving: false, resting: false };
-const ROAM_POS = { active: false, sid: "", x: 0, y: 0, gx: 0, gy: 0, dir: "down", moving: false, dist: 0 };
+const ROAM_POS = { active: false, sid: "", x: 0, y: 0, gx: 0, gy: 0, dir: "down", moving: false, dist: 0, releasedRest: null };
 
 function pdPoseForVerb(verb) {
   const v = String(verb || "");
@@ -5003,6 +5183,40 @@ function drawHeldItem(ctx, item, palette, cx, top, bodyWidth, bodyHeight, direct
   AmbientFX.steam(ctx, item, x + 7, y + 2, now, vis);
 }
 
+function drawEntityBase(ctx, ent, space, pal, dx, dy, dw, dh) {
+  if (ent.traits?.portal && !(ent.tags || []).includes("stair")) {
+    for (const [ox, oy] of [[1, 0], [0, 1]]) {
+      const wall = reliefTile(space, ent.x - ox, ent.y - oy);
+      if (wall?.meta.is_wall && reliefTile(space, ent.x + ox, ent.y + oy)?.meta.is_wall) {
+        drawCellTile(ctx, wall.custom ? wall.tid : "", ent.x, wall.y, Number(space.wall_rows || 0), dx, dy, pal, TILE);
+        break;
+      }
+    }
+    return;
+  }
+  ctx.fillStyle = "rgba(0,0,0,0.22)";
+  ctx.fillRect(dx + 6, dy + dh - 6, dw - 12, 4);
+}
+
+function drawRoamTarget(ctx, [x, y, w, h]) {
+  const size = Math.min(9, w / 3, h / 3);
+  ctx.save();
+  ctx.beginPath();
+  for (const [cx, cy, dx, dy] of [[x, y, 1, 1], [x + w, y, -1, 1],
+    [x, y + h, 1, -1], [x + w, y + h, -1, -1]]) {
+    ctx.moveTo(cx + dx * size, cy);
+    ctx.lineTo(cx, cy);
+    ctx.lineTo(cx, cy + dy * size);
+  }
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = "#102632";
+  ctx.stroke();
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = "#a4e4ff";
+  ctx.stroke();
+  ctx.restore();
+}
+
 function renderViewport() {
   const snap = state.snap;
   if (!snap || document.hidden) return;
@@ -5240,23 +5454,25 @@ function renderViewport() {
     if (act.space_id !== space.space_id || act.actor_status === "missing") continue;
     const useDoll = act.map_style !== "portrait" && !!act.appearance;
     const st = pdStep(act, nowMs);
+    const furniture = !st.moving && entById.get(act.resting_on_id);
+    const nearbyRest = furniture?.space_id === act.space_id
+      && entityFootprintDistance(furniture, st.cx, st.cy) <= 1 ? furniture : null;
     AmbientFX.actorFootprint(snap, act, st, nowMs);
     let yBottom = st.cy + 1 + 0.12;
     if (st.moving || st.pose || st.pendingPose) loopMoving = true;
     if (useDoll) {
       if (act.posture === "resting" || st.sleep) loopResting = true;
-      const bed = ((act.posture === "resting" || act.posture === "sitting") && act.resting_on_id)
-        ? entById.get(act.resting_on_id)
-        : null;
-      if (bed && !st.moving) {
-        const bfh = (bed.footprint && bed.footprint[1]) || 1;
-        yBottom = bed.y + bfh + 0.06;
+      if (nearbyRest && (act.posture === "resting" || act.posture === "sitting")) {
+        const fh = nearbyRest.footprint?.[1] || 1;
+        yBottom = nearbyRest.y + fh + 0.06;
       }
     }
-    drawList.push({ kind: "actor", yBottom, act, st, useDoll });
+    drawList.push({ kind: "actor", yBottom, act, st, useDoll, nearbyRest });
   }
   PD_LOOP = { moving: loopMoving, resting: loopResting };
   const emotes = [];
+  const roamTarget = state.uiMode === "roam" ? state.playerPrompt : null;
+  let roamTargetBounds = null;
   drawList.sort((a, b) => a.yBottom - b.yBottom);
 
   for (const item of drawList) {
@@ -5266,17 +5482,19 @@ function renderViewport() {
       const dy = tileTopY(space, ent.x, ent.y) - (Number(ent.z) === 1 ? 12 : 0);
       const dw = item.fw * TILE;
       const dh = item.fh * TILE;
-      // 地面/桌面小投影
-      ctx.fillStyle = "rgba(0,0,0,0.22)";
-      ctx.fillRect(dx + 6, dy + dh - 6, dw - 12, 4);
+      drawEntityBase(ctx, ent, space, pal, dx, dy, dw, dh);
       const frame = chooseEntityFrame(ent);
       drawSprite(ctx, ent.sprite || {}, frame, pal, dx, dy, dw, dh, ent.name, pal.terminal.accent);
       AmbientFX.entity(ctx, ent, dx + dw / 2, dy + Math.min(dh * .38, TILE * .54),
         AmbientFX.visibleAt(visAlphaGrid, space, ent.x, ent.y + item.fh - 1), nowMs);
-      if (ent.entity_id === state.selectedEntityId) {
+      if (state.uiMode !== "roam" && ent.entity_id === state.selectedEntityId) {
         ctx.strokeStyle = "#78d69a";
         ctx.lineWidth = 2;
         ctx.strokeRect(dx + 1, dy + 1, dw - 2, dh - 2);
+      }
+      if (roamTarget && roamTarget.kind !== "actor" && roamTarget.target_id === ent.entity_id
+          && AmbientFX.visibleAt(visAlphaGrid, space, ent.x, ent.y + item.fh - 1) >= 0.35) {
+        roamTargetBounds = [dx + 2.5, Math.max(topEdge + 2.5, dy + 2.5), dw - 5, dh - 5];
       }
       // 笔记本新字小标
       if (ent.traits && ent.traits.inscribable && (ent.traits.inscribable.entries || []).length > 0) {
@@ -5336,11 +5554,11 @@ function renderViewport() {
         const cfW = (cf && Array.isArray(cf.down) && cf.down[0]) ? cf.down[0].length : 0;
         const S = cfH >= 48 ? 1 : (cfW > 26 || cfH > 34 ? 1.5 : (cfH >= 24 ? 2 : (TILE / PD_W)));
         if (st.sleep === "lying") {
-          const bed = act.resting_on_id ? entById.get(act.resting_on_id) : null;
+          const bed = item.nearbyRest;
           const bfw = bed ? ((bed.footprint && bed.footprint[0]) || 1) : 1;
           const bfh = bed ? ((bed.footprint && bed.footprint[1]) || 1) : 1;
-          const ccx = bed ? (bed.x + bfw / 2) * TILE : (act.x + 0.5) * TILE;
-          const ccy = (bed ? (bed.y + bfh / 2) * TILE : (act.y + 0.5) * TILE) - actLift;
+          const ccx = bed ? (bed.x + bfw / 2) * TILE : (gx + 0.5) * TILE;
+          const ccy = (bed ? (bed.y + bfh / 2) * TILE : (gy + 0.5) * TILE) - actLift;
           const breathe = Math.floor(nowMs / 700) % 2;
           const cv = pdSprite(app, "down", breathe, "", "lying");
           dw = Math.round(cv.width * S);
@@ -5352,7 +5570,7 @@ function renderViewport() {
         } else {
           const live = act.runtime_activity;
           const liveVerb = !isIncap && live && live.phase === "engaging" && !st.moving ? live.verb : "";
-          const seat = (act.posture === "sitting" && act.resting_on_id && !st.moving) ? entById.get(act.resting_on_id) : null;
+          const seat = act.posture === "sitting" ? item.nearbyRest : null;
           const cv = pdSprite(app, st.dir, st.frame, pdPoseForVerb(liveVerb) || st.pose, st.sleep === "sit" ? "sit" : "");
           dw = Math.round(cv.width * S);
           dh = Math.round(cv.height * S);
@@ -5468,7 +5686,9 @@ function renderViewport() {
           ctx.fillText(ln, bx + bw / 2, by + (linesB.length > 1 ? (8 + idx * 11) : 8));
         });
       }
-      if (state.uiMode === "roam" && state.playerPrompt && state.playerPrompt.kind === "actor" && state.playerPrompt.target_id === act.actor_id) {
+      if (roamTarget?.kind === "actor" && roamTarget.target_id === act.actor_id) {
+        const y = Math.max(topEdge + 1.5, Math.round(dy) + 2.5);
+        roamTargetBounds = [Math.round(dx) + 2.5, y, dw - 5, Math.max(8, dy + dh - y - 2)];
         const pw = 64;
         const px0 = Math.max(2, Math.min(W - pw - 2, labelCx - pw / 2));
         const py0 = Math.max(topEdge + 2, labelY - 18);
@@ -5549,6 +5769,7 @@ function renderViewport() {
     EmoteFX.draw(ctx, snap, bubble.act, entById, bubble.cellVis, bubble.x, bubble.y, nowMs);
   }
   AmbientFX.drawFeedback(ctx, space, visAlphaGrid, nowMs);
+  if (roamTargetBounds) drawRoamTarget(ctx, roamTargetBounds);
 
   // 5. 放物预览、MC 搭建拖选框与反查高亮
   if (state.uiMode === "build" && ADVANCED_BUILD_TOOLS.has(state.tool)) {
@@ -6824,7 +7045,7 @@ function renderInspector() {
   const subEl = el("insp-sub");
   const actsEl = el("insp-acts");
   actsEl.innerHTML = "";
-  if (isStoryWorld()) {
+  if (state.uiMode === "roam" || isStoryWorld()) {
     boxEl.classList.add("hidden");
     return;
   }
@@ -6918,18 +7139,55 @@ function renderInspector() {
   addAct("收走", () => openConfirm("确定从空间收走「" + ent.name + "」吗？", () => runAction("remove_entity", { entity_id: ent.entity_id, space_id: ent.space_id }).then(() => { state.selectedEntityId = ""; })), "danger");
 }
 
-function interactAndToast(entityId, action, targetId = "") {
+function doorInteractionInReach(door, actorId) {
+  const actor = state.snap.actors.find((a) => a.actor_id === actorId);
+  if (!actor || actor.space_id !== door.space_id) return false;
+  const local = state.uiMode === "roam" && ROAM_POS.active && ROAM_POS.sid === door.space_id;
+  return entityFootprintDistance(door, local ? ROAM_POS.gx : actor.x, local ? ROAM_POS.gy : actor.y) <= 1;
+}
+
+async function interactAndToast(entityId, action, targetId = "") {
   const sid = state.snap.space.space_id;
   const before = state.snap.entities.find((e) => e.entity_id === entityId);
-  runAction("entity_ui_interact", {
-    entity_id: entityId, action, target_id: targetId, actor_id: state.snap.active_actor_id,
-  }).then((res) => {
-    if (state.view === "world" && state.snap.space.space_id === sid) {
+  const doorAction = before?.traits?.portal && !before.traits.container && (action === "open" || action === "close");
+  const roamDoor = doorAction && state.uiMode === "roam";
+  const actorId = roamDoor ? state.playerId : state.snap.active_actor_id;
+  const tooFar = "离门太远了，请走到门口 1 格以内再开关门";
+  if (doorAction && !doorInteractionInReach(before, actorId)) {
+    toast(tooFar, true);
+    return;
+  }
+  if (roamDoor) {
+    // Let the server apply the validated grid steps before it checks the door's distance.
+    while (roamSyncInFlight) await roamSyncInFlight;
+    if (state.uiMode !== "roam" || state.playerId !== actorId || state.snap?.space?.space_id !== sid
+        || roamInteractBusy || state.inventoryBusy) return;
+    const door = state.snap.entities.find((e) => e.entity_id === entityId);
+    if (!door || !doorInteractionInReach(door, actorId)) {
+      toast(tooFar, true);
+      return;
+    }
+    roamInteractBusy = true;
+    state._interactGen = (state._interactGen | 0) + 1;
+  }
+  try {
+    const res = await runAction("entity_ui_interact", {
+      entity_id: entityId, action, target_id: targetId, actor_id: actorId,
+      ...(doorAction ? { space_id: sid } : {}),
+    });
+    if (state.view === "world" && state.snap?.space?.space_id === sid) {
       const after = state.snap.entities.find((e) => e.entity_id === entityId);
       PlayerFeedback.action(state.snap.space, action, before, after);
     }
     if (res.feedback) toast(res.feedback);
-  }).catch((e) => toast(e.message, true));
+  } catch (e) {
+    toast(e.message, true);
+  } finally {
+    if (roamDoor) {
+      roamInteractBusy = false;
+      state._interactGen = (state._interactGen | 0) + 1;
+    }
+  }
 }
 
 /* ── 画布拖拽与点击交互 ── */
@@ -6960,6 +7218,89 @@ function hitTestCanvas(cx, cy) {
     }
   }
   return null;
+}
+
+function hitTestRoamEntity(cx, cy) {
+  if (state.uiMode !== "roam") return null;
+  let top = null;
+  for (const ent of state.snap.entities) {
+    if (ent.space_id !== state.snap.space.space_id || Number(ent.z) < 0
+        || (top && Number(ent.z) < Number(top.z)) || entityFootprintDistance(ent, cx, cy) !== 0) continue;
+    const tr = ent.traits || {};
+    if (tr.portal || tr.switchable || tr.restable || tr.container || tr.inscribable
+        || tr.consumable || tr.activity || tr.portable?.weight === "light") top = ent;
+  }
+  return top;
+}
+
+function dismissRoamPopover() {
+  el("roam-action-popover").classList.add("hidden");
+}
+
+function openRoamPopover(ent, event, interact) {
+  if (state.uiMode !== "roam") return;
+  const player = state.snap.actors.find((actor) => actor.actor_id === state.playerId);
+  if (!player || player.space_id !== ent.space_id) return;
+  const pos = ROAM_POS.active && ROAM_POS.sid === ent.space_id ? ROAM_POS : { gx: player.x, gy: player.y };
+  const near = entityFootprintDistance(ent, pos.gx, pos.gy) <= 1;
+  const popup = el("roam-action-popover");
+  const title = document.createElement("strong");
+  title.textContent = ent.name;
+  popup.replaceChildren(title);
+  if (!near) {
+    const hint = document.createElement("span");
+    hint.className = "roam-action-hint";
+    hint.textContent = "需靠近至 1 格内";
+    popup.appendChild(hint);
+  }
+  const addButton = (label, run, disabled = false, title = "") => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "px-btn";
+    button.textContent = label;
+    button.disabled = disabled;
+    if (title) button.title = title;
+    button.onclick = () => {
+      dismissRoamPopover();
+      run();
+    };
+    popup.appendChild(button);
+  };
+  const target = { kind: roamPortalDestination(ent) ? "portal" : "entity", target_id: ent.entity_id, name: ent.name };
+  const run = (verb) => verb === "take"
+    ? inventoryCommand("pickup", { entity_id: ent.entity_id })
+    : interact(target, verb);
+  const actions = roamEntityActions(ent, player, pos);
+  for (const { verb, label, disabled } of actions) addButton(label, () => run(verb), !near || disabled, disabled ? "门已上锁" : "");
+  if (ent.traits?.container?.is_open && actions.some(({ verb }) => verb === "close")) {
+    addButton("查看箱内", () => openInventoryPanel(null, ent.entity_id), !near);
+  }
+  const read = actions.find(({ verb }) => verb === "read" || (verb === "interact" && ent.traits?.activity?.domain === "reading"));
+  addButton("查看信息", () => openRoamEntityInfo(ent, read, run, near));
+  popup.classList.remove("hidden");
+  const frame = popup.parentElement.getBoundingClientRect();
+  const x = event.clientX - frame.left, y = event.clientY - frame.top;
+  const w = popup.offsetWidth, h = popup.offsetHeight, gap = 8;
+  const left = x + w + 2 * gap <= frame.width ? x + gap : x - w - gap;
+  const top = y + h + 2 * gap <= frame.height ? y + gap : y - h - gap;
+  popup.style.left = Math.max(gap, Math.min(left, frame.width - w - gap)) + "px";
+  popup.style.top = Math.max(gap, Math.min(top, frame.height - h - gap)) + "px";
+}
+
+function handleRoamCanvasClick(cell, event, interact, talk) {
+  if (state.uiMode !== "roam" || !state.snap || event.button !== 0) return;
+  dismissRoamPopover();
+  const hit = hitTestCanvas(cell.x, cell.y);
+  const actor = hit?.kind === "actor" && state.snap.actors.find((a) =>
+    a.actor_id === hit.id && !a.is_player && a.actor_status !== "missing"
+  );
+  if (actor) {
+    talk(actor);
+    return;
+  }
+  const ent = hitTestRoamEntity(cell.x, cell.y);
+  if (ent) openRoamPopover(ent, event, interact);
+  else if (hit?.kind === "actor" && hit.id === state.playerId) scrollToCell(cell.x, cell.y);
 }
 
 const RELIEF_TOOLS = new Set(["raise", "lower", "set_0", "set_cliff", "stair"]);
@@ -7457,7 +7798,7 @@ function drawAdvancedBuildPreview(ctx, snap) {
   ctx.restore();
 }
 
-function setupCanvasEvents() {
+function setupCanvasEvents(interact, talk) {
   const canvas = el("world-canvas");
   setupAdvancedBuildCanvas(canvas);
 
@@ -7563,7 +7904,7 @@ function setupCanvasEvents() {
       }
       return;
     }
-    if (isStoryWorld() || ADVANCED_BUILD_TOOLS.has(state.tool)) return;
+    if (state.uiMode === "roam" || isStoryWorld() || ADVANCED_BUILD_TOOLS.has(state.tool)) return;
     const cell = canvasCellFromEvent(ev);
     if (state.tool === "paint_tile") {
       state.drag = {
@@ -7620,7 +7961,7 @@ function setupCanvasEvents() {
     if (drag.mode === "pan") {
       const wrap = el("stage-wrap");
       if (wrap) wrap.classList.remove("panning");
-      if (!drag.moved) {
+      if (!drag.moved && state.uiMode !== "roam") {
         state.selectedEntityId = "";
         renderInspector();
         renderViewport();
@@ -7713,9 +8054,13 @@ function setupCanvasEvents() {
     }
   });
 
+  canvas.addEventListener("click", (ev) => {
+    if (state.uiMode === "roam" && state.snap) handleRoamCanvasClick(canvasCellFromEvent(ev), ev, interact, talk);
+  });
+
   canvas.addEventListener("dblclick", (ev) => {
     if (!state.snap || state.uiMode === "build" || state.tool !== "select" || state.selectedBlueprintId
-        || (isStoryWorld() && state.uiMode === "roam")) return;
+        || state.uiMode === "roam") return;
     const cell = canvasCellFromEvent(ev);
     const hit = hitTestCanvas(cell.x, cell.y);
     if (hit && hit.kind === "entity") {
@@ -7743,6 +8088,7 @@ function setupCanvasEvents() {
 
 /* ── 页内像素弹层实现（禁止原生 alert / confirm / prompt）── */
 function showModal(title, bodyHtml, buttons, sizeOpt) {
+  if (state.uiMode === "roam") dismissRoamPopover();
   if (typeof state.modalCleanup === "function") {
     try { state.modalCleanup(); } catch (_err) { /* ignore */ }
     state.modalCleanup = null;
@@ -7758,6 +8104,7 @@ function showModal(title, bodyHtml, buttons, sizeOpt) {
     const btn = document.createElement("button");
     btn.className = "px-btn" + (b.cls ? " " + b.cls : "");
     btn.textContent = b.label;
+    if (b.disabled) btn.disabled = true;
     btn.onclick = () => b.onClick(btn);
     foot.appendChild(btn);
   }
@@ -7784,6 +8131,7 @@ function applyEntityDelta(changes) {
   });
   state.snap.entities.push(...updates.values());
   state.snap.lighting = changes.lighting;
+  clampRoamPosAwayFromBlocked();
 }
 
 function itemSprite(item) {
@@ -7813,6 +8161,10 @@ function inventorySlot(item, index, selected, showNumber) {
 
 function selectedHotbarItem() {
   return state.playerInventory?.items.find((item) => item.slot === state.hotbarSlot);
+}
+
+function hotbarUseAction(item) {
+  return item?.actions.find((action) => action.verb === "read") || item?.actions[0];
 }
 
 function selectHotbarSlot(slot) {
@@ -7845,9 +8197,10 @@ function renderInventoryHud() {
     hotbar.appendChild(button);
   }
   const item = selectedHotbarItem();
+  const action = hotbarUseAction(item);
   const use = el("btn-pack-use");
-  use.disabled = !item?.actions.length;
-  use.textContent = item?.actions[0]?.label || "使用";
+  use.disabled = !action;
+  use.textContent = action?.label || "使用";
   el("btn-pack-place").disabled = !item;
 }
 
@@ -7870,11 +8223,11 @@ async function inventoryCommand(operation, args = {}) {
   state._interactGen = (state._interactGen | 0) + 1;
   try {
     while (roamSyncInFlight) await roamSyncInFlight;
-    if (state.snap?.space?.space_id !== sid) return false;
+    if (state.uiMode !== "roam" || state.snap?.space?.space_id !== sid) return false;
     const res = await runAction("player_inventory", {
       player_id: state.playerId, space_id: sid, operation, facing, chest_id: panel?.chestId || "", ...args,
     }, false);
-    if (state.snap?.space?.space_id !== sid) return false;
+    if (state.uiMode !== "roam" || state.snap?.space?.space_id !== sid) return false;
     state._interactGen = (state._interactGen | 0) + 1;
     const player = state.snap.actors.find((actor) => actor.actor_id === state.playerId);
     if (res.player && player) {
@@ -7894,7 +8247,11 @@ async function inventoryCommand(operation, args = {}) {
     PlayerFeedback.inventory(state.snap.space, operation, args.verb, before, after, player, recipient, res.gift);
     refreshLocalRoamPrompt();
     renderViewport();
-    if (res.message) toast(res.message, res.gift?.status === "declined" && operation === "gift");
+    if (res.note_entity) {
+      state.inventoryPanel = null;
+      if (args.verb !== "read") SoundFX.read();
+      openRoamReader(res.note_entity, panel);
+    } else if (res.message) toast(res.message, res.gift?.status === "declined" && operation === "gift");
     return true;
   } catch (error) {
     toast(error.message, true);
@@ -7904,10 +8261,10 @@ async function inventoryCommand(operation, args = {}) {
   }
 }
 
-async function openInventoryPanel(recipient = null) {
+async function openInventoryPanel(recipient = null, chestId = "") {
   if (state.inventoryPanel) closeModal();
-  if (await inventoryCommand("list")) {
-    state.inventoryPanel = { recipient, chestId: "", side: "pack", slot: state.hotbarSlot };
+  if (await inventoryCommand("list", { chest_id: chestId })) {
+    state.inventoryPanel = { recipient, chestId, side: "pack", slot: state.hotbarSlot };
     renderInventoryModal();
   }
 }
@@ -8134,6 +8491,76 @@ function openConfirm(text, onYes) {
     { label: "取消", onClick: closeModal },
     { label: "确定", cls: "danger", onClick: () => { closeModal(); Promise.resolve(onYes()).catch((e) => toast(e.message, true)); } },
   ], true);
+}
+
+function openRoamEntityInfo(ent, read, run, near) {
+  if (state.uiMode !== "roam") return;
+  const markup = [ent.brief, ent.detail].filter((value, index, all) => value && all.indexOf(value) === index)
+    .map((value) => '<p class="roam-reading-text">' + esc(value) + "</p>").join("");
+  const tags = (ent.state_tags || []).map(esc).join(" · ");
+  const footer = [{ label: "关闭", onClick: closeModal }];
+  if (read) footer.push({ label: read.label, cls: "primary", disabled: !near,
+    onClick: () => { closeModal(); void run(read.verb); } });
+  showModal(ent.name, markup + (tags ? '<p class="roam-action-hint">' + tags + "</p>" : "")
+    + (read && !near ? '<p class="roam-action-hint">阅读需靠近至 1 格内</p>' : ""), footer, true);
+}
+
+function openRoamReader(ent, returnPanel = null) {
+  if (state.uiMode !== "roam") return;
+  const sid = state.snap.space.space_id;
+  const player = state.snap.actors.find((actor) => actor.actor_id === state.playerId);
+  const ins = ent.traits?.inscribable;
+  const writable = Boolean(ins && ins.writable !== false && player && !state.snap.external_overlay?.view_only);
+  const entries = ins?.entries || [];
+  const owns = (entry) => entry.actor_id ? entry.actor_id === state.playerId : entry.by === player.name || entry.by === "你";
+  const rows = entries.map((entry, index) => {
+    const editable = writable && owns(entry);
+    return '<section class="roam-note-entry"><strong>[' + esc(entry.by) + "]</strong>"
+      + (editable
+        ? '<textarea class="px-inp" aria-label="修改第 ' + (index + 1) + ' 条文字" rows="2" maxlength="120" id="roam-note-entry-' + index + '">' + esc(entry.text)
+          + '</textarea><div class="inventory-actions"><button class="px-btn" data-note-op="edit" data-note-index="' + index
+          + '">保存修改</button><button class="px-btn" data-note-op="delete" data-note-index="' + index + '">删除</button></div>'
+        : '<div class="roam-reading-text">' + esc(entry.text) + "</div>") + "</section>";
+  }).join("");
+  const overview = ent.detail || ent.brief || "";
+  const body = (overview ? '<p class="roam-reading-text">' + esc(overview) + "</p>" : "")
+    + rows + (ins && !entries.length ? '<p class="roam-action-hint">这里目前是空白的。</p>' : "")
+    + (writable ? '<div class="field"><label for="roam-note-new">留下一句话</label><textarea class="px-inp" rows="2" maxlength="120" id="roam-note-new"></textarea></div>' : "");
+  let active = true, busy = false;
+  async function save(op, index, button) {
+    if (busy || !active || !writable || state.uiMode !== "roam" || state.snap?.space?.space_id !== sid) return;
+    const text = op === "delete" ? "" : el(op === "append" ? "roam-note-new" : "roam-note-entry-" + index).value;
+    busy = true;
+    button.disabled = true;
+    try {
+      const res = await runAction("player_note", {
+        player_id: player.actor_id, space_id: sid, entity_id: ent.entity_id, op, text,
+        entry_index: index, expected_entry: entries[index],
+      }, false);
+      if (state.uiMode !== "roam" || state.snap?.space?.space_id !== sid) return;
+      applyEntityDelta(res.changes);
+      applyPlayerInventory(res.inventory);
+      refreshLocalRoamPrompt();
+      renderViewport();
+      if (active) openRoamReader(res.note_entity, returnPanel);
+    } catch (e) {
+      toast(e.message, true);
+    } finally {
+      busy = false;
+      button.disabled = false;
+    }
+  }
+  const footer = [{ label: "关闭", onClick: closeModal }];
+  if (returnPanel) footer.push({ label: "返回背包", onClick: () => {
+    state.inventoryPanel = returnPanel;
+    renderInventoryModal();
+  } });
+  if (writable) footer.push({ label: "写上去", cls: "primary", onClick: (button) => save("append", undefined, button) });
+  showModal(ent.name, body, footer);
+  state.modalCleanup = () => { active = false; };
+  for (const button of el("modal-body").querySelectorAll("[data-note-op]")) {
+    button.onclick = () => save(button.dataset.noteOp, Number(button.dataset.noteIndex), button);
+  }
 }
 
 function openNoteModal(ent) {
@@ -11586,6 +12013,7 @@ async function pollLive(generation) {
       state.snap.entities = result.changes.entities;
       state.snap.lighting = result.changes.lighting;
       if (result.changes.weather) state.snap.weather = result.changes.weather;
+      clampRoamPosAwayFromBlocked();
       state.liveWorldRevision = live.world_version;
       renderTopbar();
       renderInspector();
@@ -11606,6 +12034,7 @@ async function pollLive(generation) {
       if (row.actor && row.actor.move_seq >= actor.move_seq && row.actor.last_act.seq >= actor.last_act.seq) {
         const autonomy = {...actor.autonomy, ...row.actor.autonomy};
         Object.assign(actor, row.actor, { autonomy });
+        reconcileLocalRoamRest(actor);
         if (row.actor_id === aid) {
           if (state.snap.opaque_minds && !row.actor.is_player) {
             state.snap.active_cognition = {};
@@ -11735,7 +12164,7 @@ function init() {
   }
   renderViewShell();
 
-  setupCanvasEvents();
+  setupCanvasEvents((...args) => triggerRoamInteract(...args), (actor) => talkFromRoamCanvas(actor));
   bindCharManagerUi();
   el("modal-close").onclick = closeModal;
 
@@ -11751,11 +12180,12 @@ function init() {
   const stageWrap = el("stage-wrap");
   if (stageWrap) {
     stageWrap.addEventListener("scroll", () => {
+      if (state.uiMode === "roam") dismissRoamPopover();
       state.ambientViewDirty = true;
       renderTownMinimap();
     }, { passive: true });
     stageWrap.parentElement.addEventListener("wheel", (ev) => {
-      if (state.view !== "world" || state.uiMode !== "roam" || state.drag
+      if (state.view !== "world" || state.uiMode !== "roam" || state.drag || stageWrap.contains(ev.target)
           || !el("modal-mask").classList.contains("hidden") || ev.defaultPrevented
           || ev.ctrlKey || ev.metaKey || ev.altKey || ev.shiftKey
           || !ev.deltaY || Math.abs(ev.deltaX) > Math.abs(ev.deltaY)) return;
@@ -11763,6 +12193,9 @@ function init() {
       selectHotbarSlot(state.hotbarSlot + Math.sign(ev.deltaY));
     }, { passive: false });
   }
+  document.addEventListener("pointerdown", (ev) => {
+    if (state.uiMode === "roam" && !el("roam-action-popover").contains(ev.target)) dismissRoamPopover();
+  });
   const minimapCanvas = el("town-minimap");
   if (minimapCanvas) {
     let mmDragging = false;
@@ -12307,11 +12740,12 @@ function openWeatherModal() {
     sendChatPresence(true);
   }, 8000);
 
-  const triggerRoamInteract = async () => {
+  const triggerRoamInteract = async (target = null, action = "") => {
     if (state.uiMode !== "roam" || roamInteractBusy || state.inventoryBusy) return;
+    dismissRoamPopover();
     const player = state.snap?.actors.find((a) => a.actor_id === state.playerId);
     refreshLocalRoamPrompt(player);
-    const prompt = state.playerPrompt;
+    const prompt = target || state.playerPrompt;
     if (!player || !prompt) return;
     const sid = player.space_id;
     const local = ROAM_POS.active && ROAM_POS.sid === sid;
@@ -12320,6 +12754,14 @@ function openWeatherModal() {
       x: local ? ROAM_POS.gx : player.x, y: local ? ROAM_POS.gy : player.y,
       facing: local ? ROAM_POS.dir : player.facing,
     };
+    if (action) {
+      const ent = state.snap.entities.find((item) => item.entity_id === prompt.target_id);
+      if (!ent || entityFootprintDistance(ent, payload.x, payload.y) > 1) {
+        toast("需靠近至 1 格内", true);
+        return;
+      }
+      payload.action = action;
+    }
     roamInteractBusy = true;
     state._roamSyncBusy = true;
     // The interaction syncs the captured position after the one movement request already on the wire.
@@ -12339,6 +12781,7 @@ function openWeatherModal() {
       const updated = res.player;
       if (current && updated?.space_id === sid) {
         Object.assign(current, updated, { autonomy: { ...current.autonomy, ...updated.autonomy } });
+        reconcileLocalRoamRest(current);
         if (ROAM_POS.active && ROAM_POS.sid === sid) {
           if (updated.x !== ROAM_POS.gx || updated.y !== ROAM_POS.gy) {
             Object.assign(ROAM_POS, { x: updated.x, y: updated.y, gx: updated.x, gy: updated.y });
@@ -12346,6 +12789,7 @@ function openWeatherModal() {
           ROAM_POS.dir = updated.facing;
         }
       }
+      clampRoamPosAwayFromBlocked();
       if (inter.kind === "entity_acted" || inter.kind === "container") {
         const after = state.snap.entities.find((e) => e.entity_id === inter.entity_id);
         PlayerFeedback.action(state.snap.space, inter.action, targetBefore, after, current);
@@ -12389,9 +12833,14 @@ function openWeatherModal() {
         const pAfter = state.snap && state.snap.actors.find((a) => a.actor_id === state.playerId);
         if (pAfter) scrollToCell(pAfter.x, pAfter.y, false);
       } else {
-        if (inter.kind === "action" && inter.message) toast(inter.message, true);
         refreshLocalRoamPrompt();
         renderViewport();
+        if (inter.note_entity) {
+          if (inter.action !== "read") SoundFX.read();
+          openRoamReader(inter.note_entity);
+        } else if (inter.message && (inter.kind === "action" || action)) {
+          toast(inter.message, inter.kind !== "entity_acted");
+        }
       }
     } catch (e) {
       toast(e.message, true);
@@ -12400,7 +12849,36 @@ function openWeatherModal() {
       flushRoamSync();
     }
   };
-  if (el("btn-roam-interact")) el("btn-roam-interact").onclick = triggerRoamInteract;
+  const talkFromRoamCanvas = async (actor) => {
+    refreshLocalRoamPrompt();
+    const prompt = state.playerPrompts.find((item) => item.kind === "actor" && item.target_id === actor.actor_id);
+    if (prompt) {
+      selectRoamPrompt(prompt);
+      return triggerRoamInteract(prompt);
+    }
+    try {
+      if (state.snap.active_actor_id !== actor.actor_id) {
+        await runAction("set_active_actor", { actor_id: actor.actor_id });
+      }
+      if (state.uiMode !== "roam" || state.snap?.space?.space_id !== actor.space_id) return;
+      state.dockOpen = true;
+      renderViewShell();
+      renderDialogueDock();
+      setTimeout(() => el("chat-input")?.focus(), 60);
+    } catch (e) {
+      toast(e.message, true);
+    }
+  };
+  if (el("btn-roam-interact")) el("btn-roam-interact").onclick = () => triggerRoamInteract();
+  el("roam-candidate-list").onclick = (ev) => {
+    if (state.uiMode !== "roam" || !el("modal-mask").classList.contains("hidden")) return;
+    const button = ev.target.closest("[data-prompt-index]");
+    const prompt = button && state.playerPrompts[Number(button.dataset.promptIndex)];
+    if (!prompt) return;
+    selectRoamPrompt(prompt);
+    void triggerRoamInteract(prompt);
+  };
+  el("roam-candidates").addEventListener("wheel", handleRoamCandidateWheel, { passive: false });
   if (el("btn-roam-skin")) {
     el("btn-roam-skin").onclick = () => {
       const snap = state.snap;
@@ -12427,7 +12905,8 @@ function openWeatherModal() {
   };
   el("btn-pack-use").onclick = () => {
     const item = selectedHotbarItem();
-    if (item?.actions.length) void inventoryCommand("use", { entity_id: item.entity_id, verb: item.actions[0].verb });
+    const action = hotbarUseAction(item);
+    if (action) void inventoryCommand("use", { entity_id: item.entity_id, verb: action.verb });
   };
   el("btn-pack-place").onclick = () => {
     const item = selectedHotbarItem();
@@ -12446,20 +12925,15 @@ function openWeatherModal() {
   let lastRafAt = performance.now();
   const ROAM_SPEED = 6.2;
 
-  const tryRoamStep = (x, y) => {
+  const tryRoamStep = (stepX, stepY) => {
+    clampRoamPosAwayFromBlocked();
+    const x = ROAM_POS.x + stepX, y = ROAM_POS.y + stepY;
     const gx = Math.round(x), gy = Math.round(y);
     const dx = gx - ROAM_POS.gx, dy = gy - ROAM_POS.gy;
     // Terrain changes follow the tile under the player's feet. The wider
     // collision box still keeps the sprite clear of walls and objects.
     if (!canStepElevLocal(state.snap.space, ROAM_POS.gx, ROAM_POS.gy, gx, gy)) return;
-    const r = 0.28;
-    const xs = [Math.round(x - r), Math.round(x + r)];
-    const ys = [Math.round(y - r), Math.round(y + r)];
-    for (const tx of xs) {
-      for (const ty of ys) {
-        if (!isCellWalkableLocal(tx, ty)) return;
-      }
-    }
+    if (!roamHitboxIsWalkable(x, y)) return;
     ROAM_POS.x = x;
     ROAM_POS.y = y;
     ROAM_POS.gx = gx;
@@ -12483,6 +12957,9 @@ function openWeatherModal() {
         const pNow = state.snap && state.snap.actors.find((a) => a.actor_id === state.playerId);
         if (pNow && res.space_id === state.snap.active_space_id) {
           pNow.move_seq = Math.max(pNow.move_seq | 0, res.move_seq | 0);
+          if ("posture" in res) pNow.posture = res.posture;
+          if ("resting_on_id" in res) pNow.resting_on_id = res.resting_on_id;
+          reconcileLocalRoamRest(pNow);
           if (!res.moved && !roamSyncQueue.length && !ROAM_POS.moving) {
             pNow.x = res.x;
             pNow.y = res.y;
@@ -12517,6 +12994,7 @@ function openWeatherModal() {
       ROAM_POS.gy = p.y;
       ROAM_POS.dir = p.facing || "down";
       ROAM_POS.moving = false;
+      ROAM_POS.releasedRest = null;
       roamSyncQueue.length = 0;
     }
     let vx = 0, vy = 0;
@@ -12543,14 +13021,22 @@ function openWeatherModal() {
         refreshLocalRoamPrompt(p);
       }
     }
+    clampRoamPosAwayFromBlocked();
     const { x: oldX, y: oldY, gx: oldGx, gy: oldGy } = ROAM_POS;
-    if (stepX) tryRoamStep(ROAM_POS.x + stepX, ROAM_POS.y);
-    if (stepY) tryRoamStep(ROAM_POS.x, ROAM_POS.y + stepY);
+    if (stepX) tryRoamStep(stepX, 0);
+    if (stepY) tryRoamStep(0, stepY);
     const movedDist = Math.hypot(ROAM_POS.x - oldX, ROAM_POS.y - oldY);
     ROAM_POS.moving = movedDist > 0.0001;
     ROAM_POS.dist += movedDist;
 
     const { gx, gy } = ROAM_POS;
+    if ((ROAM_POS.moving || gx !== oldGx || gy !== oldGy)
+        && (p.posture === "sitting" || p.posture === "resting" || p.resting_on_id)) {
+      // A sub-tile move has no server step yet, so old snapshots can still show the rest.
+      if (p.resting_on_id) ROAM_POS.releasedRest = { id: p.resting_on_id, actSeq: p.last_act?.seq | 0 };
+      releaseLocalRoamRest(p);
+      refreshLocalRoamPrompt(p);
+    }
     if (gx !== oldGx || gy !== oldGy) {
       p.x = gx;
       p.y = gy;
@@ -12574,9 +13060,10 @@ function openWeatherModal() {
 
   window.addEventListener("keydown", (ev) => {
     if (state.view !== "world" || state.uiMode !== "roam") return;
-    const tag = (document.activeElement && document.activeElement.tagName || "").toLowerCase();
-    if (tag === "input" || tag === "textarea" || tag === "select") return;
     const key = ev.key.toLowerCase();
+    if (key === "escape") dismissRoamPopover();
+    const tag = (document.activeElement && document.activeElement.tagName || "").toLowerCase();
+    if (tag === "input" || tag === "textarea" || tag === "select" || document.activeElement?.isContentEditable) return;
     const modalOpen = !el("modal-mask").classList.contains("hidden");
     if (key === "b" && (!modalOpen || state.inventoryPanel)) {
       ev.preventDefault();
@@ -12588,6 +13075,10 @@ function openWeatherModal() {
       return;
     }
     if (modalOpen) return;
+    if (key === "q" && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+      if (!ev.repeat && cycleRoamPrompt()) ev.preventDefault();
+      return;
+    }
     if (key === "tab" && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !ev.shiftKey) {
       ev.preventDefault();
       if (!ev.repeat) {
@@ -12614,6 +13105,7 @@ function openWeatherModal() {
     }
     if (!dirMap[key]) return;
     ev.preventDefault();
+    dismissRoamPopover();
     if (!keysHeld.includes(key)) keysHeld.push(key);
   });
   window.addEventListener("keyup", (ev) => {

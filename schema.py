@@ -599,10 +599,12 @@ def normalize_traits(
                 if txt:
                     entries.append({
                         "by": str(row.get("by") or "user")[:32],
+                        **({"actor_id": str(row["actor_id"])} if row.get("actor_id") else {}),
                         "ts": float(row.get("ts") or time.time()),
                         "text": txt,
                     })
         out["inscribable"] = {
+            **({"writable": bool(ins["writable"])} if "writable" in ins else {}),
             "writable_by_ai": bool(ins.get("writable_by_ai", True)),
             "max_entries": clamp_int(ins.get("max_entries"), 1, 30, 12),
             "entries": entries,

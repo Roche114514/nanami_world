@@ -99,6 +99,20 @@ PLAYER_INVENTORY_SIZE = 32
 NPC_INVENTORY_SIZE = 8
 PLAYER_APPEARANCE_KEY = "__player__"
 INVENTORY_USE_VERBS = ("consume", "interact", "read", "turn_on", "turn_off")
+DOOR_OUT_OF_REACH = "离门太远了，请走到门口 1 格以内再开关门。"
+# SHA-256 of the legacy 16x16 closed and open frames, in bottom-aligned and raw layouts.
+_LEGACY_DOOR_FRAMES = {
+    "default_door": {
+        "6cb2eb3941f6f3b6b82733eadf90d32334786373a45ccb8e4bdda84b76b0d31b",
+        "cf00a4b6d3d36ee63d283f45e4269bf62c46d282ae52819795532252cceace44",
+        "4fc7669068a8ade94a7139c9568ab3a3abed6947ee99f660e29d4b0562410430",
+    },
+    "interior_door": {
+        "88ed6dce45d260c9cc47c1512fde956512101ca3d5209e66b15a44cf217c63b5",
+        "429899a0acc57d9b7c09e714c19a5c370f602ac70f5c1a8ba448933991956ed0",
+        "8ad99e36d15a935fce326ff85ef99684aa5d72eb9070112ab7003d396ea8953c",
+    },
+}
 _EMOTION_TAG_LINE_RE = re.compile(r"(?:sprite|立绘|表情)\s*(\d+)\s*[:：]\s*(.+)", re.IGNORECASE)
 
 _EMOTION_BUCKET_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
@@ -718,7 +732,9 @@ class WorldEngine:
         saved_blueprints = raw.get("ephemeral_blueprints")
         for bid, item in (saved_blueprints.items() if isinstance(saved_blueprints, Mapping) else ()):
             if isinstance(item, Mapping) and item.get("ephemeral_realm_id") in spaces:
-                ephemeral_blueprints[bid] = normalize_blueprint(item)
+                bp = normalize_blueprint(item)
+                self._refresh_legacy_door_sprite(bp)
+                ephemeral_blueprints[bid] = bp
 
         character_appearances: dict[str, dict[str, Any]] = {}
         raw_char_apps = raw.get("character_appearances")
@@ -789,7 +805,7 @@ class WorldEngine:
         if "portal" in traits:
             placement = "any"
             solid = not bool(traits["portal"].get("is_open", False))
-        return {
+        entity = {
             "entity_id": eid,
             "blueprint_id": str(raw.get("blueprint_id") or "").strip(),
             "ephemeral_realm_id": realm,
@@ -821,6 +837,35 @@ class WorldEngine:
             ),
             "traces": traces,
         }
+        self._refresh_legacy_door_sprite(entity)
+        return entity
+
+    def _refresh_legacy_door_sprite(self, obj: dict[str, Any]) -> None:
+        bid = obj["blueprint_id"]
+        if bid.startswith("ephemeral_") and "interior_door" in obj["tags"]:
+            bid = "interior_door"
+        if bid not in _LEGACY_DOOR_FRAMES or "portal" not in obj["traits"]:
+            return
+        sprite = obj["sprite"]
+        if sprite["mode"] != "pixel_grid" or (sprite["w"], sprite["h"]) != (16, 16) or sprite["image_path"]:
+            return
+        frames = sprite["frames"]
+        if (not {"closed", "open"} <= frames.keys() <= {"closed", "open", "default"}
+                or frames.get("default", frames["closed"]) != frames["closed"]):
+            return
+        digest = hashlib.sha256("".join(frames["closed"] + frames["open"]).encode("utf-8")).hexdigest()
+        if digest not in _LEGACY_DOOR_FRAMES[bid]:
+            return
+        if bid == "default_door":
+            builtin = self._builtin_blueprints.get(bid)
+            if not builtin:
+                return
+            full_frames = builtin["sprite"]["frames"]
+        else:
+            from .interior_designer import FURNITURE_MOTIFS
+
+            full_frames = FURNITURE_MOTIFS[bid]["frames"]
+        sprite["frames"] = {key: list(full_frames["closed" if key == "default" else key]) for key in frames}
 
     def _save_world_locked(self) -> None:
         if self._defer_save_depth > 0:
@@ -1259,11 +1304,20 @@ class WorldEngine:
         parent_tag = f"entity:{container_id}"
         return [ent for ent in self._world["entities"].values() if ent.get("parent_id") == parent_tag and ent["z"] < 0]
 
+    def _is_space_portal_locked(self, ent: Mapping[str, Any]) -> bool:
+        portal = (ent.get("traits") or {}).get("portal")
+        if not isinstance(portal, Mapping):
+            return False
+        target_sid = str(portal.get("target_space_id") or "").strip()
+        return bool(target_sid and target_sid in self._world["spaces"])
+
     def _is_entity_blocking_locked(self, ent: Mapping[str, Any]) -> bool:
         traits = ent.get("traits") or {}
         if "restable" in traits:
             return False
         if "portal" in traits:
+            if self._is_space_portal_locked(ent):
+                return True
             return not bool(traits["portal"].get("is_open", False))
         return bool(ent.get("solid", False))
 
@@ -1507,6 +1561,8 @@ class WorldEngine:
                 continue
             traits = ent.get("traits") or {}
             if "portal" not in traits or not bool(traits["portal"].get("is_open", False)):
+                continue
+            if self._is_space_portal_locked(ent):
                 continue
             if (x, y) in self._entity_cells(ent):
                 return True
@@ -2014,7 +2070,7 @@ class WorldEngine:
             traits = ent.get("traits") or {}
             cells = self._entity_cells(ent)
             portal = traits.get("portal")
-            if portal and portal.get("is_open"):
+            if portal and portal.get("is_open") and not self._is_space_portal_locked(ent):
                 open_doors.update(dict.fromkeys(cells, ""))
                 continue
             if pass_interior_doors and self._is_unlocked_interior_door_locked(ent, actor):
@@ -6681,7 +6737,7 @@ class WorldEngine:
                 result["removed_entity_ids"] = [eid for eid in entity_ids if eid not in present]
             return result
 
-    def _player_near_prompt_locked(self, player: Mapping[str, Any]) -> dict[str, Any]:
+    def _player_near_prompts_locked(self, player: Mapping[str, Any]) -> list[dict[str, Any]]:
         pid = str(player["actor_id"])
         sid = str(player["space_id"])
         px, py = int(player.get("x") or 0), int(player.get("y") or 0)
@@ -6723,7 +6779,7 @@ class WorldEngine:
             space, fx, fy, ignore_actor_id=front_actor,
         )
         priority = (
-            "leave_rest", "rest", "consume", "interact", "read",
+            "read", "leave_rest", "rest", "consume", "interact",
             "turn_on", "turn_off", "open", "unlock", "close", "take", "look",
         )
         sight = None
@@ -6742,7 +6798,8 @@ class WorldEngine:
             if not any(self._point_seen_locked(sight, cell) for cell in cells):
                 continue
             if is_door:
-                rank = (0, 1, 2, 0) if blocked_approach else (*best, 0, 0)
+                z = int(ent.get("z", 0))
+                rank = (0, 1, 2, -z) if blocked_approach else (*best, 0, -z)
                 ranked.append((rank, {
                     "kind": "portal",
                     "target_id": ent["entity_id"],
@@ -6751,9 +6808,10 @@ class WorldEngine:
                     "blocked_approach": blocked_approach,
                 }))
                 continue
-            if portal is not None and not portal.get("is_open"):
-                knock = portal.get("is_locked") and not self._is_unlocked_interior_door_locked(ent, player)
-                ranked.append(((*best, 0, 0), {
+            verbs = dict(self.legal_verbs(ent, player))
+            if portal is not None and not portal.get("is_open") and ("open" in verbs or "knock" in verbs):
+                knock = "open" not in verbs
+                ranked.append(((*best, 0, -int(ent.get("z", 0))), {
                     "kind": "entity",
                     "target_id": ent["entity_id"],
                     "name": ent["name"],
@@ -6761,7 +6819,6 @@ class WorldEngine:
                     "label": f"{'敲门' if knock else '推开'}「{ent['name']}」",
                 }))
                 continue
-            verbs = dict(self.legal_verbs(ent, player))
             action = next(key for key in priority if key in verbs)
             ranked.append(((*best, 4 if action == "look" else 1, -int(ent.get("z", 0))), {
                 "kind": "entity",
@@ -6770,9 +6827,15 @@ class WorldEngine:
                 "action": action,
                 "label": f"{verbs[action]}「{ent['name']}」",
             }))
-        if ranked:
-            return min(ranked, key=lambda item: item[0])[1]
-        return {"kind": "", "target_id": "", "name": "", "label": ""}
+        ranked.sort(key=lambda pair: pair[0])
+        actionable = [item for _, item in ranked if item.get("action") != "look"]
+        if actionable or not ranked:
+            return actionable
+        return [min(ranked, key=lambda pair: pair[0][1])[1]]
+
+    def _player_near_prompt_locked(self, player: Mapping[str, Any]) -> dict[str, Any]:
+        prompts = self._player_near_prompts_locked(player)
+        return prompts[0] if prompts else {}
 
     def player_actor_id(self, space_id: str = "") -> str:
         """Resolve the player assigned to an isolated realm or the sandbox."""
@@ -6820,7 +6883,8 @@ class WorldEngine:
             pid = self.player_actor_id(target_sid)
             existing = self._world["actors"].get(pid)
             if existing is not None:
-                if space_id and existing.get("space_id") != target_sid:
+                cur_sid = str(existing.get("space_id") or "")
+                if space_id and cur_sid != target_sid:
                     space = self._world["spaces"][target_sid]
                     tx, ty = self._find_open_floor_cell_locked(space, preferred_x=space["width"] // 2, preferred_y=space["height"] // 2, ignore_actor_id=pid)
                     self._clear_actor_rest_locked(existing)
@@ -6829,6 +6893,15 @@ class WorldEngine:
                     existing["y"] = ty
                     self._record_teleport_locked(existing)
                     self._save_world_locked()
+                elif cur_sid in self._world["spaces"]:
+                    space = self._world["spaces"][cur_sid]
+                    ex, ey = int(existing.get("x") or 0), int(existing.get("y") or 0)
+                    if not self._is_floor_walkable_locked(space, ex, ey, ignore_actor_id=pid):
+                        tx, ty = self._find_open_floor_cell_locked(space, preferred_x=ex, preferred_y=ey, ignore_actor_id=pid)
+                        existing["x"] = tx
+                        existing["y"] = ty
+                        self._record_teleport_locked(existing)
+                        self._save_world_locked()
                 return copy.deepcopy(existing)
 
             space = self._world["spaces"][target_sid]
@@ -7251,7 +7324,10 @@ class WorldEngine:
                     self._is_floor_walkable_locked(space, nx, ny, ignore_actor_id=player_id)
                     and self.can_step_elevation(space, px0, py0, nx, ny)
                 ):
+                    prev_rest = player.get("resting_on_id")
                     changed_entities.extend(self._finish_move_locked(player, [(px0, py0), (nx, ny)], record_event=False))
+                    if prev_rest and not player.get("resting_on_id"):
+                        changed_entities.append(prev_rest)
                     moved = True
                 elif changed_entities:
                     self._close_crossed_room_doors_locked(sid, [(nx, ny)])
@@ -7265,6 +7341,8 @@ class WorldEngine:
                 "x": int(player["x"]),
                 "y": int(player["y"]),
                 "facing": player["facing"],
+                "posture": player["posture"],
+                "resting_on_id": player.get("resting_on_id"),
                 "move_seq": int(player.get("move_seq") or 0),
                 "tile_id": str(tile.get("tile_id") or "wood_floor"),
             }
@@ -7284,6 +7362,7 @@ class WorldEngine:
         space_id: str = "",
         target_kind: str = "",
         target_id: str = "",
+        action: str = "",
         persona_dir: str = "",
     ) -> dict[str, Any]:
         """主控小人按 E 与眼前人物/门洞/物件交互。"""
@@ -7304,17 +7383,23 @@ class WorldEngine:
                         path = self._bfs_locked(sid, origin, {target}, ignore_actor_id=player_id)
                     if not path or len(path) > 17:
                         return {"kind": "none", "space_id": sid}
-                    self._finish_move_locked(player, path, record_event=False)
+                    changed.extend(self._finish_move_locked(player, path, record_event=False))
                     if previous_rest:
                         changed.append(previous_rest)
             if facing in ("up", "down", "left", "right"):
                 player["facing"] = facing
-            prompt = self._player_near_prompt_locked(player)
+            prompts = self._player_near_prompts_locked(player)
+            if target_id:
+                prompt = next((item for item in prompts if item["kind"] == target_kind and item["target_id"] == target_id), {})
+            else:
+                prompt = prompts[0] if prompts else {}
             kind = prompt.get("kind") or ""
             result = {"space_id": sid, "changed_entity_ids": changed}
-            if not kind or (target_id and (kind, prompt["target_id"]) != (target_kind, target_id)):
+            if not kind:
                 return {**result, "kind": "none", "message": "眼前的互动目标已变化。"}
             if kind == "actor":
+                if action:
+                    return {**result, "kind": "action", "message": "请直接与角色对话。"}
                 target_id = str(prompt["target_id"])
                 target_act = self._world["actors"].get(target_id)
                 if target_act and target_act.get("actor_status", "active") == "incapacitated":
@@ -7348,8 +7433,17 @@ class WorldEngine:
                     "name": prompt["name"],
                     "message": f"走近 {prompt['name']}，准备面对面说话。",
                 }
-            if kind == "portal":
-                door = self._world["entities"][prompt["target_id"]]
+            entity_id = prompt["target_id"]
+            entity = self._world["entities"][entity_id]
+            explicit = bool(action)
+            if explicit and (prompt.get("blocked_approach") or action not in dict(self.legal_verbs(entity, player))):
+                return {**result, "kind": "action", "message": "现在无法执行这个动作。"}
+            portal = entity["traits"].get("portal")
+            if action in ("open", "enter") and portal and not portal.get("is_open") and portal.get("is_locked"):
+                if not self._is_unlocked_interior_door_locked(entity, player) and not self._has_key_locked(player, portal.get("key_tag", "")):
+                    return {**result, "kind": "action", "message": f"「{entity['name']}」锁着。"}
+            if kind == "portal" and action in ("", "enter"):
+                door = entity
                 self._record_act_locked(player, "enter", door)
                 entered, msg, _ = self._perform_portal_enter_locked(
                     player, door, blocked_approach=prompt["blocked_approach"],
@@ -7360,27 +7454,28 @@ class WorldEngine:
                     "space_id": player["space_id"],
                     "message": msg,
                 }
-            action = str(prompt.get("action") or "look")
-            entity_id = prompt["target_id"]
-            entity = self._world["entities"][entity_id]
+            action = action or str(prompt.get("action") or "look")
             container = entity["traits"].get("container")
-            if container and action in ("open", "close", "unlock"):
-                msg = self.execute_act(player_id, entity_id, action) if not container["is_open"] else ""
+            if container and (action in ("open", "unlock") or (action == "close" and not explicit)):
+                msg = self.execute_act(player_id, entity_id, action) if explicit or not container["is_open"] else ""
+                changed.append(entity_id)
                 if container["is_open"] and not container["is_locked"]:
-                    changed.append(entity_id)
                     return {**result, "kind": "container", "entity_id": entity_id, "action": action}
                 return {**result, "kind": "action", "message": msg}
             msg = self.execute_act(player_id, entity_id, action, persona_dir=persona_dir)
             for eid in (entity_id, previous_rest):
                 if eid and eid not in changed:
                     changed.append(eid)
-            return {
+            result = {
                 **result,
                 "kind": "entity_acted",
                 "entity_id": entity_id,
                 "action": action,
                 "message": msg,
             }
+            if note := self._player_reader_entity_locked(player, entity, action):
+                result["note_entity"] = note
+            return result
 
     def move_actor_toward(
         self, actor_id: str, space_id: str, x: int, y: int, *, reach: int, stride: int,
@@ -8700,10 +8795,14 @@ class WorldEngine:
             ent = self._world["entities"].get(eid)
             if not ent:
                 return f"这个世界里没有编号为「{eid}」的东西。"
+            canon = _VERB_ALIASES.get(str(action or "").strip().lower()) or _VERB_ALIASES.get(str(action or "").strip(), "")
+            traits = ent["traits"]
+            portal_door = "portal" in traits and "container" not in traits
+            if portal_door and canon in ("open", "close") and self.chebyshev_distance(actor, ent) > 1:
+                return DOOR_OUT_OF_REACH
             if not self.visible_entities(actor_id, entity_id=eid):
                 return f"你此刻看不到「{ent['name']}」。"
 
-            canon = _VERB_ALIASES.get(str(action or "").strip().lower()) or _VERB_ALIASES.get(str(action or "").strip(), "")
             fallback_sleep = canon == "rest_fallback"
             if fallback_sleep:
                 canon = "rest"
@@ -8728,7 +8827,7 @@ class WorldEngine:
                                             and ent["traits"].get("restable")):
                 if canon == "open" and self._is_interior_door(ent) and ent["traits"]["portal"].get("is_locked"):
                     return f"「{ent['name']}」锁着，可以先敲门。"
-                if canon == "close" and "portal" in (ent.get("traits") or {}) and "container" not in (ent.get("traits") or {}):
+                if canon == "close" and portal_door:
                     if refusal := self._door_occupant_refusal_locked(ent, actor_id):
                         return refusal
                 if canon == "consume" and "consumable" in (ent.get("traits") or {}):
@@ -8738,7 +8837,6 @@ class WorldEngine:
                 avail = "、".join(legal.values())
                 return report(f"现在不能对「{ent['name']}」做这个动作（当前可行：{avail}）。")
 
-            traits = ent["traits"]
             sid = actor["space_id"]
             self._record_act_locked(actor, canon, ent)
 
@@ -8873,13 +8971,10 @@ class WorldEngine:
                 return self._knock_locked(actor, ent, persona_dir)
 
             if canon in ("open", "close"):
-                interior = self._is_interior_door(ent)
-                ok, prefix = self._walk_to_entity_locked(actor, ent, cardinal=interior)
-                if not ok:
-                    return prefix
                 new_open = canon == "open"
-                if "portal" in traits and "container" not in traits:
-                    if new_open and interior and traits["portal"].get("is_locked") and not self._is_unlocked_interior_door_locked(ent, actor):
+                if portal_door:
+                    if (new_open and self._is_interior_door(ent) and traits["portal"].get("is_locked")
+                            and not self._is_unlocked_interior_door_locked(ent, actor)):
                         return f"「{ent['name']}」锁着，可以先敲门。"
                     if not new_open:
                         if refusal := self._door_occupant_refusal_locked(ent, actor_id):
@@ -8891,8 +8986,11 @@ class WorldEngine:
                     self._push_diff_locked(sid, f"「{ent['name']}」{'被打开了，现在可直接通行' if new_open else '被关上了'}")
                     self._save_world_locked()
                     if new_open:
-                        return f"{prefix}把「{ent['name']}」打开了，现在可以直接通行。"
-                    return f"{prefix}把「{ent['name']}」关上了。"
+                        return f"把「{ent['name']}」打开了，现在可以直接通行。"
+                    return f"把「{ent['name']}」关上了。"
+                ok, prefix = self._walk_to_entity_locked(actor, ent, cardinal=self._is_interior_door(ent))
+                if not ok:
+                    return prefix
                 traits["container"]["is_open"] = new_open
                 self._append_event_locked("entity_state_changed", actor_id=actor_id, space_id=sid, payload={"entity_id": eid, "is_open": new_open})
                 self._save_world_locked()
@@ -9045,26 +9143,45 @@ class WorldEngine:
                 ok, prefix = self._walk_to_entity_locked(actor, ent) if self.chebyshev_distance(actor, ent) > 2 else (True, "")
                 if not ok:
                     return prefix
-                self._refresh_actor_expression_locked(actor, action_kind="read")
-                entries = traits["inscribable"].get("entries") or []
-                if ent.get("ephemeral_realm_id") and actor_id not in ent["examined_by"]:
-                    ent["examined_by"].append(actor_id)
-                self._append_event_locked("entity_read", actor_id=actor_id, space_id=sid, payload={"entity_id": eid, "name": ent["name"], "entries_count": len(entries)})
-                if entries:
-                    self._record_episode_locked(actor, "activity", f"读了「{ent['name']}」上的文字。", subject=ent)
-                self._save_world_locked()
-                if not entries:
-                    if ent.get("ephemeral_realm_id"):
-                        return f"{prefix}{ent['name']}：{ent['detail']}"
-                    return f"{prefix}翻开「{ent['name']}」，里面还是空白的。"
-                formatted = "；".join(f"[{e['by']}] {e['text']}" for e in entries[-5:])
-                return f"{prefix}「{ent['name']}」上面写着：{formatted}"
+                return prefix + self._read_entity_locked(actor, ent)
 
             if canon == "enter":
                 ok, msg, _info = self._perform_portal_enter_locked(actor, ent)
                 return msg
 
             return f"暂不支持对「{ent['name']}」执行 {action}。"
+
+    def _read_entity_locked(self, actor: dict[str, Any], ent: dict[str, Any]) -> str:
+        actor_id = actor["actor_id"]
+        self._refresh_actor_expression_locked(actor, action_kind="read")
+        entries = ent["traits"].get("inscribable", {}).get("entries") or []
+        if ent.get("ephemeral_realm_id") and actor_id not in ent["examined_by"]:
+            ent["examined_by"].append(actor_id)
+        self._append_event_locked(
+            "entity_read", actor_id=actor_id, space_id=actor["space_id"],
+            payload={"entity_id": ent["entity_id"], "name": ent["name"], "entries_count": len(entries)},
+        )
+        if entries:
+            self._record_episode_locked(actor, "activity", f"读了「{ent['name']}」上的文字。", subject=ent)
+        self._save_world_locked()
+        if entries:
+            formatted = "；".join(f"[{e['by']}] {e['text']}" for e in entries[-5:])
+            return f"「{ent['name']}」上面写着：{formatted}"
+        if ent.get("ephemeral_realm_id") or "inscribable" not in ent["traits"]:
+            return f"{ent['name']}：{ent['detail'] or ent['brief']}"
+        return f"翻开「{ent['name']}」，里面还是空白的。"
+
+    def _player_reader_entity_locked(
+        self, player: dict[str, Any], ent: dict[str, Any] | None, action: str,
+    ) -> dict[str, Any] | None:
+        if not ent:
+            return None
+        traits = ent["traits"]
+        if action == "interact" and "inscribable" not in traits and traits.get("activity", {}).get("domain") == "reading":
+            self._read_entity_locked(player, ent)
+        elif action != "read" or "inscribable" not in traits:
+            return None
+        return self._entity_ui_payload_locked(ent, player["actor_id"])
 
     def _perform_portal_enter_locked(
         self,
@@ -9229,6 +9346,68 @@ class WorldEngine:
                 "target_space_name": str(target_space["name"]),
                 "feedback": msg,
             }
+
+    def player_edit_note(
+        self, player_id: str, entity_id: str, *, op: str, text: str = "",
+        entry_index: int | None = None, expected_entry: Mapping[str, Any] | None = None, space_id: str = "",
+    ) -> dict[str, Any]:
+        with self._lock:
+            player = self._world["actors"].get(player_id)
+            if not player or not player.get("is_player"):
+                raise ValueError("请先进入主控漫游。")
+            sid = player["space_id"]
+            if space_id and space_id != sid:
+                raise ValueError("当前场景已变化。")
+            if (self.get_external_overlay(sid) or {}).get("view_only"):
+                raise ValueError("当前场景只可阅读。")
+            ent = self._world["entities"].get(entity_id)
+            ins = ent["traits"].get("inscribable") if ent else None
+            if ins is None or not ins.get("writable", True):
+                raise ValueError("这件物品不能留字。")
+            carried = ent["parent_id"] in (f"inventory:{player_id}", f"actor:{player_id}")
+            if not carried and (ent["z"] < 0 or self.chebyshev_distance(player, ent) > 1
+                                or not self.visible_entities(player_id, entity_id=entity_id)):
+                raise ValueError("请靠近至 1 格内。")
+            if op not in ("append", "edit", "delete"):
+                raise ValueError("未知留字操作。")
+            who = player.get("name") or "你"
+            entries = ins.setdefault("entries", [])
+            if op != "append":
+                if type(entry_index) is not int or not 0 <= entry_index < len(entries):
+                    raise ValueError("这条文字已找不到。")
+                entry = entries[entry_index]
+                if expected_entry is not None and entry != expected_entry:
+                    raise ValueError("这条文字已变化，请重新阅读。")
+                owner_id = entry.get("actor_id")
+                if (owner_id != player_id if owner_id else entry.get("by") not in (who, "你")):
+                    raise ValueError("只能修改或删除自己留下的文字。")
+            cleaned = "" if op == "delete" else clip_text(_STAGE_DIR_RE.sub("", str(text or "")).strip(), 120, "")
+            if op != "delete" and not cleaned:
+                raise ValueError("写下的内容不能为空。")
+            now = time.time()
+            if op == "delete":
+                del entries[entry_index]
+            else:
+                updated = {"by": who, "actor_id": player_id, "ts": now, "text": cleaned}
+                if op == "edit":
+                    entries[entry_index] = updated
+                else:
+                    entries.append(updated)
+                    del entries[:-int(ins.get("max_entries") or 12)]
+            verb = {"append": "写下", "edit": "修改", "delete": "删去"}[op]
+            ent["traces"].append({"ts": now, "text": f"{who}{verb}了一行字"})
+            self._record_act_locked(player, "write", ent)
+            self._refresh_actor_expression_locked(player, action_kind="write")
+            self._append_event_locked(
+                "entity_inscribed", actor_id=player_id, space_id=sid,
+                payload={"entity_id": entity_id, "op": op, "by": who, "text": cleaned},
+            )
+            self._save_world_locked()
+            result = {"note_entity": self._entity_ui_payload_locked(ent, player_id),
+                      "changes": self.live_space_changes(sid, entity_ids=[entity_id])}
+            if carried:
+                result["inventory"] = self.inventory_state(player_id)
+            return result
 
     def execute_write(self, actor_id: str, entity_id: str, text: str, *, author: str = "") -> str:
         with self._lock:

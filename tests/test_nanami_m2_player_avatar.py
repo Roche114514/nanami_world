@@ -76,20 +76,29 @@ class M2PlayerAvatarTests(unittest.TestCase):
                     if e["traits"].get("portal", {}).get("target_space_id") == home)
         self.engine.ensure_player_avatar(space_id=town)
 
-        # The first interaction opens the door. The second tests an NPC on the open threshold.
-        for blocker_y in (door["y"] + 1, door["y"]):
-            with self.subTest(blocker_y=blocker_y):
-                self.engine.place_actor(npc, town, door["x"], blocker_y)
-                self.engine.place_actor("player_avatar", town, door["x"], blocker_y + 1)
-                result = self.engine.player_interact_front(
-                    "player_avatar", facing="up", space_id=town, target_kind="portal", target_id=door["entity_id"],
-                )
-                self.assertEqual((result["kind"], result["space_id"]), ("entered_space", home))
-                npc_frame = self.engine.live_actor_frame(npc)
-                self.assertEqual((npc_frame["space_id"], npc_frame["x"], npc_frame["y"]), (town, door["x"], blocker_y))
-                late_move = self.engine.step_player_move("player_avatar", 0, 1, space_id=town)
-                self.assertFalse(late_move["moved"])
-                self.assertEqual(late_move["space_id"], home)
+        # An NPC standing on the approach tile in front of the door still lets E enter the door.
+        blocker_y = door["y"] + 1
+        self.engine.place_actor(npc, town, door["x"], blocker_y)
+        self.engine.place_actor("player_avatar", town, door["x"], blocker_y + 1)
+        result = self.engine.player_interact_front(
+            "player_avatar", facing="up", space_id=town, target_kind="portal", target_id=door["entity_id"],
+        )
+        self.assertEqual((result["kind"], result["space_id"]), ("entered_space", home))
+        npc_frame = self.engine.live_actor_frame(npc)
+        self.assertEqual((npc_frame["space_id"], npc_frame["x"], npc_frame["y"]), (town, door["x"], blocker_y))
+        late_move = self.engine.step_player_move("player_avatar", 0, 1, space_id=town)
+        self.assertFalse(late_move["moved"])
+        self.assertEqual(late_move["space_id"], home)
+
+        # Even after opening, a linked space-transition portal keeps collision and cannot be stepped onto.
+        self.assertTrue(self.engine._world["entities"][door["entity_id"]]["traits"]["portal"]["is_open"])
+        with self.assertRaises(ValueError):
+            self.engine.place_actor(npc, town, door["x"], door["y"])
+        self.engine.place_actor(npc, town, door["x"] + 2, blocker_y)
+        self.engine.place_actor("player_avatar", town, door["x"], blocker_y)
+        blocked_step = self.engine.step_player_move("player_avatar", 0, -1, space_id=town)
+        self.assertFalse(blocked_step["moved"])
+        self.assertEqual((blocked_step["x"], blocked_step["y"]), (door["x"], blocker_y))
 
     def test_item_rpc_patches_only_target_and_never_redirects_to_npc(self) -> None:
         room = self.engine.create_space(name="互动测试房", width=10, height=8, wall_rows=0)["space_id"]
