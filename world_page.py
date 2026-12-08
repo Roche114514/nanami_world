@@ -10,7 +10,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Callable
 
-from . import danganronpa_catalog, persona_bridge, projector, schedule, sprite_pack, text_compiler
+from . import danganronpa_catalog, native_window, persona_bridge, projector, schedule, sprite_pack, text_compiler
 from .cognitive_engine import cognitive_summary
 
 logger = logging.getLogger(__name__)
@@ -1611,6 +1611,22 @@ def register_pages(
         res = bridge.handle_overlay_action(action_id, space_id=sid, payload=payload)
         return _snap_ok({"overlay_result": res, "handled": bool(res.get("handled", res.get("ok")))}, space_id=sid)
 
+    def _act_get_plugin_settings(_v: dict[str, Any]) -> dict[str, Any]:
+        return {"ok": True, "settings": settings_store.reload().to_dict()}
+
+    def _act_open_native_window(v: dict[str, Any]) -> dict[str, Any]:
+        return native_window.open_native_window(v, settings_store, engine.data_root)
+
+    def _act_get_standalone_link(v: dict[str, Any]) -> dict[str, Any]:
+        return {"ok": True, "url": native_window.standalone_link(v.get("url"))}
+
+    def _act_save_plugin_settings(v: dict[str, Any]) -> dict[str, Any]:
+        raw = v.get("settings") if isinstance(v.get("settings"), Mapping) else v
+        current = settings_store.get().to_dict()
+        patch = {k: raw[k] for k in current.keys() if k in raw}
+        updated = settings_store.update(patch)
+        return {"ok": True, "settings": updated.to_dict()}
+
     action_specs: list[tuple[str, str, Callable[[dict[str, Any]], dict[str, Any]]]] = [
         ("get_world_snapshot", "刷新世界快照", _act_get_snapshot),
         ("place_from_blueprint", "放入物品", _act_place_from_bp),
@@ -1684,6 +1700,10 @@ def register_pages(
         ("set_world_weather", "切换世界天气", _act_set_world_weather),
         ("set_actor_home", "指派角色住处", _act_set_actor_home),
         ("external_overlay_action", "触发外部面板动作", _act_external_overlay_action),
+        ("get_plugin_settings", "读取插件设置", _act_get_plugin_settings),
+        ("save_plugin_settings", "保存插件设置", _act_save_plugin_settings),
+        ("open_native_window", "打开独立桌面窗口", _act_open_native_window),
+        ("get_standalone_link", "获取独立窗口备用链接", _act_get_standalone_link),
     ]
 
     actions = [
@@ -1707,6 +1727,9 @@ def register_pages(
                 kind="tools",
                 description="",
                 order=65.0,
+                show_in_sidebar=True,
+                nav_icon="sparkles",
+                nav_label="文字世界",
             )
         )
 
@@ -1724,78 +1747,8 @@ def register_pages(
         )
     )
 
-    # ── 标准设置页：world_settings ──────────────────────────────────────
-    settings_schema = [
-        {
-            "id": "runtime",
-            "title": "世界运行时开关",
-            "fields": [
-                {"key": "enabled", "type": "boolean", "label": "启用文字世界插件", "description": "关闭后不再向对话注入世界视野与工具（需重启或重载）"},
-                {"key": "inject_world_prompt", "type": "boolean", "label": "对话中注入【世界现实】视野", "description": "每轮把当前房间坐标、可碰物品与变化白描送入角色上下文"},
-                {"key": "inject_world_tools", "type": "boolean", "label": "开放世界交互工具（world_*）", "description": "允许角色通过受控工具拿取、放下、开关、使用物品或走动"},
-                {"key": "auto_compile_llm", "type": "boolean", "label": "文字造物使用文本大模型", "description": "关闭时仅用纯规则关键词生成蓝图与像素框（零 Token）"},
-            ],
-        },
-        {
-            "id": "heartbeat",
-            "title": "离线心跳与联动",
-            "fields": [
-                {"key": "heartbeat_enabled", "type": "boolean", "label": "开启后台心跳推进", "description": "按真实时间自动推进热饮降温、昼夜光影与低精力自主休息"},
-                {"key": "heartbeat_interval_sec", "type": "integer", "label": "心跳间隔（秒）", "min": 30, "max": 3600, "step": 30},
-                {"key": "heartbeat_use_llm", "type": "boolean", "label": "自主心跳使用大模型", "description": "自动生活中，关键经历会触发后台反思，清醒角色相遇时可生成对话。步行与日常动作由本地引擎执行。"},
-                {"key": "episodic_memory_enabled", "type": "boolean", "label": "使用世界经历", "description": "角色在休息时整理亲历的探索、活动与交往，并在相关话题或解谜时回想"},
-                {"key": "allow_ai_diary", "type": "boolean", "label": "允许自主写随手记", "description": "城镇角色有新经历时，可在可写的笔记本或读过的布告栏留一句话。"},
-                {"key": "diary_cooldown_hours", "type": "number", "label": "自主写字冷却时长（小时）", "min": 1.0, "max": 72.0, "step": 0.5},
-                {"key": "persona_data_dir", "type": "text", "label": "人格模型数据目录（可选覆盖）", "placeholder": "留空自动探测 data/nanami"},
-            ],
-        },
-        {
-            "id": "space_defaults",
-            "title": "新建空间默认尺寸",
-            "fields": [
-                {"key": "default_space_width", "type": "integer", "label": "默认格网宽度（8–64）", "min": 8, "max": 64, "step": 1},
-                {"key": "default_space_height", "type": "integer", "label": "默认格网高度（6–64）", "min": 6, "max": 64, "step": 1},
-            ],
-        },
-        {
-            "id": "pixellab_sprite",
-            "title": "像素小人云端生成配置（PixelLab）",
-            "fields": [
-                {
-                    "key": "pixellab_api_key",
-                    "type": "text",
-                    "label": "PixelLab API Key（云端原生 4 向像素小人备用）",
-                    "description": "在 pixellab.ai 获取免费试用/正式 Key（格式 pixl_...），非弹丸论破角色可由此生成 4 向小人",
-                    "placeholder": "pixl_...",
-                },
-            ],
-        },
-    ]
-
-    settings_html = code_dir / "web" / "settings.html"
-    if settings_html.is_file() and hasattr(register, "register_frontend_page"):
-        register.register_frontend_page(
-            FrontendPageContribution(
-                page_id=SETTINGS_PAGE_ID,
-                title="文字世界设置",
-                entry=str(settings_html),
-                kind="settings",
-                description="配置文字世界视野注入、受控交互工具、离线心跳与人格插件文件桥路径。",
-                order=65.0,
-            )
-        )
-    register.register_frontend_config_page(
-        FrontendConfigContribution(
-            page_id=SETTINGS_PAGE_ID,
-            title="文字世界设置",
-            kind="settings",
-            description="配置文字世界视野注入、受控交互工具、离线心跳与人格插件文件桥路径。",
-            schema=settings_schema,
-            load_values=lambda: settings_store.get().to_dict(),
-            save_values=lambda values: settings_store.update(values),
-            order=65.0,
-        )
-    )
+    # 设置已全部整合进主菜单与局内的「设置」面板（通过 get_plugin_settings / save_plugin_settings 读写），
+    # 不再单独注册旧版「文字世界设置」分页。
 
     # ── 聊天底部工具栏入口按钮（浮层打开）──────────────────────────────────
     if hasattr(register, "register_frontend_chat_ui"):

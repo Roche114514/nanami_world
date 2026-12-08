@@ -18,7 +18,7 @@ SETTINGS_FILENAME = "settings.json"
 def _clamp_int(value: Any, low: int, high: int, default: int) -> int:
     try:
         parsed = int(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return default
     return max(low, min(high, parsed))
 
@@ -65,10 +65,15 @@ class WorldSettings:
     default_space_width: int = 12
     default_space_height: int = 9
     pixellab_api_key: str = ""
+    window_width: int = 1440
+    window_height: int = 900
+    window_mode: str = "window"
+    sidebar_open_launcher: bool = True
 
     @classmethod
     def from_mapping(cls, raw: Mapping[str, Any] | None) -> "WorldSettings":
         src = raw if isinstance(raw, Mapping) else {}
+        mode = src.get("window_mode")
         return cls(
             enabled=_as_bool(src.get("enabled"), True),
             inject_world_prompt=_as_bool(src.get("inject_world_prompt"), True),
@@ -84,6 +89,10 @@ class WorldSettings:
             default_space_width=_clamp_int(src.get("default_space_width"), 8, 64, 12),
             default_space_height=_clamp_int(src.get("default_space_height"), 6, 64, 9),
             pixellab_api_key=str(src.get("pixellab_api_key") or "").strip(),
+            window_width=_clamp_int(src.get("window_width"), 800, 7680, 1440),
+            window_height=_clamp_int(src.get("window_height"), 600, 4320, 900),
+            window_mode=mode if mode in ("window", "maximized", "fullscreen") else "window",
+            sidebar_open_launcher=_as_bool(src.get("sidebar_open_launcher"), True),
         )
 
     def to_dict(self) -> dict[str, Any]:

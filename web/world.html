@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
 <title>七海千秋 · 文字世界</title>
 <style>
   :root {
@@ -108,6 +109,7 @@
   }
   button.px-btn.icon-btn { width: 28px; height: 28px; padding: 0; flex: 0 0 28px; color: var(--muted); }
   button.px-btn.icon-btn:hover { color: var(--text); }
+  #btn-world-popout { color: var(--accent-2); }
   button.px-btn.compact-btn { height: 28px; padding: 0 9px; font-size: 11px; }
   #world-window > header.topbar select#actor-select {
     height: 28px; padding: 0 7px; font-size: 11px; max-width: 148px; min-width: 78px; flex: 0 1 136px;
@@ -128,6 +130,18 @@
   button.px-btn.danger { border-color: #9e4747; color: #ffb3b3; }
   button.px-btn:disabled { opacity: 0.45; cursor: not-allowed; }
   input.px-inp:focus, textarea.px-txt:focus, select.px-sel:focus { border-color: var(--accent); }
+
+  .native-window-prefs {
+    display: grid; justify-items: start; gap: 8px; min-width: 0;
+    padding: 10px 12px; margin: 0; border: 1px solid var(--border);
+  }
+  .rpg-set-pane > .native-window-prefs { margin-top: 12px; }
+  .native-window-prefs legend { font-weight: 700; }
+  .native-window-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+  .native-window-controls input[type="number"] { width: 80px; }
+  .native-window-actions { margin-top: 4px; }
+  .native-window-prefs [data-window-share], .native-window-prefs [data-window-link] { width: 100%; }
+  .native-window-status { margin: 0 0 4px; }
 
   /* 主体双栏区 */
   .main { display: flex; flex: 1 1 0; min-height: 0; overflow: hidden; position: relative; z-index: 1; }
@@ -325,6 +339,7 @@
   .splitter-v:hover::after, .splitter-v.dragging::after { background: var(--accent); }
   #split-portrait-v { margin: 0 6px; border-radius: 2px; }
   #world-window.stage-fullscreen .dialogue-dock,
+  #world-window.stage-fullscreen #btn-dock-reopen,
   #world-window.stage-fullscreen #split-dock-h,
   #world-window.stage-fullscreen #inspector,
   #world-window.stage-fullscreen #side-col,
@@ -831,37 +846,133 @@
     font-size: 10px; color: var(--muted); font-family: var(--px-font);
   }
 </style>
+<link rel="stylesheet" href="css/pixel_theme.css">
 </head>
 <body>
-<!-- 1. 世界选择大厅 -->
-<div id="world-hub" class="world-hub hidden">
-  <header class="topbar">
-    <span class="brand">NANAMI_WORLD · 世界大厅</span>
-    <span class="pill" id="hub-world-count">0 个世界</span>
-    <span class="pill" id="hub-light-pill"><span class="dot" id="hub-light-dot"></span><span id="hub-light-text">12:00 白天</span></span>
-    <span class="pill" id="hub-weather-pill">晴朗</span>
-    <div class="spacer"></div>
-    <button class="px-btn" id="btn-hub-char-mgr" style="border-color:var(--accent-2);color:var(--accent-2);" title="不进入世界即可管理角色皮肤外观、像素图包与各世界关系">角色管理</button>
-    <button class="px-btn" id="btn-hub-import-actor">导入角色</button>
-    <button class="px-btn primary" id="btn-hub-default-town">创建默认示范小镇</button>
-    <button class="px-btn" id="btn-hub-gen-town">生成主题小镇</button>
-    <button class="px-btn" id="btn-hub-gen-world">生成新世界</button>
-    <button class="px-btn" id="btn-hub-new-world">新建空白世界</button>
-    <button class="px-btn" id="btn-hub-popout" title="在独立浏览器窗口中打开世界大厅">独立窗口</button>
-    <a class="px-btn hidden" id="hub-story-link">故事大厅</a>
-    <button class="px-btn" id="btn-hub-refresh">刷新</button>
-  </header>
-  <div class="hub-body">
-    <div class="hub-intro">
-      <span>选择任一世界进入陪伴；也可进入「角色管理」预设各角色皮肤与关系，或通过「独立窗口」为多个世界分别打开独立窗口。</span>
-      <span id="hub-actor-summary" style="font-family:var(--px-font);color:var(--accent-2);"></span>
-    </div>
-    <div id="world-card-grid" class="world-grid"></div>
-  </div>
-</div>
+<!-- 1. 主菜单全屏动态舞台 + 四大入口 + 右侧滑出暖木 Box -->
+<div id="title-stage-shell" class="title-stage-shell hidden" data-menu-panel="">
+  <canvas id="title-stage-canvas" aria-label="七海千秋文字世界动态像素封面"></canvas>
 
-<!-- 1.5 角色管理中心 -->
-<div id="char-manager" class="char-mgr hidden">
+  <!-- 左上场景/天色/天气自定义快捷徽章 -->
+  <div class="title-corner-tl">
+    <button type="button" class="title-env-badge" id="btn-title-env-badge" title="点击自定义主菜单背景场景、天色与天气">
+      <canvas id="title-clock-ico" class="atlas-ico" data-atlas-icon="sun" data-icon-scale="1" width="24" height="24" style="width:18px;height:18px;"></canvas>
+      <span id="title-scene-text" class="px-num">花径学院镇</span>
+      <span style="opacity:0.45;">|</span>
+      <span id="title-clock-text" class="px-num">白天</span>
+      <span style="opacity:0.45;">|</span>
+      <span id="title-weather-text" class="px-num">樱吹雪</span>
+      <span style="opacity:0.75;font-size:10px;">▾</span>
+    </button>
+    <div id="title-bg-popover" class="title-bg-popover hidden"></div>
+  </div>
+
+  <!-- 右上角落辅助像素图标（背景音乐 / 故事大厅 / 独立窗口 / 刷新） -->
+  <div class="title-corner-tr">
+    <a class="title-corner-ico-btn hidden" id="hub-story-link" title="故事大厅">
+      <canvas class="atlas-ico" data-atlas-icon="story" data-icon-scale="1" width="24" height="24"></canvas>
+    </a>
+    <button type="button" class="title-corner-ico-btn" id="btn-hub-bgm" aria-label="主菜单背景音乐" aria-pressed="true" title="主菜单背景音乐：开启（点击静音）"></button>
+    <button type="button" class="title-corner-ico-btn" id="btn-hub-popout" title="在独立桌面窗口中打开（自定义尺寸/全屏）">
+      <canvas class="atlas-ico" data-atlas-icon="minimap" data-icon-scale="1" width="24" height="24"></canvas>
+    </button>
+    <button type="button" class="title-corner-ico-btn" id="btn-mm-corner-refresh" title="刷新世界与角色数据">
+      <canvas class="atlas-ico" data-atlas-icon="roam" data-icon-scale="1" width="24" height="24"></canvas>
+    </button>
+  </div>
+
+  <!-- 中央主菜单木质标题牌 + 四大主按钮 -->
+  <div id="title-hero-overlay" class="title-hero-overlay">
+    <div class="title-crest">
+      <div class="title-crest-sub">NANAMI · PIXEL TEXT WORLD</div>
+      <div class="title-crest-main">文字世界</div>
+    </div>
+    <nav class="title-menu-stack" aria-label="主菜单">
+      <button type="button" class="mm-btn mm-primary" id="btn-mm-new-world">
+        <canvas class="atlas-ico" data-atlas-icon="new_world" data-icon-scale="1" width="24" height="24"></canvas>
+        <span class="mm-btn-title">新建世界</span>
+      </button>
+      <button type="button" class="mm-btn" id="btn-mm-world-list">
+        <canvas class="atlas-ico" data-atlas-icon="world_list" data-icon-scale="1" width="24" height="24"></canvas>
+        <span class="mm-btn-title">世界列表</span>
+      </button>
+      <button type="button" class="mm-btn" id="btn-hub-char-mgr">
+        <canvas class="atlas-ico" data-atlas-icon="characters" data-icon-scale="1" width="24" height="24"></canvas>
+        <span class="mm-btn-title">角色管理</span>
+      </button>
+      <button type="button" class="mm-btn" id="btn-mm-settings">
+        <canvas class="atlas-ico" data-atlas-icon="settings" data-icon-scale="1" width="24" height="24"></canvas>
+        <span class="mm-btn-title">设置</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- 右侧滑出暖木羊皮纸 Box 窗口（左侧动态背景始终保持可见与运行） -->
+  <aside id="menu-right-box" class="menu-right-box" aria-label="主菜单功能面板">
+    <div class="menu-box-head">
+      <canvas id="menu-box-ico" class="atlas-ico" data-atlas-icon="world_list" data-icon-scale="1" width="24" height="24"></canvas>
+      <span id="menu-box-title" class="menu-box-title">世界列表</span>
+      <div class="spacer"></div>
+      <button type="button" class="px-btn compact-btn" id="btn-menu-box-close" title="返回主菜单 (Esc)">
+        <canvas class="atlas-ico" data-atlas-icon="back" data-icon-scale="1" width="24" height="24" style="width:16px;height:16px;"></canvas>
+        <span class="px-num">返回</span>
+      </button>
+    </div>
+
+    <div class="menu-box-body">
+      <!-- Box 1: 新建世界 -->
+      <div id="mpane-new_world" class="menu-box-pane hidden">
+        <div class="nw-grid">
+          <div class="nw-card">
+            <div class="nw-card-head">
+              <canvas class="atlas-ico" data-atlas-icon="signpost" data-icon-scale="1" width="24" height="24"></canvas>
+              <span class="nw-card-title">生成主题小镇</span>
+              <span class="nw-card-tag">推荐</span>
+            </div>
+            <div class="nw-card-desc">按樱花、温泉、海滨或夜市主题自动生成城镇与可进入建筑。</div>
+            <button type="button" class="px-btn primary" id="nw-btn-gen-town">配置主题小镇</button>
+          </div>
+
+          <div class="nw-card">
+            <div class="nw-card-head">
+              <canvas class="atlas-ico" data-atlas-icon="roam" data-icon-scale="1" width="24" height="24"></canvas>
+              <span class="nw-card-title">文字生成新世界</span>
+              <span class="nw-card-tag">AI 造景</span>
+            </div>
+            <div class="nw-card-desc">通过文字描述直接生成对应像素空间与陈设。</div>
+            <button type="button" class="px-btn" id="nw-btn-gen-world">文字生成空间</button>
+          </div>
+
+          <div class="nw-card">
+            <div class="nw-card-head">
+              <canvas class="atlas-ico" data-atlas-icon="build" data-icon-scale="1" width="24" height="24"></canvas>
+              <span class="nw-card-title">新建空白世界</span>
+              <span class="nw-card-tag">自由建造</span>
+            </div>
+            <div class="nw-card-desc">自定义尺寸与调色板，自由铺设地形与家具。</div>
+            <button type="button" class="px-btn" id="nw-btn-blank-world">创建空白画布</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Box 2: 世界列表（无缝复用现有 world-hub 与 world-card-grid） -->
+      <div id="mpane-world_list" class="menu-box-pane hidden">
+        <div id="world-hub" class="world-hub" style="position:static;height:auto;background:transparent;display:flex;flex-direction:column;gap:10px;">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <span class="pill" id="hub-world-count">0 个世界</span>
+            <span class="pill" id="hub-light-pill"><span class="dot" id="hub-light-dot"></span><span id="hub-light-text">12:00 白天</span></span>
+            <span class="pill" id="hub-weather-pill">晴朗</span>
+            <span id="hub-actor-summary" style="font-size:11px;font-family:var(--px-font);color:#5b3a22;"></span>
+            <div class="spacer"></div>
+            <button type="button" class="px-btn compact-btn" id="btn-hub-refresh">刷新</button>
+          </div>
+          <div id="world-card-grid" class="world-grid"></div>
+        </div>
+      </div>
+
+      <!-- Box 3: 角色管理（无缝承载完整 #char-manager，左侧动态舞台实时联动） -->
+      <div id="mpane-characters" class="menu-box-pane hidden">
+        <div id="char-manager" class="char-mgr">
   <header class="topbar">
     <button class="px-btn" id="btn-cm-back" title="返回世界大厅">← 世界大厅</button>
     <span class="brand">角色管理中心</span>
@@ -889,8 +1000,8 @@
     <section class="cm-main">
       <div id="cm-empty" class="cm-pane hidden" style="align-items:center;justify-content:center;color:var(--muted);">
         <div style="text-align:center;line-height:1.8;">
-          <div style="font-size:15px;color:var(--text);margin-bottom:6px;">尚未导入任何角色</div>
-          <div style="font-size:12px;">点击上方「👤 导入/管理角色」或左侧宿主角色「➕ 导入」，即可在此管理皮肤外观与各世界关系。</div>
+          <div style="font-size:15px;color:var(--parchment-ink);margin-bottom:4px;">尚未导入角色</div>
+          <div style="font-size:12px;">点击上方「导入/管理角色」添加角色</div>
         </div>
       </div>
       <div id="cm-detail" style="display:flex;flex-direction:column;flex:1 1 auto;min-height:0;">
@@ -900,18 +1011,17 @@
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
               <b id="cm-hero-name" style="font-size:16px;">—</b>
               <span id="cm-hero-host" class="pill"></span>
-              <span id="cm-hero-world" class="pill" style="color:var(--accent-2);"></span>
+              <span id="cm-hero-world" class="pill"></span>
             </div>
-            <div id="cm-hero-sub" style="font-size:11px;color:var(--muted);margin-top:4px;">不进入世界即可调整角色外观皮肤与各世界的独立社交关系</div>
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            <button class="px-btn" id="btn-cm-expr" title="查看或切换该角色的表情立绘">🖼 心情立绘</button>
-            <button class="px-btn danger" id="btn-cm-remove" title="从文字世界移除该角色">🗑 移除角色</button>
+            <button class="px-btn" id="btn-cm-expr" title="查看或切换该角色的表情立绘">心情立绘</button>
+            <button class="px-btn danger" id="btn-cm-remove" title="从文字世界移除该角色">移除角色</button>
           </div>
         </div>
         <div class="cm-tabs">
-          <button type="button" class="cm-tab active" data-cmtab="appearance">🎨 外观与皮肤</button>
-          <button type="button" class="cm-tab" data-cmtab="relations">💞 各世界情感态度指针 <span id="cm-rel-tab-badge" style="font-family:var(--px-font);color:var(--accent-2);"></span></button>
+          <button type="button" class="cm-tab active" data-cmtab="appearance">外观与皮肤</button>
+          <button type="button" class="cm-tab" data-cmtab="relations">各世界情感态度指针 <span id="cm-rel-tab-badge" style="font-family:var(--px-font);"></span></button>
         </div>
 
         <!-- Tab 1: 外观与皮肤 -->
@@ -923,55 +1033,58 @@
             <div class="cm-preview-item"><canvas id="cm-pv-left" width="69" height="96" style="width:69px;height:96px;image-rendering:pixelated;"></canvas><span>左侧</span></div>
             <div class="cm-preview-item"><canvas id="cm-pv-lie" width="88" height="56" style="width:88px;height:56px;image-rendering:pixelated;"></canvas><span>躺卧</span></div>
           </div>
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:11px;padding:8px 10px;border:1px solid var(--border);background:var(--panel);">
-            <label style="display:flex;align-items:center;gap:6px;cursor:pointer;color:var(--text);">
-              <input type="checkbox" id="cm-ap-use-web" checked> 🌐 联网检索参考
-              <span id="cm-ap-pixellab-tag" class="hidden" style="color:var(--ok);">[PixelLab 已配置]</span>
-            </label>
-            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-              <span id="cm-ap-mode-badge" style="color:var(--accent-2);font-family:var(--px-font);"></span>
-              <button type="button" class="px-btn" id="btn-cm-ap-regen">🪄 按角色设定重新生成</button>
-              <button type="button" class="px-btn" id="btn-cm-ap-studio" style="border-color:var(--accent);color:var(--accent);">🎨 像素画布</button>
-              <label class="px-btn" style="cursor:pointer;">🖼 导入像素图<input type="file" id="cm-ap-img-file" accept="image/png,image/jpeg,image/webp,image/gif" style="display:none;"></label>
-              <button type="button" class="px-btn" id="btn-cm-ap-pack">📦 像素图包</button>
+          <div class="cm-section-card cm-ap-toolbar">
+            <div class="cm-ap-toolbar-top">
+              <label class="cm-ap-web-chk">
+                <input type="checkbox" id="cm-ap-use-web" checked>
+                <span>联网检索参考</span>
+                <span id="cm-ap-pixellab-tag" class="hidden" style="color:#367a44;font-weight:700;">[PixelLab]</span>
+              </label>
+              <span id="cm-ap-mode-badge" class="pill" style="font-family:var(--px-font);font-weight:700;"></span>
+            </div>
+            <div class="cm-ap-btn-grid">
+              <button type="button" class="px-btn" id="btn-cm-ap-regen">重新生成</button>
+              <button type="button" class="px-btn" id="btn-cm-ap-studio">像素画布</button>
+              <label class="px-btn" style="cursor:pointer;">导入像素图<input type="file" id="cm-ap-img-file" accept="image/png,image/jpeg,image/webp,image/gif" style="display:none;"></label>
+              <button type="button" class="px-btn" id="btn-cm-ap-pack">像素图包</button>
               <button type="button" class="px-btn hidden" id="btn-cm-ap-clear">改用基础模板</button>
             </div>
           </div>
-          <div class="form-grid" id="cm-ap-form" style="border:1px solid var(--border);background:var(--panel);padding:12px;">
+          <div class="form-grid cm-section-card" id="cm-ap-form" style="padding:12px;">
             <div class="field full">
-              <label>自动生成方式（弹丸系列角色优先用原版像素小人；其他角色可用 PixelLab 备用）</label>
+              <label>生成方式</label>
               <select class="px-sel" id="cm-ap-gen-mode">
-                <option value="auto">自动（优先弹丸原版像素 → PixelLab → 文本）</option>
-                <option value="official">仅搜弹丸论破原版像素小人（Wiki 原画）</option>
-                <option value="pixellab">PixelLab 云端原生 4 向小人（需先在设置填 API Key）</option>
-                <option value="llm">文本大模型 / 关键词基础模板</option>
+                <option value="auto">自动（原版像素 → PixelLab → 文本）</option>
+                <option value="official">仅搜弹丸论破原版像素小人</option>
+                <option value="pixellab">PixelLab 云端 4 向小人</option>
+                <option value="llm">文本大模型 / 基础模板</option>
               </select>
             </div>
             <div class="field"><label>发型</label><select class="px-sel" id="cm-ap-hair_style"></select></div>
             <div class="field"><label>服装</label><select class="px-sel" id="cm-ap-outfit_style"></select></div>
             <div class="field"><label>配饰</label><select class="px-sel" id="cm-ap-accessory"></select></div>
             <div class="field">
-              <label>地图上显示为</label>
+              <label>地图形态</label>
               <select class="px-sel" id="cm-ap-map-style">
-                <option value="doll">像素小人（走路/交互/睡觉动画）</option>
-                <option value="portrait">角色包立牌（静态）</option>
+                <option value="doll">像素小人</option>
+                <option value="portrait">角色立牌</option>
               </select>
             </div>
             <div id="cm-ap-colors" style="grid-column:1 / -1;display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;"></div>
           </div>
           <div style="display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;">
-            <span id="cm-ap-dirty" class="hidden" style="font-size:11px;color:var(--warn);margin-right:auto;">● 有尚未保存的外观修改</span>
-            <button type="button" class="px-btn hidden" id="btn-cm-ap-reset">↺ 放弃修改</button>
-            <button type="button" class="px-btn primary" id="btn-cm-ap-save">💾 保存外观</button>
+            <span id="cm-ap-dirty" class="hidden" style="font-size:11px;color:#9e4a20;font-weight:700;margin-right:auto;">未保存修改</span>
+            <button type="button" class="px-btn hidden" id="btn-cm-ap-reset">放弃修改</button>
+            <button type="button" class="px-btn primary" id="btn-cm-ap-save">保存外观</button>
           </div>
         </div>
 
         <!-- Tab 2: 各世界情感态度指针 -->
         <div id="cm-pane-relations" class="cm-pane hidden">
-          <div style="border:1px solid var(--border);background:var(--panel);padding:10px 12px;display:flex;flex-direction:column;gap:8px;">
+          <div class="cm-section-card" style="padding:10px 12px;display:flex;flex-direction:column;gap:8px;">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-              <span style="font-size:12px;font-weight:700;color:var(--text);">🌍 选择世界（各世界关系完全独立，互不串味）</span>
-              <span id="cm-rel-realm-hint" style="font-size:11px;color:var(--muted);"></span>
+              <span style="font-size:12px;font-weight:800;">选择世界</span>
+              <span id="cm-rel-realm-hint" style="font-size:11px;color:var(--parchment-muted);"></span>
             </div>
             <div id="cm-world-pills" class="cm-world-pills"></div>
           </div>
@@ -979,26 +1092,35 @@
             <div style="display:flex;gap:5px;flex-wrap:wrap;" id="cm-rel-filter-bar">
               <button type="button" class="px-btn primary" data-cmrelfilter="all" style="padding:3px 9px;font-size:11px;">全部对象</button>
               <button type="button" class="px-btn" data-cmrelfilter="known" style="padding:3px 9px;font-size:11px;">仅已相识</button>
-              <button type="button" class="px-btn" data-cmrelfilter="in_realm" style="padding:3px 9px;font-size:11px;">仅本世界角色</button>
+              <button type="button" class="px-btn" data-cmrelfilter="in_realm" style="padding:3px 9px;font-size:11px;">仅本世界</button>
             </div>
             <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-              <input class="px-inp" id="cm-rel-add-name" placeholder="输入新对象角色名..." maxlength="24" style="width:160px;padding:3px 8px;font-size:11px;">
-              <button type="button" class="px-btn" id="btn-cm-rel-add" style="padding:3px 9px;font-size:11px;">➕ 设定与TA的关系</button>
+              <input class="px-inp" id="cm-rel-add-name" placeholder="输入对象角色名..." maxlength="24" style="width:150px;padding:3px 8px;font-size:11px;">
+              <button type="button" class="px-btn" id="btn-cm-rel-add" style="padding:3px 9px;font-size:11px;">添加关系</button>
             </div>
           </div>
-          <div id="cm-rel-status" style="font-size:11px;color:var(--muted);"></div>
+          <div id="cm-rel-status" style="font-size:11px;color:var(--parchment-muted);"></div>
           <div id="cm-rel-grid" class="cm-rel-grid"></div>
         </div>
       </div>
     </section>
   </div>
+        </div>
+      </div>
+
+      <!-- Box 4: 一站式游戏设置（画面与显示 / 声音与氛围 / AI 与世界规则） -->
+      <div id="mpane-settings" class="menu-box-pane hidden">
+        <div id="mpane-settings-body"></div>
+      </div>
+    </div>
+  </aside>
 </div>
 
 <!-- 2. 独立世界窗口 -->
 <div id="world-window" class="app hidden">
   <header class="topbar">
     <div class="tb-group">
-      <button class="px-btn compact-btn" id="btn-go-hub" title="返回世界选择大厅"><svg class="px-ico" viewBox="0 0 16 16" fill="currentColor"><path d="M6 3H8V5H6V7H14V9H6V11H8V13H6V11H4V9H2V7H4V5H6V3Z"/></svg><span id="btn-go-hub-lbl">大厅</span></button>
+      <button class="px-btn compact-btn" id="btn-go-hub" title="返回游戏主菜单"><canvas class="atlas-ico" data-atlas-icon="back" data-icon-scale="1" width="24" height="24" style="width:16px;height:16px;"></canvas><span id="btn-go-hub-lbl" class="px-num">主菜单</span></button>
       <div class="tb-env" title="当前空间、时间与天气">
         <span class="tb-env-title" id="cur-world-title">NANAMI_WORLD</span>
         <span class="tb-env-meta" id="pill-light"><span class="dot" id="light-dot"></span><span id="light-text">12:00 白天</span></span>
@@ -1027,8 +1149,10 @@
       <span class="tb-sep"></span>
       <button class="px-btn compact-btn" id="btn-toggle-drawer" title="展开/收起右侧角色档案"><svg class="px-ico" viewBox="0 0 16 16" fill="currentColor"><path d="M2 3H14V13H2V3ZM4 5V11H8V5H4ZM10 5V11H12V5H10Z"/></svg><span>档案</span></button>
       <button class="px-btn icon-btn" id="btn-sound" title="开关 8-bit 音效"></button>
-      <button class="px-btn icon-btn" id="btn-stage-fullscreen" title="全屏查看世界画布（Esc 退出）"><svg class="px-ico" viewBox="0 0 16 16" fill="currentColor"><path d="M2 2H6V4H4V6H2V2ZM10 2H14V6H12V4H10V2ZM2 10H4V12H6V14H2V10ZM12 10H14V14H10V12H12V10Z"/></svg></button>
-      <button class="px-btn icon-btn" id="btn-world-menu" title="世界管理、导入角色、调色板与独立窗口"><svg class="px-ico" viewBox="0 0 16 16" fill="currentColor"><path d="M6 2H10V4H12V6H14V10H12V12H10V14H6V12H4V10H2V6H4V4H6V2ZM6 6V10H10V6H6Z"/></svg></button>
+      <button class="px-btn icon-btn" id="btn-stage-fullscreen" type="button" aria-pressed="false" title="全屏查看世界画布（Esc 退出）"><svg class="px-ico" viewBox="0 0 16 16" fill="currentColor"><path d="M2 2H6V4H4V6H2V2ZM10 2H14V6H12V4H10V2ZM2 10H4V12H6V14H2V10ZM12 10H14V14H10V12H12V10Z"/></svg></button>
+      <button class="px-btn icon-btn" id="btn-world-popout" type="button" aria-label="独立窗口" title="在独立桌面窗口中打开（自定义尺寸/全屏）"><svg class="px-ico" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M2 3H7V5H4V12H11V9H13V14H2ZM9 2H14V7H12V5L7 10L6 9L11 4H9Z"/></svg></button>
+      <button class="px-btn icon-btn" id="btn-ingame-settings" title="游戏设置（画面倍率、阴影光影、音效与 AI 规则）"><canvas class="atlas-ico" data-atlas-icon="settings" data-icon-scale="1" width="24" height="24" style="width:18px;height:18px;"></canvas></button>
+      <button class="px-btn icon-btn" id="btn-world-menu" title="世界管理、导入角色、调色板与独立窗口"><canvas class="atlas-ico" data-atlas-icon="world_list" data-icon-scale="1" width="24" height="24" style="width:18px;height:18px;"></canvas></button>
     </div>
   </header>
 
@@ -1055,7 +1179,7 @@
         <button class="expand-edge-btn expand-n hidden" data-expand="north" title="向北拓展地图边界 (+4 行)">北扩 +4</button>
         <button class="expand-edge-btn expand-w hidden" data-expand="west" title="向西拓展地图边界 (+4 列)">西 +4</button>
         <div class="stage-viewport-frame">
-          <div class="stage-wrap" id="stage-wrap">
+          <div class="stage-wrap" id="stage-wrap" tabindex="-1">
             <canvas id="world-canvas" width="576" height="432"></canvas>
             <div id="terminal-view" class="hidden"></div>
           </div>
@@ -1405,6 +1529,10 @@
 </div>
 <div id="toast" class="toast"></div>
 
+<script src="js/pixel_atlas.js"></script>
+<script src="js/terrain_autotile.js"></script>
+<script src="js/title_stage.js"></script>
+<script src="js/menu_boxes.js"></script>
 <script>
 const PLUGIN = "community.nanami.world";
 const PAGE = "world_canvas";
@@ -1453,6 +1581,11 @@ const state = {
   greetingActorId: "",
   soundEnabled: localStorage.getItem("nanami_world_sound") !== "0",
   rainSoundEnabled: localStorage.getItem("nanami_world_rain_sound") !== "0",
+  menuBgmEnabled: localStorage.getItem("nanami_world_menu_bgm") !== "0",
+  menuBgmVolume: (() => {
+    const raw = Number(localStorage.getItem("nanami_world_menu_bgm_vol"));
+    return Number.isFinite(raw) ? Math.max(0, Math.min(1, raw)) : 0.45;
+  })(),
   playerId: "player_avatar",
   playerPrompt: null,
   playerPrompts: [],
@@ -1477,7 +1610,6 @@ const state = {
   cinemaTargetActorId: "",
   cinemaPriority: -1,
   cinemaHoldUntil: 0,
-  cinemaSwitching: false,
   lastNightSkipSeq: 0,
   zoom: 1.0,
   autoFit: true,
@@ -1492,6 +1624,7 @@ const state = {
   terrainCache: { key: "", canvas: null },
   roomVis: { sid: "", w: 0, h: 0, alpha: null, animating: false },
 };
+window.state = state;
 
 const el = (id) => document.getElementById(id);
 
@@ -1524,6 +1657,11 @@ function weatherIconKey(code) {
 }
 let roamInteractBusy = false;
 let roamSyncInFlight = null;
+let roamSpawnInFlight = null;
+let cameraSwitchInFlight = null;
+let uiModeSequence = 0;
+const keysHeld = [];
+const roamSyncQueue = [];
 let ambientSkyMoving = false;
 
 const SoundFX = (() => {
@@ -1754,6 +1892,152 @@ const SoundFX = (() => {
       const base = 420 + ((String(seedStr).charCodeAt(0) || 0) % 5) * 45;
       note(base, 0.055, "triangle", 0.033, base * 1.12);
       note(base * 1.18, 0.06, "triangle", 0.028, base * 1.25, 0.045);
+    },
+  };
+})();
+
+const MenuBGM = (() => {
+  const SRC = "assets/menu_bgm.mp3";
+  let audio = null;
+  let fadeRaf = 0;
+  let waitingGesture = false;
+  let suspendedPage = false;
+
+  const iconSvg = (on) => on
+    ? '<svg class="px-ico" viewBox="0 0 16 16" fill="currentColor" style="width:18px;height:18px;"><path d="M6 2H14V11H12V4H8V12H5V10H6V2ZM3 10H8V14H3V10ZM10 9H14V13H10V9Z"/></svg>'
+    : '<svg class="px-ico" viewBox="0 0 16 16" fill="currentColor" style="width:18px;height:18px;opacity:0.62;"><path d="M2 2H4V4H6V6H8V4H12V9H14V2H6V4H4V2H2ZM10 10H12V12H14V14H12V12H10V10ZM3 10H8V14H3V10ZM8 8H10V10H8V8Z"/></svg>';
+
+  function shouldPlay() {
+    return state.view !== "world"
+      && Boolean(state.menuBgmEnabled)
+      && Number(state.menuBgmVolume) > 0
+      && !document.hidden
+      && !suspendedPage;
+  }
+
+  function ensureAudio() {
+    if (!audio) {
+      audio = new Audio(SRC);
+      audio.loop = true;
+      audio.preload = "auto";
+      audio.volume = 0;
+    }
+    return audio;
+  }
+
+  function cancelFade() {
+    if (fadeRaf) {
+      cancelAnimationFrame(fadeRaf);
+      fadeRaf = 0;
+    }
+  }
+
+  function fadeTo(targetVol, durationMs, pauseAfter = false) {
+    cancelFade();
+    if (!audio) return;
+    const clampedTarget = Math.max(0, Math.min(1, targetVol));
+    const startVol = audio.volume;
+    if (durationMs <= 0 || Math.abs(clampedTarget - startVol) < 0.005) {
+      audio.volume = clampedTarget;
+      if (pauseAfter && clampedTarget <= 0.001) audio.pause();
+      return;
+    }
+    const startAt = performance.now();
+    const step = (now) => {
+      const t = Math.min(1, (now - startAt) / durationMs);
+      audio.volume = Math.max(0, Math.min(1, startVol + (clampedTarget - startVol) * t));
+      if (t < 1) {
+        fadeRaf = requestAnimationFrame(step);
+      } else {
+        fadeRaf = 0;
+        if (pauseAfter && clampedTarget <= 0.001) audio.pause();
+      }
+    };
+    fadeRaf = requestAnimationFrame(step);
+  }
+
+  function syncBtn() {
+    const btn = el("btn-hub-bgm");
+    if (!btn) return;
+    const on = Boolean(state.menuBgmEnabled) && Number(state.menuBgmVolume) > 0;
+    btn.innerHTML = iconSvg(on);
+    btn.setAttribute("aria-pressed", String(on));
+    btn.classList.toggle("active", on && !waitingGesture);
+    btn.title = !on
+      ? "主菜单背景音乐：已静音（点击开启）"
+      : (waitingGesture ? "主菜单背景音乐：点击页面任意处开始播放" : "主菜单背景音乐：播放中（点击静音）");
+  }
+
+  function sync() {
+    if (shouldPlay()) {
+      const elAudio = ensureAudio();
+      const targetVol = Math.max(0, Math.min(1, Number(state.menuBgmVolume) || 0));
+      if (elAudio.paused) {
+        elAudio.volume = 0;
+        const p = elAudio.play();
+        if (p && typeof p.then === "function") {
+          p.then(() => {
+            waitingGesture = false;
+            if (shouldPlay()) fadeTo(targetVol, 650, false);
+            else fadeTo(0, 200, true);
+            syncBtn();
+          }).catch(() => {
+            waitingGesture = true;
+            syncBtn();
+          });
+        } else {
+          waitingGesture = false;
+          fadeTo(targetVol, 650, false);
+        }
+      } else {
+        waitingGesture = false;
+        fadeTo(targetVol, 220, false);
+      }
+    } else {
+      waitingGesture = false;
+      if (audio && !audio.paused) fadeTo(0, 420, true);
+      else cancelFade();
+    }
+    syncBtn();
+  }
+
+  function setEnabled(on) {
+    state.menuBgmEnabled = Boolean(on);
+    localStorage.setItem("nanami_world_menu_bgm", state.menuBgmEnabled ? "1" : "0");
+    if (state.menuBgmEnabled && Number(state.menuBgmVolume) <= 0) {
+      state.menuBgmVolume = 0.45;
+      localStorage.setItem("nanami_world_menu_bgm_vol", String(state.menuBgmVolume));
+    }
+    sync();
+  }
+
+  function setVolume(vol) {
+    const next = Math.max(0, Math.min(1, Number(vol)));
+    state.menuBgmVolume = Number.isFinite(next) ? next : 0.45;
+    localStorage.setItem("nanami_world_menu_bgm_vol", String(state.menuBgmVolume));
+    if (state.menuBgmVolume > 0 && !state.menuBgmEnabled) {
+      state.menuBgmEnabled = true;
+      localStorage.setItem("nanami_world_menu_bgm", "1");
+    }
+    sync();
+  }
+
+  return {
+    sync,
+    syncBtn,
+    setEnabled,
+    setVolume,
+    toggle() { setEnabled(!state.menuBgmEnabled); },
+    unlock() { if (waitingGesture && shouldPlay()) sync(); },
+    pageHidden(value) {
+      suspendedPage = Boolean(value);
+      if (suspendedPage) {
+        cancelFade();
+        if (audio && !audio.paused) { audio.volume = 0; audio.pause(); }
+        syncBtn();
+      } else {
+        sync();
+      }
     },
   };
 })();
@@ -2396,6 +2680,18 @@ function tokenFromUrl() {
   const params = new URLSearchParams(window.location.search);
   return params.get("shinsekai_bridge_token") || params.get("token") || params.get("bridge_token") || "";
 }
+async function redeemNativeWindowTicket() {
+  const match = /^#native_auth=(\d{1,5})\.([\w-]{32})$/.exec(window.location.hash);
+  if (!match) return;
+  history.replaceState(history.state, "", window.location.pathname + window.location.search);
+  const resp = await fetch("http://127.0.0.1:" + match[1] + "/" + match[2], {
+    method: "POST", credentials: "omit", cache: "no-store", referrerPolicy: "no-referrer",
+    signal: AbortSignal.timeout(5000),
+  });
+  if (!resp.ok) throw new Error("独立窗口链接已失效");
+  state.token = await resp.text();
+  state.nativeWindowAuth = true;
+}
 function withToken(url) {
   if (!state.token) return url;
   return url + (url.includes("?") ? "&" : "?") + "token=" + encodeURIComponent(state.token);
@@ -2412,7 +2708,7 @@ function toast(msg, isErr) {
 }
 
 async function runAction(actionId, values, apply = true) {
-  const url = withToken("/api/plugins/" + encodeURIComponent(PLUGIN) + "/ui/" + encodeURIComponent(PAGE) + "/actions/" + encodeURIComponent(actionId));
+  const url = "/api/plugins/" + encodeURIComponent(PLUGIN) + "/ui/" + encodeURIComponent(PAGE) + "/actions/" + encodeURIComponent(actionId);
   if (actionId === "get_world_snapshot") {
     values = { ...values, strict_space: Boolean(isStoryWorld()), sandbox_only: state.view !== "world" };
   }
@@ -2420,7 +2716,10 @@ async function runAction(actionId, values, apply = true) {
     method: "POST",
     credentials: "same-origin",
     cache: "no-store",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      ...(state.token ? { "X-Shinsekai-Bridge-Token": state.token } : {}),
+    },
     body: JSON.stringify({ values: values || {} }),
   });
   let data = null;
@@ -2447,14 +2746,22 @@ function allowedWorldMode(mode) {
 }
 
 function storyLobbyUrl() {
-  return withToken("/api/plugins/community.nanami.story/frontend/story_lobby/");
+  const url = "/api/plugins/community.nanami.story/frontend/story_lobby/";
+  return state.nativeWindowAuth ? url : withToken(url);
 }
 
 function renderViewShell() {
   const inWorld = state.view === "world";
   const inChars = state.view === "characters";
-  el("world-hub").classList.toggle("hidden", state.view !== "hub");
-  if (el("char-manager")) el("char-manager").classList.toggle("hidden", !inChars);
+  const stageShell = el("title-stage-shell");
+  if (stageShell) {
+    stageShell.classList.toggle("hidden", inWorld);
+    if (!inWorld && window.TitleStage) {
+      window.TitleStage.start(el("title-stage-canvas"));
+    } else if (inWorld && window.TitleStage) {
+      window.TitleStage.stop();
+    }
+  }
   el("world-window").classList.toggle("hidden", !inWorld);
   if (state.snap && state.snap.space && inWorld) {
     document.title = state.snap.space.name + " · 七海千秋";
@@ -2462,9 +2769,10 @@ function renderViewShell() {
     document.title = "角色管理 · 七海千秋";
     SoundFX.silence();
   } else {
-    document.title = "世界大厅 · 七海千秋";
+    document.title = "七海千秋 · 文字世界";
     SoundFX.silence();
   }
+  MenuBGM.sync();
 
   const story = isStoryWorld();
   const viewOnly = story && state.snap?.external_overlay?.view_only;
@@ -2472,8 +2780,8 @@ function renderViewShell() {
     if (el(id)) el(id).classList.toggle("hidden", Boolean(story));
   }
   const hubLbl = el("btn-go-hub-lbl");
-  if (hubLbl) hubLbl.textContent = story ? "故事局" : "大厅";
-  if (el("btn-go-hub")) el("btn-go-hub").title = story ? "返回故事大厅" : "返回世界选择大厅";
+  if (hubLbl) hubLbl.textContent = story ? "故事局" : "主菜单";
+  if (el("btn-go-hub")) el("btn-go-hub").title = story ? "返回故事大厅" : "返回游戏主菜单";
   el("ui-mode-switch").classList.toggle("hidden", Boolean(story));
   el("actor-select").classList.toggle("hidden", Boolean(story && !viewOnly));
 
@@ -2586,7 +2894,7 @@ function handleRoamCandidateWheel(ev) {
   if (ev.deltaY && !ev.ctrlKey && !ev.metaKey && cycleRoamPrompt(Math.sign(ev.deltaY))) ev.preventDefault();
 }
 
-function isCellWalkableLocal(nx, ny, ignoreActorId = "") {
+function isCellWalkableLocal(nx, ny, ignoreActorId = "", ignoreOccupants = false) {
   const sp = state.snap?.space;
   if (!sp || nx < 0 || nx >= sp.width || ny < 0 || ny >= sp.height) return false;
   let hasOpenDoor = false;
@@ -2611,19 +2919,37 @@ function isCellWalkableLocal(nx, ny, ignoreActorId = "") {
     }
   }
   if (!hasOpenDoor && resolveTileMeta(sp, nx, ny)?.meta?.walkable === false) return false;
-  return !(state.snap.actors || []).some((act) => (
+  return ignoreOccupants || !(state.snap.actors || []).some((act) => (
     act.space_id === sp.space_id && act.actor_id !== state.playerId && act.actor_id !== ignoreActorId && act.x === nx && act.y === ny
   ));
 }
 
 const ROAM_COLLISION_RADIUS = 0.28;
 
+function canReachElevHitbox(sp, fromX, fromY, toX, toY) {
+  if (!sp || !sp.elevations) return true;
+  if (fromX === toX && fromY === toY) return true;
+  if (fromX === toX || fromY === toY) return canStepElevLocal(sp, fromX, fromY, toX, toY);
+  return (canStepElevLocal(sp, fromX, fromY, toX, fromY) && canStepElevLocal(sp, toX, fromY, toX, toY))
+      || (canStepElevLocal(sp, fromX, fromY, fromX, toY) && canStepElevLocal(sp, fromX, toY, toX, toY));
+}
+
 function roamHitboxIsWalkable(x, y) {
+  const sp = state.snap?.space;
   const r = ROAM_COLLISION_RADIUS;
+  const { gx, gy, exitCell } = ROAM_POS;
+  const curGx = Math.round(x), curGy = Math.round(y);
+  // 南侧高台无阶梯悬崖：收紧脚底视觉余量，防止角色双脚悬空探出高台边缘
+  if (sp && sp.elevations && cellElev(sp, curGx, curGy) > cellElev(sp, curGx, curGy + 1)
+      && !canStepElevLocal(sp, curGx, curGy, curGx, curGy + 1) && y > curGy + 0.04) {
+    return false;
+  }
   const right = Math.round(x + r), bottom = Math.round(y + r);
   for (let tx = Math.round(x - r); tx <= right; tx++) {
     for (let ty = Math.round(y - r); ty <= bottom; ty++) {
-      if (!isCellWalkableLocal(tx, ty)) return false;
+      const occupiedOrigin = (tx === gx && ty === gy) || (tx === exitCell?.x && ty === exitCell.y);
+      if (!isCellWalkableLocal(tx, ty, "", occupiedOrigin)) return false;
+      if (!canReachElevHitbox(sp, curGx, curGy, tx, ty)) return false;
     }
   }
   return true;
@@ -2631,12 +2957,17 @@ function roamHitboxIsWalkable(x, y) {
 
 function clampRoamPosAwayFromBlocked() {
   const { active, sid, x, y, gx, gy } = ROAM_POS;
-  if (!active || state.uiMode !== "roam" || sid !== state.snap?.space?.space_id
-      || !isCellWalkableLocal(gx, gy) || roamHitboxIsWalkable(x, y)) return;
+  const sp = state.snap?.space;
+  if (!active || state.uiMode !== "roam" || sid !== sp?.space_id
+      || !isCellWalkableLocal(gx, gy, "", true) || roamHitboxIsWalkable(x, y)) return;
 
   const edge = 0.5 - ROAM_COLLISION_RADIUS - 0.01;
+  const hasSouthCliff = Boolean(
+    sp && sp.elevations && cellElev(sp, gx, gy) > cellElev(sp, gx, gy + 1)
+    && !canStepElevLocal(sp, gx, gy, gx, gy + 1)
+  );
   const safeX = Math.max(gx - edge, Math.min(gx + edge, x));
-  const safeY = Math.max(gy - edge, Math.min(gy + edge, y));
+  const safeY = Math.max(gy - edge, Math.min(hasSouthCliff ? gy + 0.04 : gy + edge, y));
   // Prefer the smallest correction. At a blocked corner, either axis may be enough.
   const corrections = [[safeX, y], [x, safeY]].sort(([ax, ay], [bx, by]) =>
     Math.abs(ax - x) + Math.abs(ay - y) - Math.abs(bx - x) - Math.abs(by - y)
@@ -2812,32 +3143,97 @@ function refreshLocalRoamPrompt(p = state.snap?.actors.find((a) => a.actor_id ==
   updateRoamPromptUi();
 }
 
+function clearCanvasDrag() {
+  const hadDrag = Boolean(state.drag);
+  state.drag = null;
+  el("stage-wrap")?.classList.remove("panning");
+  if (hadDrag) state.hoverCell = null;
+  return hadDrag;
+}
+
+function focusGameStage() {
+  try { window.focus(); } catch {}
+  const wrap = el("stage-wrap");
+  if (wrap && typeof wrap.focus === "function") {
+    try { wrap.focus({ preventScroll: true }); } catch { try { wrap.focus(); } catch {} }
+  }
+}
+
+function resetRoamInput() {
+  keysHeld.length = 0;
+  roamSyncQueue.length = 0;
+  ROAM_POS.active = false;
+  ROAM_POS.moving = false;
+  ROAM_POS.releasedRest = null;
+  ROAM_POS.exitCell = null;
+  state._roamSyncBusy = Boolean(roamSyncInFlight || roamInteractBusy);
+}
+
+function syncRoamPosition(player) {
+  Object.assign(ROAM_POS, {
+    active: true, sid: player.space_id, x: player.x, y: player.y, gx: player.x, gy: player.y,
+    dir: player.facing || "down", moving: false, dist: 0, releasedRest: null, exitCell: null,
+  });
+}
+
+function ensureRoamPlayerSpawn(spaceId = "") {
+  if (state.uiMode !== "roam" || (isStoryWorld() && state.snap?.external_overlay?.view_only)) return null;
+  const sid = spaceId || state.snap?.active_space_id || state.windowSpaceId || "";
+  if (!sid) return null;
+  const sequence = uiModeSequence;
+  const isCurrent = () => sequence === uiModeSequence && state.uiMode === "roam" && roamSpawnInFlight === spawn;
+  // Let earlier movement and spawn requests settle before reading the player's position.
+  const spawn = Promise.allSettled([roamSyncInFlight, roamSpawnInFlight])
+    .then(() => isCurrent() && runAction("player_spawn", { space_id: sid }, false))
+    .then((res) => {
+      if (!isCurrent() || !res) return;
+      ROAM_POS.active = false;
+      if (res.snapshot) applySnapshot(res.snapshot, res.terminal, res.chat_history);
+      if (!isCurrent()) return;
+      applyPlayerInventory(res.inventory);
+      const player = res.player || state.snap?.actors.find((a) => a.actor_id === state.playerId);
+      if (player) {
+        state.windowSpaceId = player.space_id;
+        syncRoamPosition(player);
+        scrollToCell(player.x, player.y);
+      }
+      focusGameStage();
+      renderViewport();
+    })
+    .catch((e) => { if (isCurrent()) toast(e.message, true); })
+    .finally(() => { if (roamSpawnInFlight === spawn) roamSpawnInFlight = null; });
+  roamSpawnInFlight = spawn;
+  return spawn;
+}
+
 function setUiMode(mode) {
   const normalized = mode === "status" ? "play" : ((mode === "roam" || mode === "build") ? mode : "play");
   if (!allowedWorldMode(normalized) || (isStoryWorld() && !state.snap)) return;
+  clearCanvasDrag();
   if (state.uiMode !== normalized) {
+    uiModeSequence++;
     dismissRoamPopover();
     state.playerPrompt = null;
     state.playerPrompts = [];
   }
+  if (state.uiMode === "roam" || normalized === "roam") resetRoamInput();
   state.uiMode = normalized;
   if (mode === "status") state.drawerOpen = true;
   if (state.uiMode === "roam") {
+    focusGameStage();
+    requestAnimationFrame(() => {
+      if (state.view === "world" && state.uiMode === "roam" && el("modal-mask").classList.contains("hidden")) {
+        focusGameStage();
+      }
+    });
     state.dockOpen = false;
     state.drawerOpen = false;
     updateRoamPromptUi();
-    const sid = (state.snap && state.snap.active_space_id) || state.windowSpaceId || "";
-    runAction("player_spawn", { space_id: sid }).then((res) => {
-      applyPlayerInventory(res.inventory);
-      const p = state.snap && state.snap.actors.find((a) => a.actor_id === state.playerId);
-      if (p) scrollToCell(p.x, p.y);
-      renderViewport();
-    }).catch((e) => toast(e.message, true));
+    ensureRoamPlayerSpawn(state.snap?.active_space_id || state.windowSpaceId || "");
   } else if (state.uiMode === "play") {
     state.dockOpen = true;
   }
   if (state.uiMode !== "build") {
-    if (state.drag?.mode === "advanced_build") state.drag = null;
     state.selectedBlueprintId = "";
     state.tool = "select";
     const cancelBtn = el("btn-cancel-brush");
@@ -2873,54 +3269,24 @@ function setBuilderSub(sub) {
   renderViewShell();
 }
 
-function _openPopupOrShareUrl(url, targetName, fallbackSpaceId) {
-  let win = null;
-  try {
-    win = window.open(url, targetName, "width=1240,height=820,resizable=yes,scrollbars=yes");
-  } catch {}
-  if (!win) {
-    try { win = window.open(url, "_blank"); } catch {}
+function standaloneWorldUrl(spaceId = state.view === "world" ? state.windowSpaceId || state.snap?.space?.space_id : "") {
+  const url = new URL(window.location.pathname, window.location.origin);
+  if (spaceId) {
+    url.searchParams.set("space_id", spaceId);
+    url.searchParams.set("view", "world");
+    if (isStoryWorld()) url.searchParams.set("mode", "story");
   }
-  if (win) {
-    try { win.focus(); } catch {}
-    return;
-  }
-  const fullUrl = new URL(url, window.location.origin).href;
-  showModal("↗ 在独立浏览器窗口中打开",
-    '<div style="font-size:12px;color:var(--text);line-height:1.6;margin-bottom:8px;">当前桌面端 / 内嵌容器禁用了脚本弹窗，你可以直接点击下方链接或复制地址到系统浏览器中打开独立窗口：</div>'
-    + '<div style="display:flex;gap:6px;align-items:center;margin-bottom:8px;">'
-    + '<input class="px-inp" id="popout-url-inp" readonly value="' + esc(fullUrl) + '" style="flex:1 1 auto;font-family:var(--px-font);font-size:11px;">'
-    + '<a class="px-btn primary" href="' + esc(fullUrl) + '" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">↗ 尝试新标签打开</a>'
-    + '</div>',
-    [
-      { label: "关闭", onClick: closeModal },
-      {
-        label: "📋 复制独立窗口链接",
-        cls: "primary",
-        onClick: () => {
-          const inp = el("popout-url-inp");
-          if (inp) { inp.select(); inp.setSelectionRange(0, inp.value.length); }
-          if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(fullUrl).then(() => toast("已复制链接，可粘贴到系统浏览器打开")).catch(() => toast("请手动 Ctrl+C 复制链接"));
-          } else {
-            try { document.execCommand("copy"); toast("已复制链接，可粘贴到系统浏览器打开"); } catch { toast("请手动 Ctrl+C 复制链接"); }
-          }
-        },
-      },
-    ], false);
-  if (fallbackSpaceId && state.view !== "world") enterWorld(fallbackSpaceId);
+  if (state.token) url.searchParams.set("token", state.token);
+  return url.href;
 }
 
-function openStandaloneWorld(spaceId) {
-  const params = new URLSearchParams({ space_id: spaceId, view: "world" });
-  if (isStoryWorld()) params.set("mode", "story");
-  const url = withToken(window.location.pathname + "?" + params);
-  _openPopupOrShareUrl(url, "nanami_world_" + String(spaceId || "main"), spaceId);
+function openStandaloneWorld(spaceId, options) {
+  window.MenuBoxes.openNativeWindowDialog(standaloneWorldUrl(spaceId), options);
 }
 
 function setZoom(nextZoom, { manual = true } = {}) {
   if (manual) state.autoFit = false;
-  state.zoom = Math.max(0.5, Math.min(2.0, Math.round(nextZoom * 20) / 20));
+  state.zoom = manual ? Math.max(0.5, Math.min(2.0, Math.round(nextZoom * 20) / 20)) : nextZoom;
   const zv = el("zoom-val");
   if (zv) zv.textContent = Math.round(state.zoom * 100) + "%";
   const fitBtn = el("btn-zoom-fit");
@@ -2932,8 +3298,9 @@ function fitCanvasToViewport({ onlyIfFits = false, silent = false } = {}) {
   const wrap = el("stage-wrap");
   const space = state.snap?.space;
   if (!wrap || !space || state.view !== "world" || state.eyeMode) return;
-  const availW = Math.max(160, wrap.clientWidth - 26);
-  const availH = Math.max(120, wrap.clientHeight - 26);
+  if (wrap.clientWidth <= 26 || wrap.clientHeight <= 26) return;
+  const availW = wrap.clientWidth - 26;
+  const availH = wrap.clientHeight - 26;
   const rawW = Math.max(1, Number(space.width || 12) * TILE);
   const rawH = Math.max(1, Number(space.height || 9) * TILE + spaceTopPad(space));
   if (onlyIfFits && space.space_kind === "town" && (rawW > availW * 1.4 || rawH > availH * 1.4)) {
@@ -2942,7 +3309,7 @@ function fitCanvasToViewport({ onlyIfFits = false, silent = false } = {}) {
     return;
   }
   const ideal = Math.min(availW / rawW, availH / rawH);
-  const clamped = Math.max(0.5, Math.min(1.35, Math.floor(ideal * 20) / 20));
+  const clamped = Math.min(1.35, ideal < 0.5 ? ideal : Math.floor(ideal * 20) / 20);
   state.autoFit = true;
   setZoom(clamped, { manual: false });
   if (!silent) toast("已适配当前视野（" + Math.round(state.zoom * 100) + "%）");
@@ -3053,7 +3420,7 @@ function smoothCenterOnCell(cx, cy, { deadzoneRatio = 0.22, smooth = true } = {}
 }
 
 function switchCameraToActor(actorId, { syncActive = true, forceCenter = false, midpoint = null } = {}) {
-  if (!actorId || !state.snap) return;
+  if (state.uiMode === "roam" || !actorId || !state.snap) return;
   const act = (state.snap.actors || []).find((a) => a.actor_id === actorId && a.actor_status !== "missing");
   if (!act) return;
   const needSwitch = (act.space_id && act.space_id !== state.windowSpaceId)
@@ -3064,10 +3431,13 @@ function switchCameraToActor(actorId, { syncActive = true, forceCenter = false, 
     smoothCenterOnCell(tx, ty, { deadzoneRatio: forceCenter ? 0.05 : 0.22 });
     return;
   }
-  if (state.cinemaSwitching) return;
-  state.cinemaSwitching = true;
-  runAction("set_active_actor", { actor_id: actorId })
-    .then(() => {
+  if (cameraSwitchInFlight) return;
+  const sequence = uiModeSequence;
+  cameraSwitchInFlight = runAction("set_active_actor", { actor_id: actorId }, false)
+    .then((res) => {
+      if (sequence !== uiModeSequence || state.uiMode === "roam") return;
+      if (res.snapshot) applySnapshot(res.snapshot, res.terminal, res.chat_history);
+      if (state.uiMode === "roam") return;
       const updated = (state.snap?.actors || []).find((a) => a.actor_id === actorId);
       if (updated && updated.space_id === state.windowSpaceId) {
         smoothCenterOnCell(updated.x, updated.y, { deadzoneRatio: 0.05 });
@@ -3075,7 +3445,7 @@ function switchCameraToActor(actorId, { syncActive = true, forceCenter = false, 
     })
     .catch(() => {})
     .finally(() => {
-      state.cinemaSwitching = false;
+      cameraSwitchInFlight = null;
     });
 }
 
@@ -3126,12 +3496,22 @@ function enterWorld(spaceId) {
   if (state.cameraMode !== "free" && state.uiMode !== "roam") {
     setCameraMode("free", { userInitiated: true, silent: true });
   }
+  clearCanvasDrag();
   state.selectedEntityId = "";
   state.selectedBlueprintId = "";
   state.windowSpaceId = spaceId;
   state.view = "world";
   renderViewShell();
   runAction(isStoryWorld() ? "get_world_snapshot" : "switch_space", { space_id: spaceId }).then(() => {
+    if (state.view === "world" && state.uiMode === "roam" && !isStoryWorld()) {
+      const p = (state.snap?.actors || []).find((a) => a.actor_id === state.playerId);
+      if (!p || p.space_id !== state.snap?.active_space_id) {
+        ensureRoamPlayerSpawn(state.snap?.active_space_id || spaceId);
+      } else {
+        syncRoamPosition(p);
+        focusGameStage();
+      }
+    }
     requestAnimationFrame(() => {
       if (state.autoFit) fitCanvasToViewport({ onlyIfFits: true, silent: true });
       if (state.cameraMode !== "free" || !isStoryWorld()) focusActiveActor();
@@ -3157,7 +3537,7 @@ function applySnapshot(snap, terminal, chatHistory) {
   }
   const spaceChanged = state.snap?.active_space_id !== snap.active_space_id;
   if (spaceChanged) {
-    state.drag = null;
+    clearCanvasDrag();
     state.hoverCell = null;
     dismissRoamPopover();
     state.playerPrompt = null;
@@ -3171,7 +3551,13 @@ function applySnapshot(snap, terminal, chatHistory) {
   if (state.view === "world") {
     if (snap.isolated_persona) {
       state.storyRealm = snap.realm_space_id;
-      state.uiMode = snap.external_overlay?.view_only ? "play" : "roam";
+      const mode = snap.external_overlay?.view_only ? "play" : "roam";
+      if (state.uiMode !== mode) {
+        uiModeSequence++;
+        clearCanvasDrag();
+        resetRoamInput();
+        state.uiMode = mode;
+      }
       if (enteringStory) state.dockOpen = false;
     }
     state.playerId = snap.player_actor_id || "player_avatar";
@@ -3205,6 +3591,7 @@ function applySnapshot(snap, terminal, chatHistory) {
   if (state.view === "characters" && typeof renderCharManager === "function") {
     renderCharManager({ preserveDraft: true });
   }
+  if (window.MenuBoxes) window.MenuBoxes.notifySnapshotUpdated(snap);
   renderTopbar();
   renderTownNavBar();
   renderTilePalette();
@@ -3254,6 +3641,9 @@ function resolveTileMeta(space, x, y) {
 }
 
 function drawCellTile(ctx, rawTid, x, y, wallRows, px, py, pal, tileSize) {
+  if (window.TerrainRenderer && window.TerrainRenderer.drawRichCellTile(ctx, rawTid, x, y, wallRows, px, py, pal, tileSize, state.tileMap)) {
+    return;
+  }
   const S = tileSize || TILE;
   const sc = S / 48;
   const hasExplicit = Boolean(rawTid && state.tileMap.has(rawTid));
@@ -4358,7 +4748,7 @@ function pdSprite(a, dir, frame, pose, variant) {
 const PD_ANIM = new Map();
 const PD_SPEED = 7.2;
 let PD_LOOP = { moving: false, resting: false };
-const ROAM_POS = { active: false, sid: "", x: 0, y: 0, gx: 0, gy: 0, dir: "down", moving: false, dist: 0, releasedRest: null };
+const ROAM_POS = { active: false, sid: "", x: 0, y: 0, gx: 0, gy: 0, dir: "down", moving: false, dist: 0, releasedRest: null, exitCell: null };
 
 function pdPoseForVerb(verb) {
   const v = String(verb || "");
@@ -4656,17 +5046,25 @@ function canStepElevLocal(sp, x0, y0, x1, y1) {
 function sampleSmoothElev(sp, gx, gy) {
   const elevs = sp && sp.elevations;
   if (!elevs) return 0;
-  const x0 = Math.max(0, Math.floor(gx));
-  const y0 = Math.max(0, Math.floor(gy));
-  const x1 = Math.min(Math.max(0, (sp.width || 1) - 1), x0 + 1);
-  const y1 = Math.min(Math.max(0, (sp.height || 1) - 1), y0 + 1);
-  const fx = Math.max(0, Math.min(1, gx - x0));
-  const fy = Math.max(0, Math.min(1, gy - y0));
-  const e00 = cellElev(sp, x0, y0);
-  const e10 = cellElev(sp, x1, y0);
-  const e01 = cellElev(sp, x0, y1);
-  const e11 = cellElev(sp, x1, y1);
-  return (e00 * (1 - fx) + e10 * fx) * (1 - fy) + (e01 * (1 - fx) + e11 * fx) * fy;
+  const cx = Math.max(0, Math.min(Math.max(0, (sp.width || 1) - 1), Math.round(gx)));
+  const cy = Math.max(0, Math.min(Math.max(0, (sp.height || 1) - 1), Math.round(gy)));
+  const base = cellElev(sp, cx, cy);
+  let delta = 0;
+  const dx = gx - cx;
+  if (Math.abs(dx) > 0.0001) {
+    const nx = dx > 0 ? cx + 1 : cx - 1;
+    if (nx >= 0 && nx < (sp.width || 1) && canStepElevLocal(sp, cx, cy, nx, cy)) {
+      delta += (cellElev(sp, nx, cy) - base) * Math.min(0.5, Math.abs(dx));
+    }
+  }
+  const dy = gy - cy;
+  if (Math.abs(dy) > 0.0001) {
+    const ny = dy > 0 ? cy + 1 : cy - 1;
+    if (ny >= 0 && ny < (sp.height || 1) && canStepElevLocal(sp, cx, cy, cx, ny)) {
+      delta += (cellElev(sp, cx, ny) - base) * Math.min(0.5, Math.abs(dy));
+    }
+  }
+  return base + delta;
 }
 
 const reliefTopPadding = new WeakMap();
@@ -4872,9 +5270,16 @@ function drawProjectedTerrain(ctx, space, palette, ambientArt) {
       AmbientFX.capture(ambientArt, grid, x, y, px, py, cliffStyle === "waterfall" ? faceHeight : 0, southStair);
       if (faceHeight) {
         drawCliffFace(ctx, px, py + TILE, faceHeight, cliffStyle, tile);
-        if (southStair) drawStairTreads(ctx, px + 6, py + TILE, TILE - 12, faceHeight, "ns", southStair);
+        if (southStair) {
+          if (!window.TerrainRenderer || !window.TerrainRenderer.drawEnhancedStairFace(ctx, grid, x, y, px, py + TILE, faceHeight, southStair, TILE)) {
+            drawStairTreads(ctx, px + 6, py + TILE, TILE - 12, faceHeight, "ns", southStair);
+          }
+        }
       }
       drawCellTile(ctx, custom ? tid : "", x, y, wallRows, px, py, palette, TILE);
+      if (window.TerrainRenderer) {
+        window.TerrainRenderer.drawAutotileBlend(ctx, space, grid, x, y, px, py, TILE);
+      }
 
       if (tid === "water" || PAVED_TOP_TILES.has(tid)) {
         const water = tid === "water";
@@ -4903,20 +5308,24 @@ function drawProjectedTerrain(ctx, space, palette, ambientArt) {
         if (hasFace) ctx.fillRect(px, py + TILE - 2, TILE, 2);
       }
       const stairStyle = stairStyleFor(space, key, tid);
-      if (stair === "ns" || stair === "both") drawStairTreads(ctx, px + 6, py, TILE - 12, TILE, "ns", stairStyle);
-      else {
-        const northStair = level > (north?.level || 0) && stairBetween(space, tile, north, "ns");
-        if (northStair) drawStairTreads(ctx, px + 6, py, TILE - 12, 14, "ns", northStair);
-        if (southStair && hasFace) drawStairTreads(ctx, px + 6, py + TILE - 14, TILE - 12, 14, "ns", southStair);
-      }
-      if (stair === "ew") drawStairTreads(ctx, px, py + 6, TILE, TILE - 12, "ew", stairStyle);
-      else {
-        const westStair = level > (west?.level || 0) && stairBetween(space, tile, west, "ew");
-        const eastStair = level > (east?.level || 0) && stairBetween(space, tile, east, "ew");
-        if (stair === "both" || westStair) drawStairTreads(ctx, px, py + 6, stair === "both" ? 6 : 14, TILE - 12, "ew", westStair || stairStyle);
-        if (stair === "both" || eastStair) {
-          const width = stair === "both" ? 6 : 14;
-          drawStairTreads(ctx, px + TILE - width, py + 6, width, TILE - 12, "ew", eastStair || stairStyle);
+      if (window.TerrainRenderer && typeof window.TerrainRenderer.drawEnhancedStairTop === "function") {
+        window.TerrainRenderer.drawEnhancedStairTop(ctx, grid, x, y, px, py, stairStyle, TILE);
+      } else {
+        if (stair === "ns" || stair === "both") drawStairTreads(ctx, px + 6, py, TILE - 12, TILE, "ns", stairStyle);
+        else {
+          const northStair = level > (north?.level || 0) && stairBetween(space, tile, north, "ns");
+          if (northStair) drawStairTreads(ctx, px + 6, py, TILE - 12, 14, "ns", northStair);
+          if (southStair && hasFace) drawStairTreads(ctx, px + 6, py + TILE - 14, TILE - 12, 14, "ns", southStair);
+        }
+        if (stair === "ew") drawStairTreads(ctx, px, py + 6, TILE, TILE - 12, "ew", stairStyle);
+        else {
+          const westStair = level > (west?.level || 0) && stairBetween(space, tile, west, "ew");
+          const eastStair = level > (east?.level || 0) && stairBetween(space, tile, east, "ew");
+          if (stair === "both" || westStair) drawStairTreads(ctx, px, py + 6, stair === "both" ? 6 : 14, TILE - 12, "ew", westStair || stairStyle);
+          if (stair === "both" || eastStair) {
+            const width = stair === "both" ? 6 : 14;
+            drawStairTreads(ctx, px + TILE - width, py + 6, width, TILE - 12, "ew", eastStair || stairStyle);
+          }
         }
       }
     }
@@ -5341,6 +5750,10 @@ function renderViewport() {
     const warmWindow = lighting.period === "night" || lighting.period === "dusk";
     const isTownHub = space.space_kind === "town";
     for (const b of buildingsList) {
+      if (isTownHub && window.TerrainRenderer) {
+        window.TerrainRenderer.drawEnhancedTownBuilding(octx, b, space, lighting, TILE, topEdge, W, H, tileTopY);
+        continue;
+      }
       const bx = Number(b.x || 0) * TILE;
       const by = tileTopY(space, Number(b.x || 0), Number(b.y || 0));
       const bw = Math.max(1, Number(b.w || 1)) * TILE;
@@ -5483,8 +5896,16 @@ function renderViewport() {
       const dw = item.fw * TILE;
       const dh = item.fh * TILE;
       drawEntityBase(ctx, ent, space, pal, dx, dy, dw, dh);
-      const frame = chooseEntityFrame(ent);
-      drawSprite(ctx, ent.sprite || {}, frame, pal, dx, dy, dw, dh, ent.name, pal.terminal.accent);
+      const atlasDrawn = window.TerrainRenderer
+        ? window.TerrainRenderer.drawAtlasEntityIfMatched(ctx, ent, space, lighting, dx, dy, dw, dh, TILE)
+        : false;
+      if (!atlasDrawn) {
+        if (window.TerrainRenderer && Number(ent.z) >= 0) {
+          window.TerrainRenderer.drawPixelEllipseShadow(ctx, dx + dw / 2, dy + dh - 4, Math.max(8, dw * 0.40), Math.max(3, Math.min(8, dh * 0.14)), 0.24);
+        }
+        const frame = chooseEntityFrame(ent);
+        drawSprite(ctx, ent.sprite || {}, frame, pal, dx, dy, dw, dh, ent.name, pal.terminal.accent);
+      }
       AmbientFX.entity(ctx, ent, dx + dw / 2, dy + Math.min(dh * .38, TILE * .54),
         AmbientFX.visibleAt(visAlphaGrid, space, ent.x, ent.y + item.fh - 1), nowMs);
       if (state.uiMode !== "roam" && ent.entity_id === state.selectedEntityId) {
@@ -5594,8 +6015,12 @@ function renderViewport() {
             ctx.stroke();
             ctx.restore();
           }
-          ctx.fillStyle = "rgba(0,0,0,0.28)";
-          ctx.fillRect(Math.round(gx * TILE + 8), Math.round((gy + 1) * TILE - 6 - actLift), TILE - 16, 5);
+          if (window.TerrainRenderer) {
+            window.TerrainRenderer.drawPixelEllipseShadow(ctx, gx * TILE + TILE / 2, (gy + 1) * TILE - 4 - actLift, TILE * 0.34, 4, 0.30);
+          } else {
+            ctx.fillStyle = "rgba(0,0,0,0.28)";
+            ctx.fillRect(Math.round(gx * TILE + 8), Math.round((gy + 1) * TILE - 6 - actLift), TILE - 16, 5);
+          }
           drawBody(() => ctx.drawImage(cv, dx, dy, dw, dh));
         }
       } else if (useStandee) {
@@ -5706,6 +6131,9 @@ function renderViewport() {
 
   // 4. Continuous time-of-day tint, local lights and room visibility.
   AmbientFX.lighting(ctx, snap, art, visAlphaGrid, W, canvasH, topEdge, nowMs);
+  if (window.TerrainRenderer) {
+    window.TerrainRenderer.drawAtmosphericLayer(ctx, snap, space, lighting, TILE, W, canvasH, topEdge, tileTopY);
+  }
   if (visAlphaGrid) {
     for (let y = 0; y < rows; y++) {
       for (let x = 0; x < cols; x++) {
@@ -5982,6 +6410,7 @@ function renderTownNavBar() {
   }
 
   bar.classList.toggle("hidden", bar.childElementCount === 0);
+  if (window.MenuBoxes) window.MenuBoxes.syncTownNavToggleVisibility();
 }
 
 function minimapViewport(space, wrap, canvas) {
@@ -6082,7 +6511,7 @@ function renderTownMinimap() {
 function renderWorldHub() {
   const snap = state.snap;
   const grid = el("world-card-grid");
-  if (!grid || !snap || state.view !== "hub") return;
+  if (!grid || !snap || (state.view !== "hub" && state.view !== "characters")) return;
 
   const spaces = snap.spaces || [];
   const childrenByParent = new Map();
@@ -6134,11 +6563,21 @@ function renderWorldHub() {
 
     const card = document.createElement("div");
     card.className = "world-card" + (isActive ? " active-world" : "");
+    card.onmouseenter = () => {
+      if (!window.TitleStage) return;
+      const pid = String(sp.palette_id || "");
+      if (pid === "midnight_handheld") window.TitleStage.setPreviewMood({ period: "night", weather: "clear" });
+      else if (pid === "cyber_pastel") window.TitleStage.setPreviewMood({ period: "dusk", weather: "sakura" });
+      else window.TitleStage.setPreviewMood(null);
+    };
+    card.onmouseleave = () => {
+      if (window.TitleStage) window.TitleStage.setPreviewMood(null);
+    };
 
     const head = document.createElement("div");
     head.className = "world-card-head";
     head.innerHTML =
-      '<div class="world-card-title">' + (sp.space_kind === "town" ? "🏘️ " : "") + esc(sp.name) + (isActive ? ' <span style="color:var(--accent);font-size:11px;">[当前]</span>' : "") + "</div>"
+      '<div class="world-card-title">' + esc(sp.name) + (isActive ? ' <span style="color:#a8503f;font-size:11px;">[当前]</span>' : "") + "</div>"
       + '<span class="world-card-id">' + esc(sp.space_id) + "</span>";
     card.appendChild(head);
 
@@ -6157,26 +6596,25 @@ function renderWorldHub() {
     meta.className = "world-card-meta";
     meta.innerHTML =
       '<span class="pill">' + Number(sp.width || 12) + "×" + Number(sp.height || 9) + "</span>"
-      + (childList.length ? ('<span class="pill" style="color:var(--accent-2);">🏠 ' + childList.length + " 栋建筑</span>") : "")
-      + '<span class="pill">🪑 ' + entCnt + " 件物品</span>"
-      + '<span class="pill" style="color:' + (realmActorNames.length ? "var(--ok)" : "var(--muted)") + '">👤 ' + esc(actNames) + "</span>";
+      + (childList.length ? ('<span class="pill">' + childList.length + " 栋建筑</span>") : "")
+      + '<span class="pill">' + entCnt + " 件物品</span>"
+      + '<span class="pill">' + esc(actNames) + "</span>";
     card.appendChild(meta);
 
     const desc = document.createElement("div");
     desc.className = "world-card-desc";
-    desc.textContent = sp.ambient_phrase || "一个安静待布置的小世界。";
-    card.appendChild(desc);
+    desc.textContent = sp.ambient_phrase || "";
+    if (desc.textContent) card.appendChild(desc);
 
     if (childList.length) {
       const bWrap = document.createElement("div");
       bWrap.className = "hub-bldg-list";
       for (const c of childList) {
-        const bMeta = (sp.buildings || []).find((b) => b.interior_space_id === c.space_id) || {};
         const tag = document.createElement("button");
         tag.type = "button";
         tag.className = "hub-bldg-pill";
-        tag.textContent = (bMeta.icon || "🏠") + " " + c.name;
-        tag.title = "直接进入「" + c.name + "」室内";
+        tag.textContent = c.name;
+        tag.title = "进入「" + c.name + "」";
         tag.onclick = () => enterWorld(c.space_id);
         bWrap.appendChild(tag);
       }
@@ -6188,19 +6626,19 @@ function renderWorldHub() {
 
     const btnEnter = document.createElement("button");
     btnEnter.className = "px-btn primary";
-    btnEnter.textContent = "▶ 进入世界";
+    btnEnter.textContent = "进入世界";
     btnEnter.onclick = () => enterWorld(sp.space_id);
     acts.appendChild(btnEnter);
 
     const btnWin = document.createElement("button");
     btnWin.className = "px-btn";
-    btnWin.textContent = "↗ 独立窗口";
+    btnWin.textContent = "独立窗口";
     btnWin.onclick = () => openStandaloneWorld(sp.space_id);
     acts.appendChild(btnWin);
 
     const btnDel = document.createElement("button");
     btnDel.className = "px-btn danger";
-    btnDel.textContent = "🗑 删除";
+    btnDel.textContent = "删除";
     btnDel.style.marginLeft = "auto";
     if (topSpaces.length <= 1) {
       btnDel.disabled = true;
@@ -7802,6 +8240,33 @@ function setupCanvasEvents(interact, talk) {
   const canvas = el("world-canvas");
   setupAdvancedBuildCanvas(canvas);
 
+  const cancelDrag = () => {
+    if (clearCanvasDrag()) renderViewport();
+  };
+  window.addEventListener("blur", cancelDrag);
+  window.addEventListener("pointercancel", (ev) => {
+    if (state.drag?.pointer == null || state.drag.pointer === ev.pointerId) cancelDrag();
+  });
+  window.addEventListener("mouseup", () => {
+    if (state.drag && state.drag.mode !== "advanced_build") cancelDrag();
+  });
+  window.addEventListener("pointermove", (ev) => {
+    // 若鼠标键已全部松开（例如在 iframe 外松开中键/左键导致漏掉 mouseup），自动清理残留拖拽状态，防止锁死漫游循环
+    if (state.drag && state.drag.mode !== "advanced_build" && ev.buttons === 0) cancelDrag();
+  });
+  document.addEventListener("mousedown", (ev) => {
+    // 阻止 Windows Chromium/WebView2 在舞台区域中键按下触发原生“四向自动滚动”模式
+    if (ev.button === 1 && state.view === "world" && el("modal-mask").classList.contains("hidden")
+        && el("stage-shell")?.contains(ev.target)) {
+      ev.preventDefault();
+    }
+  }, { capture: true });
+  window.addEventListener("auxclick", (ev) => {
+    if (ev.button === 1 && state.view === "world" && el("stage-shell")?.contains(ev.target)) {
+      ev.preventDefault();
+    }
+  });
+
   const commitTileStroke = (drag) => {
     if (!state.snap || !drag) return;
     if (drag.mode === "paint" && drag.cells && drag.cells.size > 0) {
@@ -7835,6 +8300,10 @@ function setupCanvasEvents(interact, talk) {
 
   canvas.addEventListener("mousemove", (ev) => {
     if (!state.snap) return;
+    if (state.drag && state.drag.mode !== "advanced_build" && ev.buttons === 0) {
+      clearCanvasDrag();
+      renderViewport();
+    }
     if (state.drag && state.drag.mode === "pan") {
       const wrap = el("stage-wrap");
       const dx = ev.clientX - state.drag.startX;
@@ -7897,9 +8366,15 @@ function setupCanvasEvents(interact, talk) {
   canvas.addEventListener("mousedown", (ev) => {
     if (!state.snap) return;
     if (ev.button === 1) {
+      ev.preventDefault();
+      // 漫游模式下镜头自动跟随主控，禁用中键拖拽画布，防止状态残留导致漫游冻结
+      if (state.uiMode === "roam") {
+        clearCanvasDrag();
+        focusGameStage();
+        return;
+      }
       const wrap = el("stage-wrap");
       if (wrap) {
-        ev.preventDefault();
         state.drag = { mode: "pan", startX: ev.clientX, startY: ev.clientY, scrollL: wrap.scrollLeft, scrollT: wrap.scrollTop, moved: true };
       }
       return;
@@ -8118,6 +8593,7 @@ function closeModal() {
   state.externalOverlayContext = null;
   el("modal-mask").classList.add("hidden");
   state.inventoryPanel = null;
+  if (state.view === "world" && state.uiMode === "roam") focusGameStage();
 }
 
 function applyEntityDelta(changes) {
@@ -8375,59 +8851,141 @@ function renderInventoryModal() {
   const chestRows = new Map((chest?.items || []).map((item) => [item.slot, item]));
   const item = (panel.side === "chest" ? chestRows : packRows).get(panel.slot);
   const showCatalog = !chest && !panel.recipient;
-  const pane = (label, id, details = "") => '<section class="inventory-pane"><h3>' + esc(label)
-    + '</h3><div class="inventory-grid" id="' + id + '"></div>' + details + "</section>";
-  const details = '<div class="inventory-detail" id="inv-detail"></div><div class="inventory-actions" id="inv-actions"></div>';
-  const body = '<div class="inventory-panes' + (showCatalog ? " with-catalog" : "") + '">'
-    + pane("背包 · " + inv.items.length + "/" + inv.capacity, "inv-pack", showCatalog ? details : "")
-    + (chest ? pane(chest.name + " · " + chest.items.length + "/" + chest.capacity, "inv-chest") : "")
-    + (showCatalog ? '<section class="inventory-pane inventory-catalog"><h3>素材库</h3>'
+  const chestCols = chest ? Math.max(4, Math.min(8, Number(chest.capacity || 4))) : 8;
+
+  const inspectorHtml =
+    '<div class="inv-inspector-card" id="inv-inspector-card">'
+    + '<div class="inv-inspector-thumb" id="inv-inspector-thumb"></div>'
+    + '<div class="inv-inspector-meta">'
+    + '<div class="inv-inspector-title" id="inv-inspector-title"></div>'
+    + '<div class="inventory-detail" id="inv-detail"></div>'
+    + '<div class="inv-inspector-tags" id="inv-inspector-tags"></div>'
+    + "</div>"
+    + '<div class="inventory-actions inv-inspector-actions" id="inv-actions"></div>'
+    + "</div>";
+
+  const chestSectionHtml = chest
+    ? '<section class="inventory-pane inv-section inv-section-chest">'
+      + '<div class="inv-section-head">'
+      + '<div class="inv-section-title-group">'
+      + '<span class="inv-chest-thumb" id="inv-chest-thumb"></span>'
+      + '<h3>' + esc(chest.name) + "</h3>"
+      + '<span class="inv-cap-badge">' + chest.items.length + " / " + chest.capacity + "</span>"
+      + "</div>"
+      + '<div class="inv-chest-perm" id="inv-chest-perm"></div>'
+      + "</div>"
+      + '<div class="inv-grid-wrap inv-chest-grid-wrap">'
+      + '<div class="inventory-grid inv-chest-grid" id="inv-chest" style="--inv-cols:' + chestCols + '"></div>'
+      + "</div>"
+      + "</section>"
+    : "";
+
+  const packSectionHtml =
+    '<section class="inventory-pane inv-section inv-section-pack">'
+    + '<div class="inv-section-head">'
+    + '<div class="inv-section-title-group">'
+    + "<h3>随身背包</h3>"
+    + '<span class="inv-cap-badge">' + inv.items.length + " / " + inv.capacity + "</span>"
+    + "</div>"
+    + '<span class="inv-section-hint">'
+    + (chest ? "拖拽或双击可快速存取" : (panel.recipient ? "选中物品后点击赠送" : "前 8 格为快捷栏 · 可拖拽换位"))
+    + "</span>"
+    + "</div>"
+    + '<div class="inv-grid-wrap">'
+    + '<div class="inventory-grid inv-pack-grid" id="inv-pack"></div>'
+    + "</div>"
+    + (showCatalog ? inspectorHtml : "")
+    + "</section>";
+
+  const catalogSectionHtml = showCatalog
+    ? '<section class="inventory-pane inv-section inventory-catalog">'
+      + '<div class="inv-section-head"><div class="inv-section-title-group"><h3>素材库</h3></div></div>'
       + '<input type="search" class="px-inp inventory-catalog-search" id="inv-catalog-search" aria-label="搜索可携带素材" placeholder="搜索可携带素材">'
       + '<div class="bp-grid inventory-catalog-grid" id="inv-catalog-grid"></div>'
       + '<div class="inventory-catalog-footer"><span class="muted" id="inv-catalog-description"></span>'
-      + '<button type="button" class="px-btn primary" id="inv-catalog-claim">领取到背包</button></div></section>' : "")
-    + "</div>" + (showCatalog ? "" : details)
-    + ((inv.room_keys || []).length ? '<section class="inventory-pane"><h3>房间钥匙</h3><div id="inv-room-keys"></div></section>' : "")
-    + '<div id="inv-extra"></div>';
+      + '<button type="button" class="px-btn primary" id="inv-catalog-claim">领取到背包</button></div></section>'
+    : "";
+
+  const body = (chest
+    ? '<div class="inv-chest-layout">' + chestSectionHtml + inspectorHtml + packSectionHtml + "</div>"
+    : '<div class="inventory-panes' + (showCatalog ? " with-catalog" : " inv-single-layout") + '">'
+      + packSectionHtml
+      + catalogSectionHtml
+      + "</div>" + (showCatalog ? "" : inspectorHtml))
+    + ((inv.room_keys || []).length
+      ? '<section class="inventory-pane inv-section inv-keys-section"><div class="inv-section-head"><div class="inv-section-title-group"><h3>房间钥匙</h3><span class="inv-cap-badge">' + inv.room_keys.length + '</span></div></div><div class="inv-keys-row" id="inv-room-keys"></div></section>'
+      : "")
+    + '<div class="inv-extra-wrap" id="inv-extra"></div>';
+
   showModal(panel.recipient ? "赠礼给 " + panel.recipient.name : (chest ? chest.name : "主控背包"), body, [
     { label: "关闭", onClick: closeModal },
   ]);
+  const modalCard = el("modal-card");
+  if (showCatalog) {
+    modalCard.classList.add("inventory-catalog-modal");
+    renderInventoryCatalog(panel, inv);
+  } else if (chest) {
+    modalCard.classList.add("inventory-chest-modal");
+  } else {
+    modalCard.classList.add("inventory-gift-modal");
+  }
+
+  if (chest) {
+    const chestEnt = (state.snap?.entities || []).find((e) => e.entity_id === chest.entity_id);
+    const chestThumb = el("inv-chest-thumb");
+    if (chestThumb && chestEnt) {
+      chestThumb.appendChild(makeThumbCanvas({ ...chestEnt, sprite: itemSprite(chestEnt) }, state.snap.palette, chooseEntityFrame(chestEnt)));
+    } else if (chestThumb) {
+      chestThumb.classList.add("hidden");
+    }
+  }
+
   for (const key of inv.room_keys || []) {
     const button = document.createElement("button");
-    button.className = "px-btn";
-    button.textContent = "🔑 " + key.name;
+    button.type = "button";
+    button.className = "px-btn inv-key-btn";
+    button.innerHTML = pxSvg("key", true) + "<span>" + esc(key.name) + "</span>";
     button.onclick = () => openRoomKeyLoan(inv.actor_id, key);
     el("inv-room-keys").appendChild(button);
   }
-  if (showCatalog) {
-    el("modal-card").classList.add("inventory-catalog-modal");
-    renderInventoryCatalog(panel, inv);
-  }
 
-  const addButton = (parent, label, onClick) => {
+  const addButton = (parent, label, onClick, cls = "") => {
     const button = document.createElement("button");
     button.type = "button";
-    button.className = "px-btn";
+    button.className = "px-btn" + (cls ? " " + cls : "");
     button.textContent = label;
     button.onclick = onClick;
     parent.appendChild(button);
+    return button;
   };
   const fillGrid = (id, rows, capacity, side) => {
     const grid = el(id);
     for (let i = 0; i < capacity; i++) {
       const entry = rows.get(i);
       const button = inventorySlot(entry, i, panel.slot === i && panel.side === side, side === "pack" && i < 8);
+      if (side === "pack" && i < 8) button.classList.add("is-hotbar-slot");
+      if (entry) button.classList.add("has-item");
       button.onclick = () => {
         panel.slot = i;
         panel.side = side;
         renderInventoryModal();
       };
+      if (chest && entry && !panel.recipient) {
+        button.ondblclick = () => {
+          void inventoryCommand(side === "chest" ? "withdraw" : "deposit", { entity_id: entry.entity_id });
+        };
+      }
       if (!panel.recipient) {
         button.draggable = Boolean(entry);
         button.ondragstart = (event) => event.dataTransfer.setData("text/plain", side + ":" + i);
-        button.ondragover = (event) => event.preventDefault();
+        button.ondragover = (event) => {
+          event.preventDefault();
+          button.classList.add("drag-over");
+        };
+        button.ondragleave = () => button.classList.remove("drag-over");
         button.ondrop = (event) => {
           event.preventDefault();
+          button.classList.remove("drag-over");
           const [from, index] = event.dataTransfer.getData("text/plain").split(":");
           const dragged = (from === "chest" ? chestRows : packRows).get(Number(index));
           if (!dragged || !["pack", "chest"].includes(from)) return;
@@ -8443,45 +9001,70 @@ function renderInventoryModal() {
   };
   fillGrid("inv-pack", packRows, inv.capacity, "pack");
   if (chest) fillGrid("inv-chest", chestRows, chest.capacity, "chest");
+
+  const thumbHost = el("inv-inspector-thumb");
+  const titleEl = el("inv-inspector-title");
   const detail = el("inv-detail");
-  detail.textContent = item ? [item.name, item.brief, ...item.tags].filter(Boolean).join(" · ") : "选择一个物品";
+  const tagsEl = el("inv-inspector-tags");
+  if (item) {
+    thumbHost.appendChild(makeThumbCanvas({ ...item, sprite: itemSprite(item) }, state.snap.palette, chooseEntityFrame(item)));
+    thumbHost.classList.add("has-item");
+    titleEl.textContent = item.name || "未命名物品";
+    detail.textContent = item.brief || (panel.side === "chest" ? "存放在箱子中的物品" : "随身携带的物品");
+    for (const tag of (item.tags || []).filter(Boolean)) {
+      const chip = document.createElement("span");
+      chip.className = "inv-tag-chip";
+      chip.textContent = tag;
+      tagsEl.appendChild(chip);
+    }
+  } else {
+    thumbHost.innerHTML = '<span class="inv-thumb-empty">空</span>';
+    titleEl.textContent = "未选中物品";
+    detail.textContent = chest ? "点击格子查看详情，或直接拖拽/双击存取" : "点击背包中的格子查看与操作";
+  }
+
   const actions = el("inv-actions");
   if (item && panel.recipient) {
     addButton(actions, "赠送「" + item.name + "」", () => inventoryCommand("gift", {
       entity_id: item.entity_id, recipient_id: panel.recipient.actor_id,
-    }));
+    }), "primary");
   } else if (item && panel.side === "chest") {
-    addButton(actions, "取出", () => inventoryCommand("withdraw", { entity_id: item.entity_id }));
+    addButton(actions, "取出到背包", () => inventoryCommand("withdraw", { entity_id: item.entity_id }), "primary");
   } else if (item) {
+    if (chest) addButton(actions, "存入箱子", () => inventoryCommand("deposit", { entity_id: item.entity_id }), "primary");
     for (const act of item.actions) {
-      addButton(actions, act.label, () => inventoryCommand("use", { entity_id: item.entity_id, verb: act.verb }));
+      addButton(actions, act.label, () => inventoryCommand("use", { entity_id: item.entity_id, verb: act.verb }), !chest ? "primary" : "");
     }
     addButton(actions, "放到面前", () => inventoryCommand("place", { entity_id: item.entity_id }));
-    if (chest) addButton(actions, "存入箱子", () => inventoryCommand("deposit", { entity_id: item.entity_id }));
   }
   if (panel.recipient) return;
-  const extra = el("inv-extra");
+
   if (chest) {
-    const row = document.createElement("div");
-    row.className = "field inventory-actions";
+    const permHost = el("inv-chest-perm");
     const owners = document.createElement("select");
-    owners.className = "px-sel";
+    owners.className = "px-sel inv-perm-sel";
     owners.setAttribute("aria-label", "箱子使用权限");
     owners.add(new Option("公共箱", ""));
     for (const actor of state.snap.actors.filter((entry) => entry.space_id === state.snap.space.space_id)) {
       owners.add(new Option(actor.name + "的私有箱", actor.actor_id));
     }
     owners.value = chest.owner_actor_id;
-    row.appendChild(owners);
-    addButton(row, "设置权限", () => inventoryCommand("assign_chest", { owner_id: owners.value }));
-    extra.appendChild(row);
+    permHost.appendChild(owners);
+    addButton(permHost, "设权限", () => inventoryCommand("assign_chest", { owner_id: owners.value }));
   }
+
+  const extra = el("inv-extra");
   for (const offer of inv.offers || []) {
     const row = document.createElement("div");
-    row.className = "field inventory-actions";
-    row.append(offer.giver_name + "想送你「" + offer.item_name + "」。");
-    addButton(row, "收下", () => inventoryCommand("accept_gift", { offer_id: offer.offer_id }));
-    addButton(row, "婉拒", () => inventoryCommand("decline_gift", { offer_id: offer.offer_id }));
+    row.className = "inv-offer-card";
+    const text = document.createElement("span");
+    text.className = "inv-offer-text";
+    text.textContent = offer.giver_name + "想送你「" + offer.item_name + "」";
+    const btns = document.createElement("div");
+    btns.className = "inventory-actions";
+    addButton(btns, "收下", () => inventoryCommand("accept_gift", { offer_id: offer.offer_id }), "primary");
+    addButton(btns, "婉拒", () => inventoryCommand("decline_gift", { offer_id: offer.offer_id }));
+    row.append(text, btns);
     extra.appendChild(row);
   }
 }
@@ -10843,13 +11426,16 @@ function cmRedrawAppearance() {
   const hasCustom = Boolean(cf && Array.isArray(cf.down) && cf.down.length >= 16);
   const dimTxt = hasCustom ? ((cf.down[0] ? cf.down[0].length : (cf.w || 16)) + "×" + cf.down.length) : "";
   if (el("cm-ap-mode-badge")) {
-    el("cm-ap-mode-badge").textContent = hasCustom ? ("✨ 精绘 " + dimTxt) : "🧩 基础模板";
+    el("cm-ap-mode-badge").textContent = hasCustom ? ("精绘 " + dimTxt) : "基础模板";
   }
   if (el("btn-cm-ap-clear")) el("btn-cm-ap-clear").classList.toggle("hidden", !hasCustom);
   if (el("cm-ap-dirty")) el("cm-ap-dirty").classList.toggle("hidden", !state.cmAppearanceDirty);
   if (el("btn-cm-ap-reset")) el("btn-cm-ap-reset").classList.toggle("hidden", !state.cmAppearanceDirty);
   paintDollAppearancePreviews("cm-pv-", state.cmDraft);
   paintDollPreviewCanvas(el("cm-hero-canvas"), state.cmDraft, "down", false, 0);
+  if (window.TitleStage && state.cmActorId) {
+    window.TitleStage.updateDraftAppearance(state.cmActorId, state.cmDraft);
+  }
 }
 
 function openCharManager(preferredActorId = "", preferredRealmId = "") {
@@ -10857,10 +11443,14 @@ function openCharManager(preferredActorId = "", preferredRealmId = "") {
   state.cmAppearanceDirty = false;
   if (preferredActorId) state.cmActorId = preferredActorId;
   state.cmRealmId = preferredRealmId || "__default__";
-  renderViewShell();
-  if (state.snap) {
-    renderCharManager({ preserveDraft: false });
-    if (state.cmTab === "relations") void loadCharManagerRelations(true);
+  if (window.MenuBoxes && window.MenuBoxes.getActivePanel() !== "characters") {
+    window.MenuBoxes.openPanel("characters");
+  } else {
+    renderViewShell();
+    if (state.snap) {
+      renderCharManager({ preserveDraft: false });
+      if (state.cmTab === "relations") void loadCharManagerRelations(true);
+    }
   }
   runAction("get_world_snapshot", {})
     .then(() => {
@@ -10891,10 +11481,10 @@ function renderCharManager({ preserveDraft = true } = {}) {
       const pCreate = document.createElement("div");
       pCreate.className = "cm-actor-row";
       pCreate.title = "点击创建主控角色并自定义皮肤";
-      pCreate.innerHTML = '<div style="width:34px;height:44px;display:flex;align-items:center;justify-content:center;border:1px dashed #7cd4ff;color:#7cd4ff;font-size:15px;flex:0 0 auto;">🎮</div>'
+      pCreate.innerHTML = '<div style="width:34px;height:44px;display:flex;align-items:center;justify-content:center;border:1px dashed #8c6744;color:#5e3a22;font-size:11px;font-weight:700;flex:0 0 auto;">主控</div>'
         + '<div style="flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px;">'
-        + '<div style="display:flex;align-items:center;gap:5px;"><b style="font-size:12px;color:#7cd4ff;">主控角色（你）</b></div>'
-        + '<div style="font-size:10px;color:var(--muted);">点击创建并自定义皮肤</div>'
+        + '<div style="display:flex;align-items:center;gap:5px;"><b style="font-size:12px;">主控角色（你）</b></div>'
+        + '<div style="font-size:10px;color:var(--parchment-muted);">点击创建主控外观</div>'
         + "</div>";
       pCreate.onclick = () => {
         confirmDiscardCmDraft(() => {
@@ -10904,6 +11494,7 @@ function renderCharManager({ preserveDraft = true } = {}) {
               if (res && res.player) {
                 state.cmActorId = res.player.actor_id;
                 state.cmTab = "appearance";
+                if (window.TitleStage) window.TitleStage.triggerActorArrival(res.player);
               }
               renderCharManager({ preserveDraft: false });
               toast("已创建主控角色，可开始自定义皮肤");
@@ -10937,10 +11528,10 @@ function renderCharManager({ preserveDraft = true } = {}) {
         const isActPlayer = Boolean(act.is_player);
         meta.innerHTML = '<div style="display:flex;align-items:center;gap:5px;"><b style="font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'
           + esc(act.name) + '</b>'
-          + (isActPlayer ? '<span class="pill" style="font-size:9px;padding:0 4px;color:#7cd4ff;border-color:#7cd4ff;">主控</span>' : '')
+          + (isActPlayer ? '<span class="pill" style="font-size:9px;padding:0 4px;">主控</span>' : '')
           + '</div>'
-          + '<div style="font-size:10px;color:var(--muted);font-family:var(--px-font);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'
-          + (isActPlayer ? '🎮 主控小人 · 全世界同步' : ('🌍 ' + esc(realmTitle) + ' · ' + esc(styleLbl))) + '</div>';
+          + '<div style="font-size:10px;color:var(--parchment-muted);font-family:var(--px-font);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'
+          + (isActPlayer ? '主控小人 · 全世界同步' : (esc(realmTitle) + ' · ' + esc(styleLbl))) + '</div>';
         row.append(thumb, meta);
         row.onclick = () => {
           if (act.actor_id === state.cmActorId) return;
@@ -10950,6 +11541,7 @@ function renderCharManager({ preserveDraft = true } = {}) {
             state.cmRealmId = resolveActorRealmId(act, state.snap) || (topRealms[0] && topRealms[0].space_id) || "room_default";
             state.cmRelations = null;
             renderCharManager({ preserveDraft: false });
+            if (window.MenuBoxes) window.MenuBoxes.syncSelectedActorToStage(false);
             if (state.cmTab === "relations" && !act.is_player) void loadCharManagerRelations(true);
           });
         };
@@ -10979,7 +11571,7 @@ function renderCharManager({ preserveDraft = true } = {}) {
       bAdd.type = "button";
       bAdd.className = "px-btn primary";
       bAdd.style.cssText = "padding:1px 6px;font-size:10px;flex:0 0 auto;";
-      bAdd.textContent = "➕ 导入";
+      bAdd.textContent = "导入";
       bAdd.onclick = () => {
         bAdd.disabled = true;
         const targetSid = (state.cmRealmId && realmById.has(state.cmRealmId) ? state.cmRealmId : "")
@@ -11007,6 +11599,10 @@ function renderCharManager({ preserveDraft = true } = {}) {
                 });
               } catch (_err) { /* ignore fallback */ }
             }
+            if (window.TitleStage) {
+              const latestAct = (state.snap?.actors || []).find((a) => a.actor_id === newAct.actor_id) || newAct;
+              window.TitleStage.triggerActorArrival(latestAct);
+            }
           }
           renderCharManager({ preserveDraft: false });
           if (state.cmTab === "relations") void loadCharManagerRelations(true);
@@ -11033,9 +11629,9 @@ function renderCharManager({ preserveDraft = true } = {}) {
   if (el("cm-hero-name")) el("cm-hero-name").textContent = curAct.name;
   if (el("cm-hero-host")) {
     const hc = curAct.host_character || "";
-    el("cm-hero-host").textContent = isPlayer ? "🎮 主控角色" : (hc ? ("宿主: " + hc) : "独立角色");
+    el("cm-hero-host").textContent = isPlayer ? "主控角色" : (hc ? ("宿主: " + hc) : "独立角色");
   }
-  if (el("cm-hero-world")) el("cm-hero-world").textContent = "📍 所在世界: " + actRealmName;
+  if (el("cm-hero-world")) el("cm-hero-world").textContent = "所在世界: " + actRealmName;
   if (el("cm-hero-sub")) {
     el("cm-hero-sub").textContent = isPlayer
       ? "可自定义主控小人发型、服装、配色、手绘像素皮肤、导入图片或套用像素图包，所有世界同步生效"
@@ -11085,7 +11681,7 @@ function renderCharManager({ preserveDraft = true } = {}) {
     const defBtn = document.createElement("button");
     defBtn.type = "button";
     defBtn.className = "cm-world-pill" + (state.cmRealmId === "__default__" ? " active" : "");
-    defBtn.innerHTML = '✨ 默认初始关系 <span style="font-size:10px;color:var(--accent-2);">(新世界/故事继承)</span>';
+    defBtn.innerHTML = '默认初始关系 <span style="font-size:10px;opacity:0.8;">(继承)</span>';
     defBtn.onclick = () => {
       if (state.cmRealmId === "__default__") return;
       state.cmRealmId = "__default__";
@@ -11100,9 +11696,9 @@ function renderCharManager({ preserveDraft = true } = {}) {
       const isHomeRealm = sp.space_id === curActRealm;
       const realmCnt = npcs.filter((a) => resolveActorRealmId(a, snap) === sp.space_id).length;
       btn.className = "cm-world-pill" + (isSelected ? " active" : "");
-      btn.innerHTML = (sp.space_kind === "town" ? "🏘️ " : "🌐 ") + esc(sp.name || sp.space_id)
-        + (isHomeRealm ? ' <span style="font-size:10px;color:var(--ok);">[TA所在]</span>' : "")
-        + ' <span style="font-size:10px;color:var(--muted);font-family:var(--px-font);">(' + realmCnt + '人)</span>';
+      btn.innerHTML = esc(sp.name || sp.space_id)
+        + (isHomeRealm ? ' <span style="font-size:10px;color:#2f6e3b;font-weight:700;">[TA所在]</span>' : "")
+        + ' <span style="font-size:10px;opacity:0.78;font-family:var(--px-font);">(' + realmCnt + '人)</span>';
       btn.onclick = () => {
         if (state.cmRealmId === sp.space_id) return;
         state.cmRealmId = sp.space_id;
@@ -11115,8 +11711,8 @@ function renderCharManager({ preserveDraft = true } = {}) {
   const selRealm = realmById.get(state.cmRealmId);
   if (el("cm-rel-realm-hint")) {
     el("cm-rel-realm-hint").textContent = state.cmRealmId === "__default__"
-      ? "此处设置的关系会在新建世界与故事引擎开局时自动继承；也可切换右侧各世界单独覆写。"
-      : (selRealm ? ("当前编辑：「" + selRealm.name + "」(" + selRealm.space_id + ")") : "");
+      ? "新世界开局继承"
+      : (selRealm ? selRealm.name : "");
   }
 
   const cachedSubj = curAct.host_character || curAct.name;
@@ -11208,28 +11804,27 @@ function renderCharManagerRelations() {
     const card = document.createElement("div");
     card.className = "cm-rel-card" + (r.known ? " known" : "");
     const isUser = r.target_type === "user";
-    const icon = isUser ? "👤 " : "🎭 ";
     const stText = r.known ? (stageLabels[r.rel_stage] || r.rel_stage || "相识") : "不认识";
-    const stColor = r.known ? "var(--ok)" : "var(--warn)";
+    const stColor = r.known ? "#2f6e3b" : "#8f531f";
     const inRealmBadge = (!isUser && inRealmSet.has(r.target_name))
-      ? '<span class="pill" style="font-size:9px;padding:0 4px;color:var(--accent-2);border-color:var(--accent-2);">同在此世界</span>'
+      ? '<span class="pill" style="font-size:9px;padding:0 4px;">同世界</span>'
       : "";
     const manualBadge = r.manual_override
-      ? '<span class="pill" style="font-size:9px;padding:0 4px;color:#ffd166;">已设定</span>'
+      ? '<span class="pill" style="font-size:9px;padding:0 4px;">已设定</span>'
       : "";
 
     const top = document.createElement("div");
     top.style.cssText = "display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;";
-    top.innerHTML = '<b style="color:var(--text);">' + icon + esc(r.target_name || r.target_key) + "</b>"
-      + '<span style="color:' + stColor + ';font-family:var(--px-font);font-size:11px;">[' + esc(stText) + "]</span>"
-      + (r.call_name ? '<span style="color:var(--accent-2);font-size:11px;">称:' + esc(r.call_name) + "</span>" : "")
+    top.innerHTML = '<b>' + esc(r.target_name || r.target_key) + "</b>"
+      + '<span style="color:' + stColor + ';font-family:var(--px-font);font-size:11px;font-weight:700;">[' + esc(stText) + "]</span>"
+      + (r.call_name ? '<span style="font-size:11px;opacity:0.85;">称:' + esc(r.call_name) + "</span>" : "")
       + inRealmBadge
       + manualBadge;
 
     const editBtn = document.createElement("button");
     editBtn.type = "button";
     editBtn.className = "px-btn";
-    editBtn.textContent = "✎ 编辑";
+    editBtn.textContent = "编辑";
     editBtn.style.cssText = "margin-left:auto;padding:2px 8px;font-size:11px;";
     editBtn.onclick = () => openWorldRelationModal(r, act, {
       spaceId: data.realm_space_id,
@@ -11815,7 +12410,7 @@ function openWorldMenuModal() {
     + '<button class="menu-item-btn" id="wm-tick"><b>推进世界时钟 +1h</b><span>推进时间并触发昼夜与生物钟变化</span></button>'
     + '<button class="menu-item-btn" id="wm-starter"><b>摆入基础测试包</b><span>在当前世界生成一套预设测试物品</span></button>'
     + '<button class="menu-item-btn" id="wm-new-space"><b>新建空白世界</b><span>创建一个新的独立像素世界并进入</span></button>'
-    + '<button class="menu-item-btn" id="wm-popout"><b>独立窗口打开此世界</b><span>另开一个专属浏览器窗口查看本世界</span></button>'
+    + '<button class="menu-item-btn" id="wm-popout"><b>独立窗口打开此世界</b><span>自定义尺寸、最大化或全屏启动</span></button>'
     + '<button class="menu-item-btn danger" id="wm-clear"><b>清空当前世界物品</b><span>仅清空室内家具与小物，保留自定义蓝图</span></button>'
     + '<button class="menu-item-btn danger" id="wm-delete-space"' + (canDelete ? "" : " disabled") + '><b>删除当前世界</b><span>' + (canDelete ? "永久删除此世界并迁移其中的角色" : "至少需要保留一个世界") + "</span></button>"
     + "</div>",
@@ -11951,6 +12546,7 @@ function setLiveEnabled(enabled) {
 
 async function pollLive(generation) {
   if ((!state.autoLife && !state.watchLive) || generation !== state.liveGeneration) return;
+  const modeSequence = uiModeSequence;
   const aid = state.view === "world" ? state.snap?.active_actor_id : "";
   const space = state.windowSpaceId;
   let delay = 120;
@@ -11984,6 +12580,7 @@ async function pollLive(generation) {
       await controlLive(aid, "speed");
       state.liveUiPaused = false;
     }
+    if (modeSequence !== uiModeSequence || (state.uiMode === "roam" && roamSpawnInFlight)) return;
     const interactGenAtPoll = state._interactGen | 0;
     const result = await runAction("get_live_frame", {
       actor_id: aid, client: state.liveClient, after: state.liveRevision,
@@ -11991,7 +12588,8 @@ async function pollLive(generation) {
       roaming: state.uiMode === "roam",
       history_after: state.chatHistory.at(-1)?.id || "",
     });
-    if (generation !== state.liveGeneration || space !== state.windowSpaceId || state.snap?.active_actor_id !== aid) return;
+    if (generation !== state.liveGeneration || modeSequence !== uiModeSequence
+        || space !== state.windowSpaceId || state.snap?.active_actor_id !== aid) return;
     const live = result.live || {};
     if (state.playerInventory && Array.isArray(result.player_gifts)
         && interactGenAtPoll === (state._interactGen | 0)
@@ -12143,8 +12741,67 @@ async function pollLive(generation) {
   }
 }
 
-function init() {
+function bindWorldFullscreen() {
+  const topLevel = window.self === window.top;
+  const world = el("world-window");
+  const button = el("btn-stage-fullscreen");
+  let immersive = false;
+  let viewportFrame = 0;
+  const refreshViewport = () => {
+    if (viewportFrame || state.view !== "world") return;
+    viewportFrame = requestAnimationFrame(() => {
+      viewportFrame = 0;
+      if (state.view !== "world") return;
+      if (state.autoFit && !state.eyeMode) fitCanvasToViewport({ silent: true });
+      else renderViewport();
+    });
+  };
+  const syncFullscreen = () => {
+    const active = immersive || document.fullscreenElement === document.documentElement;
+    world.classList.toggle("stage-fullscreen", immersive);
+    button.classList.toggle("eye-on", active);
+    button.setAttribute("aria-pressed", String(active));
+    button.innerHTML = pxSvg(active ? "exit_fullscreen" : "fullscreen");
+    button.title = active ? "退出全屏视图（Esc）" :
+      topLevel ? "全屏显示完整游戏界面（Esc 退出）" : "沉浸查看世界画布（Esc 退出）";
+    refreshViewport();
+  };
+  button.onclick = async () => {
+    if (immersive) {
+      immersive = false;
+    } else if (document.fullscreenElement === document.documentElement) {
+      await document.exitFullscreen().catch(() => toast("无法退出全屏，请按 Esc", true));
+    } else {
+      try {
+        await document.documentElement.requestFullscreen();
+      } catch {
+        if (topLevel) toast("浏览器暂时无法全屏，可尝试 F11", true);
+        else immersive = true;
+      }
+    }
+    syncFullscreen();
+  };
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || !immersive || !el("modal-mask").classList.contains("hidden")) return;
+    event.stopPropagation();
+    immersive = false;
+    syncFullscreen();
+  }, true);
+  document.addEventListener("fullscreenchange", syncFullscreen);
+  window.addEventListener("resize", refreshViewport);
+  if (typeof ResizeObserver === "function") new ResizeObserver(refreshViewport).observe(el("stage-wrap"));
+  syncFullscreen();
+}
+
+async function init() {
   state.token = tokenFromUrl();
+  try {
+    await redeemNativeWindowTicket();
+  } catch {
+    showModal("独立窗口连接失败", "链接已过期或已使用，请回到文字世界重新启动独立窗口。", []);
+    el("modal-close").onclick = closeModal;
+    return;
+  }
   const params = new URLSearchParams(window.location.search);
   const urlSpaceId = (params.get("space_id") || "").trim();
   state.expectStory = params.get("mode") === "story";
@@ -12168,14 +12825,29 @@ function init() {
   bindCharManagerUi();
   el("modal-close").onclick = closeModal;
 
-  /* ── 世界大厅绑定 ── */
+  /* ── 世界大厅绑定（兼容旧按钮与新四入口主菜单） ── */
+  if (window.MenuBoxes) {
+    window.MenuBoxes.init();
+    if (urlView === "characters") window.MenuBoxes.openPanel("characters");
+    const isSidebarEntry = window.self !== window.top && String(params.get("page") || "").startsWith("plugins/");
+    if (isSidebarEntry && state.view === "hub") {
+      runAction("get_plugin_settings", {}, false)
+        .then((res) => {
+          if (res?.settings?.sidebar_open_launcher !== false && state.view === "hub"
+              && el("modal-mask").classList.contains("hidden")) {
+            openStandaloneWorld("", { fromSidebar: true });
+          }
+        })
+        .catch(() => {});
+    }
+  }
   if (el("btn-hub-char-mgr")) el("btn-hub-char-mgr").onclick = () => openCharManager();
-  el("btn-hub-default-town").onclick = () => openDefaultTown(false);
-  el("btn-hub-gen-town").onclick = openGenerateTownModal;
-  el("btn-hub-new-world").onclick = () => openCreateSpaceModal(true);
-  el("btn-hub-gen-world").onclick = () => openGenerateMapModal("new_space");
-  el("btn-hub-import-actor").onclick = openImportActorModal;
-  el("btn-hub-refresh").onclick = () => runAction("get_world_snapshot", {}).then(() => toast("已刷新世界列表")).catch((e) => toast(e.message, true));
+  if (el("btn-hub-default-town")) el("btn-hub-default-town").onclick = () => openDefaultTown(false);
+  if (el("btn-hub-gen-town")) el("btn-hub-gen-town").onclick = openGenerateTownModal;
+  if (el("btn-hub-new-world")) el("btn-hub-new-world").onclick = () => openCreateSpaceModal(true);
+  if (el("btn-hub-gen-world")) el("btn-hub-gen-world").onclick = () => openGenerateMapModal("new_space");
+  if (el("btn-hub-import-actor")) el("btn-hub-import-actor").onclick = openImportActorModal;
+  if (el("btn-hub-refresh")) el("btn-hub-refresh").onclick = () => runAction("get_world_snapshot", {}).then(() => toast("已刷新世界列表")).catch((e) => toast(e.message, true));
 
   const stageWrap = el("stage-wrap");
   if (stageWrap) {
@@ -12185,6 +12857,7 @@ function init() {
       renderTownMinimap();
     }, { passive: true });
     stageWrap.parentElement.addEventListener("wheel", (ev) => {
+      if (state.drag && state.drag.mode !== "advanced_build" && ev.buttons === 0) clearCanvasDrag();
       if (state.view !== "world" || state.uiMode !== "roam" || state.drag || stageWrap.contains(ev.target)
           || !el("modal-mask").classList.contains("hidden") || ev.defaultPrevented
           || ev.ctrlKey || ev.metaKey || ev.altKey || ev.shiftKey
@@ -12220,61 +12893,21 @@ function init() {
       return;
     }
     if (state.autoLife || state.watchLive) setLiveEnabled(false);
+    clearCanvasDrag();
+    resetRoamInput();
     state.view = "hub";
     state.windowSpaceId = "";
     state.selectedEntityId = "";
     state.selectedBlueprintId = "";
     state.eyeMode = false;
     if (el("btn-eye")) el("btn-eye").classList.remove("eye-on");
+    if (window.MenuBoxes) window.MenuBoxes.openPanel("");
     renderViewShell();
     runAction("get_world_snapshot", {}).catch((e) => toast(e.message, true));
   };
-  el("btn-hub-popout").onclick = () => {
-    _openPopupOrShareUrl(withToken(window.location.pathname), "nanami_world_hub", "");
-  };
-  let nativeFullscreenActive = false;
-  const setStageFullscreen = (on) => {
-    state.stageFullscreen = Boolean(on);
-    const win = el("world-window");
-    const btn = el("btn-stage-fullscreen");
-    if (win) win.classList.toggle("stage-fullscreen", state.stageFullscreen);
-    if (btn) {
-      btn.classList.toggle("eye-on", state.stageFullscreen);
-      btn.innerHTML = pxSvg(state.stageFullscreen ? "exit_fullscreen" : "fullscreen");
-      btn.title = state.stageFullscreen ? "退出全屏视图（Esc）" : "全屏查看世界画布（Esc 退出）";
-    }
-    if (state.autoFit) requestAnimationFrame(() => fitCanvasToViewport({ onlyIfFits: false, silent: true }));
-    try {
-      if (state.stageFullscreen && document.documentElement.requestFullscreen && !document.fullscreenElement) {
-        Promise.resolve(document.documentElement.requestFullscreen()).then(() => {
-          nativeFullscreenActive = true;
-        }).catch(() => {
-          nativeFullscreenActive = false;
-          if (state.stageFullscreen && btn) btn.title = "退出窗口全屏（Esc）";
-        });
-      } else if (!state.stageFullscreen && document.fullscreenElement && document.exitFullscreen) {
-        nativeFullscreenActive = false;
-        Promise.resolve(document.exitFullscreen()).catch(() => {});
-      } else if (!state.stageFullscreen) {
-        nativeFullscreenActive = false;
-      }
-    } catch {
-      nativeFullscreenActive = false;
-    }
-  };
-  el("btn-stage-fullscreen").onclick = () => setStageFullscreen(!state.stageFullscreen);
-  document.addEventListener("keydown", (ev) => {
-    if (ev.key === "Escape" && state.stageFullscreen) setStageFullscreen(false);
-  });
-  document.addEventListener("fullscreenchange", () => {
-    const isNative = Boolean(document.fullscreenElement);
-    if (!isNative && nativeFullscreenActive && state.stageFullscreen) {
-      nativeFullscreenActive = false;
-      setStageFullscreen(false);
-    } else {
-      nativeFullscreenActive = isNative;
-    }
-  });
+  if (el("btn-hub-popout")) el("btn-hub-popout").onclick = () => openStandaloneWorld("");
+  el("btn-world-popout").onclick = () => openStandaloneWorld();
+  bindWorldFullscreen();
   (() => {
     const KEY = "nanami_world_layout_v1";
     const DEFAULTS = { dockH: 176, portraitW: 118, sideW: 312 };
@@ -12331,9 +12964,22 @@ function init() {
     const wrap = el("stage-wrap");
     if (wrap) {
       wrap.addEventListener("wheel", (ev) => {
-        if (!ev.ctrlKey) return;
-        ev.preventDefault();
-        if (typeof setZoom === "function") setZoom((state.zoom || 1) + (ev.deltaY < 0 ? 0.15 : -0.15), { manual: true });
+        if (state.drag && state.drag.mode !== "advanced_build" && ev.buttons === 0) clearCanvasDrag();
+        if (ev.ctrlKey) {
+          ev.preventDefault();
+          if (typeof setZoom === "function") setZoom((state.zoom || 1) + (ev.deltaY < 0 ? 0.15 : -0.15), { manual: true });
+          return;
+        }
+        // 漫游模式下镜头锁定跟随主控：拦截舞台原生滚轮滚动，避免与镜头互相拉扯或穿透滚动宿主页面；同时支持滚轮切换快捷栏
+        if (state.view === "world" && state.uiMode === "roam" && el("modal-mask").classList.contains("hidden")
+            && !ev.metaKey && !ev.altKey && !ev.shiftKey) {
+          const alreadyHandled = ev.defaultPrevented;
+          ev.preventDefault();
+          if (!alreadyHandled && ev.deltaY && Math.abs(ev.deltaX) <= Math.abs(ev.deltaY)) {
+            selectHotbarSlot(state.hotbarSlot + Math.sign(ev.deltaY));
+          }
+          if (!isTextInputFocused()) focusGameStage();
+        }
       }, { passive: false });
       if (typeof ResizeObserver === "function") {
         let fitRaf = 0;
@@ -12478,12 +13124,6 @@ function openWeatherModal() {
   if (el("btn-zoom-fit")) el("btn-zoom-fit").onclick = () => fitCanvasToViewport({ onlyIfFits: false, silent: false });
   if (el("zoom-val")) el("zoom-val").onclick = () => fitCanvasToViewport({ onlyIfFits: false, silent: false });
   el("btn-focus-actor").onclick = focusActiveActor;
-  window.addEventListener("resize", () => {
-    if (state.view === "world" && state.autoFit && !state.eyeMode) {
-      fitCanvasToViewport({ onlyIfFits: false, silent: true });
-    }
-  });
-
   el("btn-unselect").onclick = () => {
     state.selectedEntityId = "";
     state.selectedBlueprintId = "";
@@ -12528,6 +13168,7 @@ function openWeatherModal() {
   el("btn-auto-life").onclick = () => setLiveEnabled(!state.autoLife);
   el("live-speed").onchange = () => {
     if (state.liveActor) controlLive(state.liveActor, "speed").catch((e) => toast(e.message, true));
+    focusGameStage();
   };
   el("btn-refresh").onclick = () => {
     const sid = (state.view === "world" && state.windowSpaceId) || (state.snap ? state.snap.active_space_id : "");
@@ -12540,10 +13181,12 @@ function openWeatherModal() {
     state.followActorId = val;
     if (state.cameraMode === "cinema") {
       setCameraMode("follow", { userInitiated: true, targetActorId: val, silent: false });
+      focusGameStage();
       return;
     }
     switchCameraToActor(val, { syncActive: true, forceCenter: true });
     renderCameraControls();
+    focusGameStage();
   });
   document.querySelectorAll("#camera-mode-switch [data-cam]").forEach((btn) => {
     btn.onclick = () => setCameraMode(btn.dataset.cam, { userInitiated: true });
@@ -12676,7 +13319,12 @@ function openWeatherModal() {
     b.title = state.soundEnabled ? "音效已开启（点击静音）" : "音效已静音（点击开启）";
     b.classList.toggle("eye-on", state.soundEnabled);
   };
+  window.SoundFX = SoundFX;
+  window.MenuBGM = MenuBGM;
+  window.syncSoundBtn = syncSoundBtn;
   syncSoundBtn();
+  MenuBGM.syncBtn();
+  if (el("btn-hub-bgm")) el("btn-hub-bgm").onclick = () => MenuBGM.toggle();
   syncAutoLifeBtn(false);
   if (el("btn-sound")) {
     el("btn-sound").onclick = () => {
@@ -12920,8 +13568,6 @@ function openWeatherModal() {
   };
 
   const dirMap = { w: [0, -1], arrowup: [0, -1], s: [0, 1], arrowdown: [0, 1], a: [-1, 0], arrowleft: [-1, 0], d: [1, 0], arrowright: [1, 0] };
-  const keysHeld = [];
-  const roamSyncQueue = [];
   let lastRafAt = performance.now();
   const ROAM_SPEED = 6.2;
 
@@ -12933,7 +13579,16 @@ function openWeatherModal() {
     // Terrain changes follow the tile under the player's feet. The wider
     // collision box still keeps the sprite clear of walls and objects.
     if (!canStepElevLocal(state.snap.space, ROAM_POS.gx, ROAM_POS.gy, gx, gy)) return;
+    if ((dx || dy) && !isCellWalkableLocal(gx, gy)) return;
     if (!roamHitboxIsWalkable(x, y)) return;
+    if ((dx || dy) && !isCellWalkableLocal(ROAM_POS.gx, ROAM_POS.gy)) {
+      // Keep ignoring the overlapped actor until the trailing edge clears its cell.
+      ROAM_POS.exitCell = { x: ROAM_POS.gx, y: ROAM_POS.gy };
+    }
+    const exit = ROAM_POS.exitCell;
+    const r = ROAM_COLLISION_RADIUS;
+    if (exit && (exit.x < Math.round(x - r) || exit.x > Math.round(x + r)
+        || exit.y < Math.round(y - r) || exit.y > Math.round(y + r))) ROAM_POS.exitCell = null;
     ROAM_POS.x = x;
     ROAM_POS.y = y;
     ROAM_POS.gx = gx;
@@ -12948,11 +13603,13 @@ function openWeatherModal() {
     }
     state._roamSyncBusy = true;
     const step = roamSyncQueue.shift();
+    const sequence = uiModeSequence;
     roamSyncInFlight = runAction("player_move", {
       player_id: state.playerId, space_id: ROAM_POS.sid, dx: step[0], dy: step[1], include_prompt: false,
     }, false)
       .then((res) => {
-        if (roamInteractBusy || !ROAM_POS.active || ROAM_POS.sid !== res.space_id) return;
+        if (sequence !== uiModeSequence || state.uiMode !== "roam"
+            || roamInteractBusy || !ROAM_POS.active || ROAM_POS.sid !== res.space_id) return;
         if (res.changes) applyEntityDelta(res.changes);
         const pNow = state.snap && state.snap.actors.find((a) => a.actor_id === state.playerId);
         if (pNow && res.space_id === state.snap.active_space_id) {
@@ -12967,6 +13624,7 @@ function openWeatherModal() {
             ROAM_POS.y = res.y;
             ROAM_POS.gx = res.x;
             ROAM_POS.gy = res.y;
+            ROAM_POS.exitCell = null;
             refreshLocalRoamPrompt(pNow);
             renderViewport();
           }
@@ -12981,20 +13639,19 @@ function openWeatherModal() {
 
   const updateRoamMotion = (dt) => {
     const p = state.snap && state.snap.actors.find((a) => a.actor_id === state.playerId);
-    if (!p || p.space_id !== state.snap.active_space_id || state.uiMode !== "roam" || roamInteractBusy || state.inventoryBusy) {
+    if (state.uiMode === "roam" && state.snap?.active_space_id && (!p || p.space_id !== state.snap.active_space_id)
+        && keysHeld.length > 0 && !roamSpawnInFlight && !roamInteractBusy && !state.inventoryBusy && !isStoryWorld()) {
+      ensureRoamPlayerSpawn(state.snap.active_space_id);
+      ROAM_POS.moving = false;
+      return false;
+    }
+    if (!p || p.space_id !== state.snap.active_space_id || state.uiMode !== "roam"
+        || roamSpawnInFlight || roamInteractBusy || state.inventoryBusy) {
       ROAM_POS.moving = false;
       return false;
     }
     if (!ROAM_POS.active || ROAM_POS.sid !== p.space_id) {
-      ROAM_POS.active = true;
-      ROAM_POS.sid = p.space_id;
-      ROAM_POS.x = p.x;
-      ROAM_POS.y = p.y;
-      ROAM_POS.gx = p.x;
-      ROAM_POS.gy = p.y;
-      ROAM_POS.dir = p.facing || "down";
-      ROAM_POS.moving = false;
-      ROAM_POS.releasedRest = null;
+      syncRoamPosition(p);
       roamSyncQueue.length = 0;
     }
     let vx = 0, vy = 0;
@@ -13058,14 +13715,73 @@ function openWeatherModal() {
     return true;
   };
 
+  const codeDirMap = {
+    KeyW: "w", ArrowUp: "w",
+    KeyS: "s", ArrowDown: "s",
+    KeyA: "a", ArrowLeft: "a",
+    KeyD: "d", ArrowRight: "d",
+  };
+  const keyToCanonicalDir = (ev) => {
+    if (ev.code && codeDirMap[ev.code]) return codeDirMap[ev.code];
+    const k = (ev.key || "").toLowerCase();
+    if (k === "w" || k === "arrowup") return "w";
+    if (k === "s" || k === "arrowdown") return "s";
+    if (k === "a" || k === "arrowleft") return "a";
+    if (k === "d" || k === "arrowright") return "d";
+    return "";
+  };
+  const isTextInputFocused = () => {
+    const focused = document.activeElement;
+    if (!focused) return false;
+    const visible = focused.offsetParent !== null || focused.getClientRects().length > 0;
+    if (!visible) return false;
+    if (focused.isContentEditable) return true;
+    if (focused.tagName === "TEXTAREA") return true;
+    if (focused.tagName === "INPUT") {
+      const t = String(focused.type || "text").toLowerCase();
+      return !["checkbox", "radio", "button", "submit", "reset", "range", "color", "file"].includes(t);
+    }
+    return false;
+  };
+  if (el("stage-wrap")) {
+    el("stage-wrap").addEventListener("pointerdown", () => {
+      if (state.view === "world" && el("modal-mask").classList.contains("hidden")) {
+        focusGameStage();
+      }
+    });
+  }
+
   window.addEventListener("keydown", (ev) => {
-    if (state.view !== "world" || state.uiMode !== "roam") return;
-    const key = ev.key.toLowerCase();
-    if (key === "escape") dismissRoamPopover();
-    const tag = (document.activeElement && document.activeElement.tagName || "").toLowerCase();
-    if (tag === "input" || tag === "textarea" || tag === "select" || document.activeElement?.isContentEditable) return;
+    if (state.view !== "world") return;
+    const key = (ev.key || "").toLowerCase();
+    const code = ev.code || "";
     const modalOpen = !el("modal-mask").classList.contains("hidden");
-    if (key === "b" && (!modalOpen || state.inventoryPanel)) {
+    const typingText = isTextInputFocused();
+
+    // 世界画面下（观察/建造/漫游）只要未在输入框打字且无弹窗，一律拦截原生 Tab，防止焦点跳到顶栏按钮/下拉框甚至逃出 iframe！
+    if ((key === "tab" || code === "Tab") && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !modalOpen && !typingText) {
+      ev.preventDefault();
+      if (state.uiMode === "roam" && !ev.shiftKey && !ev.repeat) {
+        state.hotbarOpen = !state.hotbarOpen;
+        renderInventoryHud();
+      } else {
+        focusGameStage();
+      }
+      return;
+    }
+
+    if (state.uiMode !== "roam") return;
+    if (key === "escape" || code === "Escape") dismissRoamPopover();
+    if (typingText) return;
+    // 若焦点意外留在任意非文本输入控件上，或存在残留拖拽态，按漫游方向键/交互键时立即自愈并收回焦点至画布
+    const dirHint = keyToCanonicalDir(ev);
+    const isRoamControlKey = Boolean(dirHint) || code === "KeyE" || code === "Space" || code === "KeyQ" || code === "KeyB";
+    if (isRoamControlKey) {
+      if (state.drag) clearCanvasDrag();
+      const focused = document.activeElement;
+      if (focused && focused !== el("stage-wrap")) focusGameStage();
+    }
+    if ((key === "b" || code === "KeyB") && (!modalOpen || state.inventoryPanel)) {
       ev.preventDefault();
       if (!ev.repeat) {
         keysHeld.length = 0;
@@ -13075,43 +13791,43 @@ function openWeatherModal() {
       return;
     }
     if (modalOpen) return;
-    if (key === "q" && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+    if ((key === "q" || code === "KeyQ") && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
       if (!ev.repeat && cycleRoamPrompt()) ev.preventDefault();
       return;
     }
-    if (key === "tab" && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !ev.shiftKey) {
+    if (/^[1-8]$/.test(key) || /^Digit[1-8]$/.test(code)) {
+      const slotNum = /^[1-8]$/.test(key) ? Number(key) : Number(code.slice(5));
       ev.preventDefault();
-      if (!ev.repeat) {
-        state.hotbarOpen = !state.hotbarOpen;
-        renderInventoryHud();
-      }
+      selectHotbarSlot(slotNum - 1);
       return;
     }
-    if (/^[1-8]$/.test(key)) {
-      ev.preventDefault();
-      selectHotbarSlot(Number(key) - 1);
-      return;
-    }
-    if (key === "e" || key === " ") {
+    if (key === "e" || code === "KeyE" || key === " " || code === "Space") {
       ev.preventDefault();
       if (!ev.repeat) void triggerRoamInteract();
       return;
     }
-    if (key === "escape" && state.dockOpen) {
+    if ((key === "escape" || code === "Escape") && state.dockOpen) {
       state.dockOpen = false;
       renderViewShell();
       sendChatPresence(false);
+      focusGameStage();
       return;
     }
-    if (!dirMap[key]) return;
+    const dirKey = keyToCanonicalDir(ev);
+    if (!dirKey) return;
     ev.preventDefault();
     dismissRoamPopover();
-    if (!keysHeld.includes(key)) keysHeld.push(key);
+    if (!keysHeld.includes(dirKey)) keysHeld.push(dirKey);
   });
   window.addEventListener("keyup", (ev) => {
-    const key = ev.key.toLowerCase();
-    const idx = keysHeld.indexOf(key);
-    if (idx !== -1) keysHeld.splice(idx, 1);
+    const dirKey = keyToCanonicalDir(ev);
+    if (dirKey) {
+      const idx = keysHeld.indexOf(dirKey);
+      if (idx !== -1) keysHeld.splice(idx, 1);
+    }
+    const rawKey = (ev.key || "").toLowerCase();
+    const rawIdx = keysHeld.indexOf(rawKey);
+    if (rawIdx !== -1) keysHeld.splice(rawIdx, 1);
   });
   window.addEventListener("blur", () => { keysHeld.length = 0; ROAM_POS.moving = false; });
 
@@ -13124,53 +13840,65 @@ function openWeatherModal() {
   setInterval(() => {
     if (state.view === "characters") return;
     if ((!el("modal-mask").classList.contains("hidden") && state.externalOverlayContext == null)
-        || state.drag || state.buildPending || roamInteractBusy || state.inventoryBusy) return;
+        || state.drag || state.buildPending || roamInteractBusy || state.inventoryBusy
+        || (state.uiMode === "roam" && roamSpawnInFlight)) return;
     if (!isStoryWorld() && state.autoLife && state.view === "world" && state.liveActor) return;
     const view = state.view;
     const sid = (view === "world" && state.windowSpaceId) || "";
     const interactGen = state._interactGen | 0;
+    const modeSequence = uiModeSequence;
     runAction("get_world_snapshot", { space_id: sid, roaming: state.uiMode === "roam" }, false).then((res) => {
-      if (view !== state.view || (sid && sid !== state.windowSpaceId) || interactGen !== (state._interactGen | 0)) return;
+      if (modeSequence !== uiModeSequence || view !== state.view || (sid && sid !== state.windowSpaceId)
+          || interactGen !== (state._interactGen | 0)) return;
       if (res.snapshot) applySnapshot(res.snapshot, res.terminal, res.chat_history);
       void showPlayerGreeting(res.player_greeting);
     }).catch(() => {});
   }, 6000);
   let lastPaintAt = 0, lastAudioAt = -Infinity, wasDrawable = false;
   const rafTick = (now) => {
-    const dt = Math.min(0.05, Math.max(0, (now - lastRafAt) / 1000));
-    lastRafAt = now;
-    const drawable = !document.hidden && state.snap && !state.eyeMode && !state.drag
-      && state.view === "world" && el("modal-mask").classList.contains("hidden");
-    if (drawable) {
-      const roamMoved = state.uiMode === "roam" ? updateRoamMotion(dt) : false;
-      const immersive = state.uiMode !== "build";
-      const moving = PD_LOOP.moving || roamMoved || state.roomVis?.animating || TransitionFX.active(now);
-      const cadence = immersive && (ambientSkyMoving || AmbientFX.active()) ? 55
-        : (PD_LOOP.resting || state.uiMode === "roam" ? 350 : Infinity);
-      const elapsed = now - lastPaintAt;
-      if (moving || !wasDrawable || elapsed >= cadence || (state.ambientViewDirty && elapsed >= 55)) {
-        state.ambientViewDirty = false;
-        lastPaintAt = now;
-        renderViewport();
+    try {
+      const dt = Math.min(0.05, Math.max(0, (now - lastRafAt) / 1000));
+      lastRafAt = now;
+      const drawable = !document.hidden && state.snap && !state.eyeMode && !state.drag
+        && state.view === "world" && el("modal-mask").classList.contains("hidden");
+      if (drawable) {
+        const roamMoved = state.uiMode === "roam" ? updateRoamMotion(dt) : false;
+        const immersive = state.uiMode !== "build";
+        const moving = PD_LOOP.moving || roamMoved || state.roomVis?.animating || TransitionFX.active(now);
+        const cadence = immersive && (ambientSkyMoving || AmbientFX.active()) ? 55
+          : (PD_LOOP.resting || state.uiMode === "roam" ? 350 : Infinity);
+        const elapsed = now - lastPaintAt;
+        if (moving || !wasDrawable || elapsed >= cadence || (state.ambientViewDirty && elapsed >= 55)) {
+          state.ambientViewDirty = false;
+          lastPaintAt = now;
+          renderViewport();
+        }
       }
+      wasDrawable = Boolean(drawable);
+      if (!document.hidden && now - lastAudioAt >= 125) {
+        lastAudioAt = now;
+        syncWorldAudio();
+      }
+    } catch (err) {
+      if (typeof console !== "undefined" && console.error) {
+        console.error("[nanami_world] rafTick error:", err);
+      }
+    } finally {
+      requestAnimationFrame(rafTick);
     }
-    wasDrawable = Boolean(drawable);
-    if (!document.hidden && now - lastAudioAt >= 125) {
-      lastAudioAt = now;
-      syncWorldAudio();
-    }
-    requestAnimationFrame(rafTick);
   };
   for (const event of ["pointerdown", "keydown"]) {
     window.addEventListener(event, SoundFX.unlock, { once: true, capture: true });
+    window.addEventListener(event, () => MenuBGM.unlock(), { capture: true });
   }
   document.addEventListener("visibilitychange", () => {
     SoundFX.pageHidden(document.hidden);
+    MenuBGM.pageHidden(document.hidden);
     wasDrawable = false;
     lastAudioAt = -Infinity;
   });
-  window.addEventListener("pagehide", () => SoundFX.pageHidden(true));
-  window.addEventListener("pageshow", () => SoundFX.pageHidden(document.hidden));
+  window.addEventListener("pagehide", () => { SoundFX.pageHidden(true); MenuBGM.pageHidden(true); });
+  window.addEventListener("pageshow", () => { SoundFX.pageHidden(document.hidden); MenuBGM.pageHidden(document.hidden); });
   requestAnimationFrame(rafTick);
 }
 
