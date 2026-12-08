@@ -978,7 +978,7 @@
     <span class="brand">角色管理中心</span>
     <span class="pill" id="cm-actor-count">0 位角色</span>
     <div class="spacer"></div>
-    <button class="px-btn" id="btn-cm-import-actor">导入/管理角色</button>
+    <button class="px-btn" id="btn-cm-import-actor">导入角色</button>
     <button class="px-btn" id="btn-cm-pixel-pack">像素图包</button>
     <button class="px-btn" id="btn-cm-refresh">刷新</button>
   </header>
@@ -9586,6 +9586,7 @@ function mountPixelStudio(rootEl, config) {
         }).join("")
       + "</select>"
     : "";
+  const toolLabel = (icon, label) => config.plainLabels ? label : icon + " " + label;
 
   rootEl.innerHTML =
     '<div class="ps-layout">'
@@ -9600,19 +9601,19 @@ function mountPixelStudio(rootEl, config) {
     + (resizeHtml ? '    <div style="margin-left:auto;">' + resizeHtml + "</div>" : "")
     + "  </div>"
     + '  <div class="ps-toolbar">'
-    + '    <button type="button" class="ps-tool-btn active" data-pstool="pen" title="画笔 (左键绘制 / 右键擦除)">✏️ 画笔</button>'
-    + '    <button type="button" class="ps-tool-btn" data-pstool="eraser" title="橡皮擦">🧽 橡皮</button>'
-    + '    <button type="button" class="ps-tool-btn" data-pstool="bucket" title="油漆桶连通填充">🪣 填充</button>'
-    + '    <button type="button" class="ps-tool-btn" data-pstool="eyedropper" title="吸管取色">💉 吸管</button>'
-    + '    <button type="button" class="ps-tool-btn" data-pstool="line" title="直线">📏 直线</button>'
-    + '    <button type="button" class="ps-tool-btn" data-pstool="rect" title="实心矩形">⬜ 矩形</button>'
+    + '    <button type="button" class="ps-tool-btn active" data-pstool="pen" title="画笔 (左键绘制 / 右键擦除)">' + toolLabel("✏️", "画笔") + '</button>'
+    + '    <button type="button" class="ps-tool-btn" data-pstool="eraser" title="橡皮擦">' + toolLabel("🧽", "橡皮") + '</button>'
+    + '    <button type="button" class="ps-tool-btn" data-pstool="bucket" title="油漆桶连通填充">' + toolLabel("🪣", "填充") + '</button>'
+    + '    <button type="button" class="ps-tool-btn" data-pstool="eyedropper" title="吸管取色">' + toolLabel("💉", "吸管") + '</button>'
+    + '    <button type="button" class="ps-tool-btn" data-pstool="line" title="直线">' + toolLabel("📏", "直线") + '</button>'
+    + '    <button type="button" class="ps-tool-btn" data-pstool="rect" title="实心矩形">' + toolLabel("⬜", "矩形") + '</button>'
     + '    <span class="ps-sep"></span>'
-    + '    <button type="button" class="ps-tool-btn ps-mirror-btn" title="水平镜像对称绘制">🪞 对称</button>'
+    + '    <button type="button" class="ps-tool-btn ps-mirror-btn" title="水平镜像对称绘制">' + toolLabel("🪞", "对称") + '</button>'
     + '    <button type="button" class="ps-tool-btn ps-grid-btn active" title="显示/隐藏像素网格">⊞ 网格</button>'
-    + (config.onionReference ? '<button type="button" class="ps-tool-btn ps-onion-btn" title="半透明叠显参考帧">🧅 洋葱皮</button>' : "")
+    + (config.onionReference ? '<button type="button" class="ps-tool-btn ps-onion-btn" title="半透明叠显参考帧">' + toolLabel("🧅", "洋葱皮") + '</button>' : "")
     + '    <span class="ps-sep"></span>'
-    + '    <button type="button" class="ps-tool-btn ps-undo-btn" title="撤销 (Ctrl/Cmd+Z)">↩</button>'
-    + '    <button type="button" class="ps-tool-btn ps-redo-btn" title="重做 (Ctrl/Cmd+Shift+Z)">↪</button>'
+    + '    <button type="button" class="ps-tool-btn ps-undo-btn" title="撤销 (Ctrl/Cmd+Z)">' + (config.plainLabels ? "撤销" : "↩") + '</button>'
+    + '    <button type="button" class="ps-tool-btn ps-redo-btn" title="重做 (Ctrl/Cmd+Shift+Z)">' + (config.plainLabels ? "重做" : "↪") + '</button>'
     + "  </div>"
     + '  <div class="ps-canvas-stage">'
     + '    <canvas class="ps-canvas" width="288" height="288"></canvas>'
@@ -9622,8 +9623,8 @@ function mountPixelStudio(rootEl, config) {
     + '      <button type="button" class="ps-tool-btn ps-nudge" data-dx="0" data-dy="-1" title="上移 1 像素">↑</button>'
     + '      <button type="button" class="ps-tool-btn ps-nudge" data-dx="0" data-dy="1" title="下移 1 像素">↓</button>'
     + '      <button type="button" class="ps-tool-btn ps-nudge" data-dx="1" data-dy="0" title="右移 1 像素">→</button>'
-    + '      <button type="button" class="ps-tool-btn ps-flip-h" title="当前帧水平翻转">↔ 翻转</button>'
-    + '      <button type="button" class="ps-tool-btn ps-clear-frame" title="清空当前帧">🗑 清空</button>'
+    + '      <button type="button" class="ps-tool-btn ps-flip-h" title="当前帧水平翻转">' + toolLabel("↔", "翻转") + '</button>'
+    + '      <button type="button" class="ps-tool-btn ps-clear-frame" title="清空当前帧">' + (config.plainLabels ? "清空当前帧" : "🗑 清空") + '</button>'
     + "    </div>"
     + "  </div>"
     + "</div>"
@@ -10010,6 +10011,7 @@ function mountPixelStudio(rootEl, config) {
   window.addEventListener("mouseup", onWindowMouseUp);
 
   const onKeyDown = (ev) => {
+    if (rootEl.closest("fieldset:disabled")) return;
     const tag = (document.activeElement && document.activeElement.tagName) || "";
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
     if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "z") {
@@ -10666,9 +10668,485 @@ function openPaletteModal() {
   });
 }
 
-/* 导入角色与角色包动态立绘弹层（支持多角色同台、召唤与移除） */
+const IMPORT_ACTOR_FRAMES = ["down", "up", "right"];
+const IMPORT_PACK_SERIES = [["all", "全部"], ["DR1", "DR1"], ["DR2", "DR2"], ["V3", "V3"], ["UDG", "UDG"]];
+
+function importChoiceButtons(choices) {
+  return choices.map(([value, label]) =>
+    '<button type="button" class="rpg-subtab" value="' + value + '">' + label + '</button>').join("");
+}
+
+function syncImportChoices(root, selected, onSelect) {
+  root.querySelectorAll("button").forEach((btn) => {
+    const active = btn.value === selected;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-pressed", String(active));
+    btn.onclick = () => { if (!active) onSelect(btn.value); };
+  });
+}
+
+function mountImportPackPicker(root, draft, status, onSelect, onManage) {
+  root.innerHTML = '<div class="imp-toolbar">'
+    + '<div class="imp-segments" role="group" aria-label="图包系列">' + importChoiceButtons(IMPORT_PACK_SERIES) + '</div>'
+    + '<input class="px-inp imp-pack-search" type="search" placeholder="搜索中英文角色名…" aria-label="搜索中英文角色名">'
+    + '<button type="button" class="px-btn imp-manage-pack">管理/同步图包</button></div>'
+    + '<div class="imp-card-grid imp-pack-grid" aria-live="polite"><p class="actor-modal-note">正在读取本地图包缓存…</p></div>'
+    + '<div class="imp-pack-picked" aria-live="polite"></div>';
+  const segments = root.querySelector(".imp-segments");
+  const search = root.querySelector(".imp-pack-search");
+  const grid = root.querySelector(".imp-pack-grid");
+  const preview = root.querySelector(".imp-pack-picked");
+  const thumbnail = (item) => item.thumb_data_url
+    ? '<img class="imp-pack-thumb" src="' + esc(item.thumb_data_url) + '" alt="">' : "";
+  let cached = [];
+  let emptyMessage = "正在读取本地图包缓存…";
+
+  const renderSelection = () => {
+    grid.querySelectorAll("button").forEach((btn) => {
+      btn.setAttribute("aria-pressed", String(btn.value === draft.pack?.key));
+    });
+    preview.innerHTML = draft.pack
+      ? '<span class="imp-badge">' + thumbnail(draft.pack) + '已选择：' + esc(draft.pack.zh) + '</span>' : "";
+  };
+  const renderGrid = () => {
+    const query = search.value.trim().toLowerCase();
+    const visible = cached.filter((row) => (draft.packSeries === "all" || row.series === draft.packSeries)
+      && (row.zh + " " + row.en).toLowerCase().includes(query));
+    grid.innerHTML = visible.map((item) =>
+      '<button type="button" class="imp-pick-card imp-pack-card" value="' + esc(item.key) + '">'
+      + thumbnail(item) + '<span class="imp-card-copy"><b>' + esc(item.zh) + '</b><small>' + esc(item.en) + '</small>'
+      + (item.width && item.height ? '<small>' + esc(item.width) + '×' + esc(item.height) + '</small>' : '')
+      + '</span></button>').join("")
+      || '<p class="actor-modal-note">' + esc(cached.length ? "没有符合筛选条件的缓存像素图。" : emptyMessage) + '</p>';
+    grid.querySelectorAll("button").forEach((btn) => {
+      btn.onclick = () => {
+        draft.pack = visible.find((item) => item.key === btn.value);
+        renderSelection();
+        onSelect();
+      };
+    });
+    renderSelection();
+  };
+  const renderFilters = () => syncImportChoices(segments, draft.packSeries, (series) => {
+    draft.packSeries = series;
+    renderFilters();
+    renderGrid();
+  });
+  search.value = draft.packQuery;
+  search.oninput = () => { draft.packQuery = search.value; renderGrid(); };
+  root.querySelector(".imp-manage-pack").onclick = onManage;
+  renderFilters();
+  renderSelection();
+  status.then((res) => {
+    if (!root.isConnected) return;
+    cached = (res.items || []).filter((item) => item.cached);
+    emptyMessage = "本地还没有缓存像素图。可在图包管理中导入或同步。";
+    if (draft.pack) draft.pack = cached.find((item) => item.key === draft.pack.key) || null;
+    renderGrid();
+    onSelect();
+  }).catch((e) => {
+    if (!root.isConnected) return;
+    emptyMessage = "读取图包状态失败：" + e.message;
+    renderGrid();
+  });
+}
+
+function encodeImportDrawing({ w, h, frames }) {
+  const encoded = psEncodeFramesFromHex(frames, w, h);
+  return { w, h, ...encoded.frames, palette: encoded.palette };
+}
+
+function mountImportDrawing(root, draft) {
+  const frameLabels = { down: "正面", up: "背面", right: "右侧(左侧自动镜像)" };
+  const initial = draft.drawing || { w: 16, h: 24, frames: psBuildMannequinFrames(16, 24) };
+  let appearance;
+  let walkTick = 0;
+  const directions = [["down", "正面"], ["right", "右侧"], ["up", "背面"], ["left", "左侧"]];
+  const paint = () => {
+    if (!appearance) return;
+    for (const [dir] of directions) {
+      paintDollPreviewCanvas(root.querySelector('[data-preview="' + dir + '"]'), appearance, dir, false, [0, 1, 0, 2][walkTick]);
+    }
+  };
+  const studioApi = mountPixelStudio(root, {
+    ...initial,
+    frameOrder: IMPORT_ACTOR_FRAMES,
+    frameLabels,
+    defaultPaletteKey: "character",
+    plainLabels: true,
+    allowFrameCrud: false,
+    allowResize: [{ w: 16, h: 24, label: "16×24" }, { w: 23, h: 32, label: "23×32" }, { w: 32, h: 32, label: "32×32" }],
+    onChange: (api) => {
+      const drawing = api.getState();
+      draft.drawing = drawing;
+      appearance = { custom_frames: encodeImportDrawing(drawing) };
+      paint();
+    },
+  });
+  const extra = root.querySelector(".ps-extra-slot");
+  extra.innerHTML = '<div class="imp-toolbar imp-drawing-tools">'
+    + '<button type="button" class="px-btn" id="imp-mannequin">填入素体草稿</button>'
+    + '<button type="button" class="px-btn" data-derive="up">正面→背面</button>'
+    + '<button type="button" class="px-btn" data-derive="right">正面→右侧</button></div>'
+    + '<div class="ps-preview-card" aria-label="四向行走预览">' + directions.map(([dir, label]) =>
+      '<div class="ps-preview-item"><canvas data-preview="' + dir + '" width="52" height="62"></canvas><span>' + label + '</span></div>').join("") + '</div>';
+  extra.querySelector("#imp-mannequin").onclick = () => {
+    const { w, h, activeFrame } = studioApi.getState();
+    studioApi.setAllFrames(w, h, psBuildMannequinFrames(w, h), IMPORT_ACTOR_FRAMES, activeFrame);
+  };
+  extra.querySelectorAll("[data-derive]").forEach((btn) => {
+    btn.onclick = () => {
+      const { w, h, frames } = studioApi.getState();
+      const dir = btn.dataset.derive;
+      const encoded = psEncodeFramesFromHex({ down: frames.down }, w, h);
+      const front = pdFromRows(encoded.frames.down, w, h);
+      const raw = dir === "up" ? pdDeriveBackFromFront(front, encoded.palette) : pdDeriveSideFromFront(front);
+      const derived = psGridFromRawChars(raw, w, h, encoded.palette);
+      studioApi.setAllFrames(w, h, { ...frames, [dir]: derived }, IMPORT_ACTOR_FRAMES, dir);
+    };
+  });
+  draft.drawing = studioApi.getState();
+  appearance = { custom_frames: encodeImportDrawing(draft.drawing) };
+  paint();
+  const previewTimer = window.setInterval(() => { walkTick = (walkTick + 1) % 4; paint(); }, 240);
+  return () => {
+    window.clearInterval(previewTimer);
+    draft.drawing = studioApi.getState();
+    studioApi.destroy();
+  };
+}
+
+function newActorImportDraft(name = "") {
+  return { name, mapStyle: "doll", source: "auto", packSeries: "all", packQuery: "" };
+}
+
+/* 主菜单角色导入 */
+function openMainImportActorModal(initialTab = "host", session = {}) {
+  const snap = state.snap;
+  if (!snap) return;
+  const spaces = snap.spaces || [];
+  const spaceId = spaces.find((s) => s.space_id === "room_default")?.space_id
+    || spaces.find((s) => !s.isolated_persona && !s.parent_space_id)?.space_id
+    || snap.active_space_id || "";
+  const hosts = snap.host_characters || [];
+  const importedHosts = new Set((snap.actors || []).filter((a) => !a.is_player)
+    .map((a) => a.host_character || a.name));
+  const selectedHosts = session.selectedHosts ??= new Set();
+  const hostDrafts = session.hostDrafts ??= new Map();
+  const custom = session.custom ??= newActorImportDraft();
+  let tab = initialTab;
+  let busy = false;
+  let closed = false;
+  let stopDrawing = null;
+  let packStatus = null;
+  let hostDraft = null;
+
+  const hostSources = [["auto", "自动默认"], ["pack", "像素图包"], ["draw", "手绘像素"]];
+  const customSources = [["auto", "自动生成"], ["pack", "像素图包"], ["draw", "手绘图案"], ["upload", "上传 PNG"]];
+  const selectedDraft = () => tab === "host" ? hostDraft : custom;
+  const getHostDraft = (name) => {
+    if (!hostDrafts.has(name)) hostDrafts.set(name, newActorImportDraft(name));
+    return hostDrafts.get(name);
+  };
+  const updateFooter = () => {
+    if (busy || closed) return;
+    const draft = selectedDraft();
+    const missingPack = draft?.source === "pack" && !draft.pack;
+    const upload = custom.upload;
+    const missingUpload = tab === "custom" && custom.source === "upload"
+      && (!upload?.dataUrl || (custom.mapStyle === "doll" && !upload.frames));
+    submitBtn.textContent = tab === "host" ? "导入已选角色 (" + selectedHosts.size + ")" : "创建并导入角色";
+    submitBtn.disabled = missingPack || missingUpload
+      || (tab === "host" ? selectedHosts.size === 0 : !custom.name.trim());
+  };
+
+  function renderUploadPreview() {
+    const preview = el("imp-upload-preview");
+    if (closed || !preview) return;
+    const upload = custom.upload;
+    const img = preview.querySelector("img");
+    if (upload?.dataUrl && img.getAttribute("src") !== upload.dataUrl) img.src = upload.dataUrl;
+    img.classList.toggle("hidden", !upload?.dataUrl);
+    const badge = preview.querySelector(".imp-badge");
+    const isDoll = custom.mapStyle === "doll";
+    badge.textContent = upload?.readError || (isDoll && upload?.extractError)
+      || (isDoll && upload?.frames ? upload.frames.w + "×" + upload.frames.h : upload?.name || "");
+    badge.classList.toggle("hidden", !badge.textContent);
+    if (isDoll && upload?.dataUrl && !upload.frames && !upload.extractError && !upload.extracting) {
+      upload.extracting = true;
+      pdExtractNativePixelSprite(upload.dataUrl).then((frames) => { upload.frames = frames; })
+        .catch((e) => { upload.extractError = e.message; })
+        .finally(() => {
+          upload.extracting = false;
+          if (custom.upload === upload) renderUploadPreview();
+        });
+    }
+    if (isDoll && upload?.extracting) badge.textContent = "正在提取像素小人…";
+    updateFooter();
+  }
+
+  function renderSource() {
+    if (stopDrawing) { stopDrawing(); stopDrawing = null; }
+    el("imp-host-source").replaceChildren();
+    el("imp-oc-source").replaceChildren();
+    const draft = selectedDraft();
+    if (!draft) { updateFooter(); return; }
+    const isHost = tab === "host";
+    const prefix = isHost ? "imp-host" : "imp-oc";
+    syncImportChoices(el(prefix + "-sources"), draft.source, (source) => {
+      draft.source = source;
+      renderSource();
+    });
+    const slot = el(prefix + "-source");
+    if (draft.source === "pack") {
+      const picker = document.createElement("div");
+      picker.className = "imp-pack-picker";
+      slot.appendChild(picker);
+      packStatus ??= runAction("get_pixel_pack_status", {}, false);
+      mountImportPackPicker(picker, draft, packStatus, updateFooter, () =>
+        openPixelPackModal(null, {
+          backLabel: "返回导入角色",
+          onBack: () => openMainImportActorModal(tab, session),
+        }));
+    } else if (draft.source === "draw") {
+      stopDrawing = mountImportDrawing(slot, draft);
+    } else if (draft.source === "upload") {
+      slot.innerHTML = '<label class="field">选择图片<input type="file" accept="image/png,image/jpeg,image/webp"></label>'
+        + '<div class="imp-upload-preview" id="imp-upload-preview" aria-live="polite"><img class="hidden" alt="上传外观预览"><span class="imp-badge hidden"></span></div>';
+      slot.querySelector("input").onchange = (ev) => {
+        const file = ev.target.files?.[0];
+        if (!file) return;
+        const upload = custom.upload = { name: file.name };
+        const reader = new FileReader();
+        reader.onload = () => {
+          upload.dataUrl = String(reader.result || "");
+          if (custom.upload === upload) renderUploadPreview();
+        };
+        reader.onerror = () => {
+          upload.readError = "读取图片失败";
+          if (custom.upload === upload) renderUploadPreview();
+        };
+        reader.readAsDataURL(file);
+        renderUploadPreview();
+      };
+      renderUploadPreview();
+    } else if (!isHost) {
+      slot.innerHTML = '<input class="px-inp" aria-label="外貌关键词" placeholder="外貌关键词，留空则按角色名自动生成">';
+      const keywords = slot.querySelector("input");
+      keywords.value = custom.keywords || "";
+      keywords.oninput = () => { custom.keywords = keywords.value; };
+    }
+    updateFooter();
+  }
+
+  function syncHostSelection(render = true) {
+    const available = hosts.filter((h) => !importedHosts.has(h.name));
+    el("imp-host-summary").textContent = "未导入 " + available.length + " 位 · 已在文字世界 " + (hosts.length - available.length) + " 位";
+    el("imp-select-all").disabled = available.every((h) => selectedHosts.has(h.name));
+    el("imp-clear-all").disabled = selectedHosts.size === 0;
+    el("imp-host-grid").querySelectorAll("input").forEach((input) => {
+      input.checked = selectedHosts.has(input.value);
+      input.closest("label").classList.toggle("selected", input.checked);
+    });
+    const hostName = selectedHosts.size === 1 ? selectedHosts.values().next().value : "";
+    hostDraft = hostName ? getHostDraft(hostName) : null;
+    el("imp-host-config").classList.toggle("hidden", !hostDraft);
+    if (hostDraft) {
+      el("imp-host-name").value = hostDraft.name;
+      el("imp-host-map-style").value = hostDraft.mapStyle;
+    }
+    if (render && tab === "host") renderSource();
+  }
+
+  function renderHosts() {
+    const query = el("imp-host-search").value.trim().toLowerCase();
+    const grid = el("imp-host-grid");
+    grid.innerHTML = hosts.filter((h) => h.name.toLowerCase().includes(query)).map((h) => {
+      const count = h.pack_sprites?.length || 0;
+      const copy = '<span class="imp-card-copy"><b>' + esc(h.name) + '</b><small class="imp-pack-count">'
+        + (count ? count + " 张心情立绘" : "无立绘包") + '</small></span>';
+      return importedHosts.has(h.name)
+        ? '<div class="imp-pick-card imp-imported">' + copy + '<span class="imp-badge">已导入</span></div>'
+        : '<label class="imp-pick-card imp-host-card">' + copy + '<input type="checkbox" value="' + esc(h.name) + '"'
+          + (selectedHosts.has(h.name) ? ' checked' : '') + '></label>';
+    }).join("") || '<p class="actor-modal-note">' + (hosts.length ? "没有匹配的宿主角色。" : "宿主角色库暂无角色。") + '</p>';
+    grid.querySelectorAll("input").forEach((input) => {
+      input.closest("label").classList.toggle("selected", input.checked);
+      input.onchange = () => {
+        if (input.checked) selectedHosts.add(input.value);
+        else selectedHosts.delete(input.value);
+        syncHostSelection();
+      };
+    });
+  }
+
+  function renderTab() {
+    syncImportChoices(el("imp-tabs"), tab, (value) => { tab = value; renderTab(); });
+    el("imp-host-panel").classList.toggle("hidden", tab !== "host");
+    el("imp-oc-panel").classList.toggle("hidden", tab !== "custom");
+    renderSource();
+  }
+
+  async function applyImportAppearance(actor, frames, cacheImage) {
+    const saved = await runAction("set_actor_appearance", {
+      actor_id: actor.actor_id,
+      appearance: { ...actor.appearance, custom_frames: frames },
+      map_style: actor.map_style,
+      ...(cacheImage ? { cache_image_data_url: cacheImage } : {}),
+    });
+    return saved.actor || actor;
+  }
+
+  async function submit() {
+    if (busy || submitBtn.disabled) return;
+    const isHost = tab === "host";
+    if (!isHost) {
+      const name = custom.name.trim();
+      const nameInUse = (state.snap.actors || []).some((a) => a.actor_id !== custom.actorId && (a.host_character || a.name) === name);
+      if (nameInUse || hosts.some((h) => h.name === name)) {
+        toast("该名称已用于其他角色，请为独立角色输入不同的名称。", true);
+        return;
+      }
+    }
+    const jobs = isHost ? hosts.filter((h) => selectedHosts.has(h.name)) : [null];
+    let lastActor = null;
+    let importedCount = 0;
+    let appearanceWarning = "";
+    busy = true;
+    submitBtn.disabled = cancelBtn.disabled = el("modal-close").disabled = el("imp-form").disabled = true;
+    try {
+      for (const host of jobs) {
+        submitBtn.textContent = jobs.length > 1 ? "导入中 " + (importedCount + 1) + "/" + jobs.length + "…" : "导入中…";
+        const savedDraft = host ? getHostDraft(host.name) : custom;
+        const draft = jobs.length > 1 ? newActorImportDraft(host.name) : savedDraft;
+        const name = draft.name.trim() || host?.name;
+        let frames;
+        let sourceImage;
+        const cacheImage = draft.source === "upload" && draft.mapStyle === "doll" ? draft.upload.dataUrl : "";
+        if (draft.source === "pack") {
+          const pack = await runAction("get_cached_pixel_sprite", { name: draft.pack.zh, key: draft.pack.key }, false);
+          sourceImage = pack.sprite?.image_data_url;
+          if (!sourceImage) throw new Error("未读取到缓存像素图");
+          frames = await pdExtractNativePixelSprite(sourceImage);
+        } else if (draft.source === "draw") {
+          frames = encodeImportDrawing(draft.drawing);
+          const downCount = frames.down.join("").replace(/\./g, "").length;
+          if (downCount < 12) throw new Error("正面像素数量过少（至少需要 12 个像素）");
+        } else if (draft.source === "upload") {
+          sourceImage = draft.upload.dataUrl;
+          frames = cacheImage ? draft.upload.frames : undefined;
+        }
+        const hasHostPack = Boolean(host?.pack_sprites?.length);
+        if (draft.mapStyle === "portrait" && frames && !hasHostPack && !sourceImage) {
+          sourceImage = pdSprite({ custom_frames: frames }, "down", 0, "", "").toDataURL("image/png");
+        }
+        const portraitImage = draft.mapStyle === "portrait" && !hasHostPack ? sourceImage : "";
+        const res = await runAction("import_actor", {
+          actor_id: savedDraft.actorId ??= "actor_" + crypto.getRandomValues(new Uint32Array(4)).join("_"),
+          host_character: host?.name || "",
+          name,
+          sprite_mode: hasHostPack ? "host_pack" : (portraitImage ? "image" : "pixel_grid"),
+          sprite_image_data: portraitImage || "",
+          sprite_prompt: draft.source === "auto" ? draft.keywords?.trim() || "" : "",
+          map_style: draft.mapStyle,
+          space_id: spaceId,
+          ...(frames ? { appearance: { custom_frames: frames } } : {}),
+        });
+        lastActor = res.actor;
+        importedCount++;
+        if (host) {
+          importedHosts.add(host.name);
+          selectedHosts.delete(host.name);
+        }
+        try {
+          if (host && draft.source === "auto" && res.cached_pixel_data_url) {
+            frames = await pdExtractNativePixelSprite(res.cached_pixel_data_url);
+          }
+          if (frames) lastActor = await applyImportAppearance(lastActor, frames, cacheImage);
+        } catch (e) {
+          appearanceWarning = "「" + name + "」的外观保存失败：" + e.message;
+        }
+      }
+    } catch (e) {
+      toast((importedCount ? "已导入 " + importedCount + " 位角色 · " : "") + e.message, true);
+    } finally {
+      busy = false;
+      if (!closed) {
+        cancelBtn.disabled = el("modal-close").disabled = el("imp-form").disabled = false;
+        if (importedCount === jobs.length) closeModal();
+        else if (importedCount && isHost) { renderHosts(); syncHostSelection(); }
+        else updateFooter();
+      }
+    }
+    if (!lastActor) return;
+    state.cmActorId = lastActor.actor_id;
+    state.cmAppearanceDirty = false;
+    state.cmRelations = null;
+    if (typeof renderCharManager === "function") renderCharManager({ preserveDraft: false });
+    if (state.cmTab === "relations") loadCharManagerRelations(true);
+    if (window.TitleStage && lastActor) {
+      const latestAct = (state.snap?.actors || []).find((a) => a.actor_id === lastActor.actor_id) || lastActor;
+      window.TitleStage.triggerActorArrival(latestAct);
+    }
+    if (appearanceWarning) toast("已导入 " + importedCount + " 位角色 · " + appearanceWarning, true);
+    else if (importedCount === jobs.length) {
+      toast(importedCount > 1 ? "已批量导入 " + importedCount + " 位角色" : "已导入「" + lastActor.name + "」");
+    }
+  }
+
+  showModal("导入角色到文字世界",
+    '<fieldset class="imp-form" id="imp-form">'
+    + '<div class="rpg-subtabs imp-tabs" id="imp-tabs" role="group" aria-label="角色导入方式">'
+    + importChoiceButtons([["host", "从宿主角色库导入"], ["custom", "新建独立角色"]]) + '</div>'
+    + '<section class="imp-panel" id="imp-host-panel">'
+    + '<div class="imp-toolbar"><input class="px-inp" id="imp-host-search" type="search" placeholder="搜索宿主角色…" aria-label="搜索宿主角色">'
+    + '<span class="imp-badge" id="imp-host-summary" aria-live="polite"></span>'
+    + '<button type="button" class="px-btn" id="imp-select-all">全选未导入</button>'
+    + '<button type="button" class="px-btn" id="imp-clear-all">清空已选</button></div>'
+    + '<div class="imp-card-grid" id="imp-host-grid"></div>'
+    + '<div class="imp-panel imp-config hidden" id="imp-host-config"><div class="form-grid">'
+    + '<label class="field">世界显示名<input class="px-inp" id="imp-host-name" maxlength="20"></label>'
+    + '<label class="field">地图样式<select class="px-sel" id="imp-host-map-style"><option value="doll">像素小人</option><option value="portrait">角色包立牌</option></select></label>'
+    + '</div><div class="imp-source-row"><b>外观来源覆盖</b><div class="imp-segments" id="imp-host-sources" role="group" aria-label="外观来源覆盖">'
+    + importChoiceButtons(hostSources) + '</div></div><div class="imp-source" id="imp-host-source"></div></div></section>'
+    + '<section class="imp-panel hidden" id="imp-oc-panel"><div class="form-grid">'
+    + '<label class="field">角色名称<input class="px-inp" id="imp-oc-name" maxlength="20" placeholder="输入新角色名称"></label>'
+    + '<label class="field">地图显示<select class="px-sel" id="imp-oc-map-style"><option value="doll">像素小人（含行走与交互动画）</option><option value="portrait">静态立牌</option></select></label>'
+    + '</div><div class="imp-source-row"><b>外观来源</b><div class="imp-segments" id="imp-oc-sources" role="group" aria-label="外观来源">'
+    + importChoiceButtons(customSources) + '</div></div><div class="imp-source" id="imp-oc-source"></div></section></fieldset>',
+    [{ label: "关闭", onClick: closeModal }, { label: "导入已选角色 (0)", cls: "primary", onClick: submit }]);
+  el("modal-card").classList.add("actor-import-modal");
+  const [cancelBtn, submitBtn] = el("modal-foot").children;
+  state.modalCleanup = () => {
+    closed = true;
+    if (stopDrawing) stopDrawing();
+    el("imp-host-source").replaceChildren();
+    el("imp-oc-source").replaceChildren();
+    el("modal-close").disabled = false;
+  };
+  el("imp-host-search").value = session.hostQuery || "";
+  el("imp-host-search").oninput = (ev) => { session.hostQuery = ev.target.value; renderHosts(); };
+  el("imp-select-all").onclick = () => {
+    hosts.forEach((h) => { if (!importedHosts.has(h.name)) selectedHosts.add(h.name); });
+    syncHostSelection();
+  };
+  el("imp-clear-all").onclick = () => { selectedHosts.clear(); syncHostSelection(); };
+  el("imp-host-name").oninput = (ev) => { hostDraft.name = ev.target.value; };
+  el("imp-host-map-style").onchange = (ev) => { hostDraft.mapStyle = ev.target.value; };
+  el("imp-oc-name").value = custom.name;
+  el("imp-oc-name").oninput = (ev) => { custom.name = ev.target.value; updateFooter(); };
+  el("imp-oc-map-style").value = custom.mapStyle;
+  el("imp-oc-map-style").onchange = (ev) => { custom.mapStyle = ev.target.value; renderUploadPreview(); };
+  for (const name of importedHosts) selectedHosts.delete(name);
+  renderHosts();
+  syncHostSelection(false);
+  renderTab();
+}
+
+/* 当前世界同行角色 */
 function openImportActorModal() {
-  const snap = state.snap || {};
+  const snap = state.snap;
+  if (!snap) return;
   const hosts = snap.host_characters || [];
   const actorsNow = snap.actors || [];
   const spacesById = new Map((snap.spaces || []).map((s) => [s.space_id, s.name]));
@@ -10680,34 +11158,36 @@ function openImportActorModal() {
     return '<option value="' + esc(h.name) + '">' + esc(h.name) + (cnt > 0 ? ("（含 " + cnt + " 张心情立绘）") : "") + "</option>";
   })).join("");
   let imgData = "";
+  let previousHost = preferredHost?.name || "";
 
-  showModal("多角色导入与同台管理（当前世界）",
-    '<div style="display:flex;flex-direction:column;gap:10px;">'
-    + '<div style="border:1px solid var(--border);background:var(--panel-2);padding:8px;">'
-    + '<div style="font-size:11px;color:var(--muted);margin-bottom:6px;">已在世界中的角色（可向同一世界添加多个同伴，或点击召唤到当前空间）：</div>'
-    + '<div id="existing-actors-box" style="display:flex;flex-direction:column;gap:5px;max-height:150px;overflow:auto;"></div>'
-    + "</div>"
+  showModal("当前世界同台管理",
+    '<div class="world-roster-list" id="existing-actors-box" aria-label="文字世界角色"></div>'
+    + '<section class="world-roster-add"><h3>快速添加同行角色</h3>'
     + '<div class="form-grid">'
-    + '<div class="field full"><label>从宿主角色库新增/绑定（宿主角色包）</label><select class="px-sel" id="act-host">' + hostOpts + "</select></div>"
-    + '<div class="field"><label>世界显示名</label><input class="px-inp" id="act-name" value="' + esc(preferredHost ? preferredHost.name : "新同伴") + '" maxlength="20"></div>'
-    + '<div class="field"><label>地图上显示为</label><select class="px-sel" id="act-map-style"><option value="doll">像素小人（弹丸风，含走路/交互/睡觉动画）</option><option value="portrait">角色包立牌（静态）</option></select></div>'
-    + '<div class="field"><label>对话立绘来源</label><select class="px-sel" id="act-sp-mode"><option value="host_pack">角色包自带动态心情立绘（推荐）</option><option value="pixel_grid">以文生静态像素小人（16×24）</option><option value="image">上传静态 PNG 立牌</option><option value="token">零成本像素棋子</option></select></div>'
-    + '<div class="field full" id="act-pack-hint" style="font-size:11px;color:var(--ok);border:1px solid var(--border);background:var(--panel-2);padding:6px 8px;">将自动使用角色包 sprites 立绘，并随精力、困意、心情与对话情绪自动切换。</div>'
-    + '<div class="field full hidden" id="act-prompt-wrap"><label>外貌关键词（可选，如：淡粉短发、绿色连帽外套、小飞船发卡）</label><input class="px-inp" id="act-prompt" placeholder="留空则按角色名与默认色调生成"></div>'
-    + '<div class="field full hidden" id="act-img-wrap"><label>选择静态图片</label><input type="file" id="act-img-file" accept="image/png,image/jpeg,image/webp"></div>'
-    + "</div>"
-    + "</div>",
+    + '<label class="field">宿主角色<select class="px-sel" id="act-host">' + hostOpts + '</select></label>'
+    + '<label class="field">世界显示名<input class="px-inp" id="act-name" value="' + esc(preferredHost ? preferredHost.name : "新同伴") + '" maxlength="20"></label>'
+    + '<label class="field">地图样式<select class="px-sel" id="act-map-style"><option value="doll">像素小人</option><option value="portrait">角色包立牌（静态）</option></select></label>'
+    + '<label class="field">对话立绘来源<select class="px-sel" id="act-sp-mode"><option value="host_pack">角色包心情立绘</option><option value="pixel_grid">自动生成像素小人</option><option value="image">上传静态立牌</option><option value="token">像素棋子</option></select></label>'
+    + '<p class="actor-modal-note field full" id="act-pack-hint"></p>'
+    + '<label class="field full hidden" id="act-prompt-wrap">外貌关键词<input class="px-inp" id="act-prompt" placeholder="留空则按角色名与默认色调生成"></label>'
+    + '<label class="field full hidden" id="act-img-wrap">选择静态图片<input type="file" id="act-img-file" accept="image/png,image/jpeg,image/webp"></label>'
+    + '</div></section>',
     [
       { label: "关闭", onClick: closeModal },
       {
-        label: "添加角色进当前世界",
+        label: "添加到当前世界",
         cls: "primary",
         onClick: (btn) => {
+          const spriteMode = el("act-sp-mode").value;
+          if (spriteMode === "image" && !imgData) {
+            toast("请选择图片并等待读取完成。", true);
+            return;
+          }
           btn.disabled = true;
           runAction("import_actor", {
             host_character: el("act-host").value,
             name: el("act-name").value.trim(),
-            sprite_mode: el("act-sp-mode").value,
+            sprite_mode: spriteMode,
             map_style: el("act-map-style").value,
             sprite_prompt: el("act-prompt").value.trim(),
             sprite_image_data: imgData,
@@ -10731,88 +11211,67 @@ function openImportActorModal() {
           }).catch((e) => { btn.disabled = false; toast(e.message, true); });
         },
       },
-    ], true);
+    ]);
+  el("modal-card").classList.add("world-roster-modal");
 
   const box = el("existing-actors-box");
   if (!actorsNow.length) {
-    box.innerHTML = '<div style="font-size:11px;color:var(--muted);">当前还没有已导入的角色。</div>';
+    box.innerHTML = '<p class="actor-modal-note">当前还没有已导入的角色。</p>';
   } else {
     const npcCount = actorsNow.filter((x) => !x.is_player).length;
     actorsNow.forEach((a) => {
       const row = document.createElement("div");
-      row.style.cssText = "display:flex;align-items:center;gap:6px;padding:4px 6px;border:1px solid var(--border);background:var(--panel);font-size:12px;";
+      row.className = "world-roster-row";
       const spName = spacesById.get(a.space_id) || a.space_id;
       const inCur = a.space_id === snap.active_space_id;
       const isPlayer = Boolean(a.is_player);
-      const info = document.createElement("span");
-      info.style.cssText = "flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
-      info.innerHTML = "<b>" + esc(a.name) + "</b>"
-        + (isPlayer ? '<span class="pill" style="font-size:10px;padding:0 4px;color:#7cd4ff;border-color:#7cd4ff;margin-left:4px;">主控</span>' : "")
-        + " <span style='font-size:11px;color:var(--muted);'>@" + esc(spName) + " (" + a.x + "," + a.y + ")</span>";
-      row.appendChild(info);
-
-      const bSkin = document.createElement("button");
-      bSkin.className = "px-btn";
-      bSkin.textContent = "🎨 换皮肤";
-      bSkin.style.cssText = "padding:2px 7px;font-size:11px;";
-      bSkin.onclick = () => openAppearanceModal(a);
-      row.appendChild(bSkin);
+      row.innerHTML = '<div class="world-roster-info"><b>' + esc(a.name) + "</b>"
+        + (isPlayer ? '<span class="imp-badge">主控</span>' : "")
+        + '<small>@' + esc(spName) + " (" + esc(a.x) + "," + esc(a.y) + ")</small></div>"
+        + '<div class="world-roster-actions"></div>';
+      const actions = row.querySelector(".world-roster-actions");
+      const addButton = (label, onClick, { cls = "", disabled = false, title = "" } = {}) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "px-btn" + (cls ? " " + cls : "");
+        btn.textContent = label;
+        btn.disabled = disabled;
+        if (title) btn.title = title;
+        btn.onclick = onClick;
+        actions.appendChild(btn);
+      };
+      addButton("换皮肤", () => openAppearanceModal(a));
 
       if (isPlayer) {
         if (!inCur) {
-          const bSummon = document.createElement("button");
-          bSummon.className = "px-btn primary";
-          bSummon.textContent = "📍 召唤至此";
-          bSummon.style.cssText = "padding:2px 7px;font-size:11px;";
-          bSummon.onclick = () => runAction("player_spawn", { space_id: snap.active_space_id })
+          addButton("召唤至此", () => runAction("player_spawn", { space_id: snap.active_space_id })
             .then(() => { closeModal(); toast("已将主控角色召唤到当前世界"); })
-            .catch((e) => toast(e.message, true));
-          row.appendChild(bSummon);
+            .catch((e) => toast(e.message, true)), { cls: "primary" });
         } else {
-          const bRoam = document.createElement("button");
-          bRoam.className = "px-btn";
-          bRoam.textContent = state.uiMode === "roam" ? "主控中" : "🎮 漫游控制";
-          bRoam.disabled = state.uiMode === "roam";
-          bRoam.style.cssText = "padding:2px 7px;font-size:11px;";
-          bRoam.onclick = () => {
+          const roaming = state.uiMode === "roam";
+          addButton(roaming ? "主控中" : "漫游控制", () => {
             if (typeof setUiMode === "function") setUiMode("roam");
             closeModal();
-          };
-          row.appendChild(bRoam);
+          }, { disabled: roaming });
         }
       } else if (!inCur) {
-        const bSummon = document.createElement("button");
-        bSummon.className = "px-btn primary";
-        bSummon.textContent = "📍 召唤至此";
-        bSummon.style.cssText = "padding:2px 7px;font-size:11px;";
-        bSummon.onclick = () => runAction("import_actor", {
+        addButton("召唤至此", () => runAction("import_actor", {
           actor_id: a.actor_id,
           name: a.name,
           host_character: a.host_character || a.name,
           space_id: snap.active_space_id,
-        }).then(() => { closeModal(); toast("已将「" + a.name + "」召唤到当前世界"); }).catch((e) => toast(e.message, true));
-        row.appendChild(bSummon);
+        }).then(() => { closeModal(); toast("已将「" + a.name + "」召唤到当前世界"); })
+          .catch((e) => toast(e.message, true)), { cls: "primary" });
       } else {
-        const bObs = document.createElement("button");
-        bObs.className = "px-btn";
-        bObs.textContent = a.actor_id === snap.active_actor_id ? "观察中" : "切换视角";
-        bObs.disabled = a.actor_id === snap.active_actor_id;
-        bObs.style.cssText = "padding:2px 7px;font-size:11px;";
-        bObs.onclick = () => runAction("set_active_actor", { actor_id: a.actor_id }).then(() => { closeModal(); }).catch((e) => toast(e.message, true));
-        row.appendChild(bObs);
+        const observing = a.actor_id === snap.active_actor_id;
+        addButton(observing ? "观察中" : "切换视角", () => runAction("set_active_actor", { actor_id: a.actor_id })
+          .then(() => closeModal()).catch((e) => toast(e.message, true)), { disabled: observing });
       }
 
-      const bRem = document.createElement("button");
-      bRem.className = "px-btn danger";
-      bRem.textContent = "移除";
-      bRem.disabled = isPlayer || npcCount <= 1;
-      if (isPlayer) bRem.title = "主控角色不可移除";
-      bRem.style.cssText = "padding:2px 7px;font-size:11px;";
-      bRem.onclick = () => openConfirm(
+      addButton("移除", () => openConfirm(
         "确定要将「" + a.name + "」从文字世界移除吗？",
         () => runAction("remove_actor", { actor_id: a.actor_id }).then(() => { openImportActorModal(); toast("已移除「" + a.name + "」"); }),
-      );
-      row.appendChild(bRem);
+      ), { cls: "danger", disabled: isPlayer || npcCount <= 1, title: isPlayer ? "主控角色不可移除" : "" });
       box.appendChild(row);
     });
   }
@@ -10825,7 +11284,6 @@ function openImportActorModal() {
     el("act-pack-hint").textContent = cnt > 0
       ? ("已检测到 " + cnt + " 张角色包表情立绘，将随状态、心情与对话自动更换。")
       : "当前所选角色暂无角色包立绘，若无 sprites 将自动回退为像素小人。";
-    el("act-pack-hint").style.color = cnt > 0 ? "var(--ok)" : "var(--warn)";
     el("act-prompt-wrap").classList.toggle("hidden", m !== "pixel_grid");
     el("act-img-wrap").classList.toggle("hidden", m !== "image");
   };
@@ -10841,17 +11299,21 @@ function openImportActorModal() {
 
   el("act-host").addEventListener("change", () => {
     const val = el("act-host").value;
-    if (val) el("act-name").value = val;
+    if (val || el("act-name").value === previousHost) el("act-name").value = val || "新同伴";
+    previousHost = val;
     const h = hosts.find((row) => row.name === val);
     el("act-sp-mode").value = (h && h.pack_sprites && h.pack_sprites.length) ? "host_pack" : "pixel_grid";
     syncModeUi();
   });
   el("act-sp-mode").addEventListener("change", syncModeUi);
   el("act-img-file").addEventListener("change", (ev) => {
-    const f = ev.target.files && ev.target.files[0];
+    const input = ev.target;
+    const f = input.files?.[0];
+    imgData = "";
     if (!f) return;
     const r = new FileReader();
-    r.onload = () => { imgData = String(r.result || ""); };
+    r.onload = () => { if (input.files?.[0] === f) imgData = String(r.result || ""); };
+    r.onerror = () => toast("读取图片失败", true);
     r.readAsDataURL(f);
   });
 }
@@ -11080,7 +11542,7 @@ function openPixelPackModal(returnActor, opts = {}) {
     + '<div id="pp-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:6px;max-height:310px;overflow:auto;padding:2px;"></div>',
     [
       {
-        label: opts.onBack ? "返回角色管理" : (returnActor ? "返回外观编辑" : "关闭"),
+        label: opts.backLabel || (opts.onBack ? "返回角色管理" : (returnActor ? "返回外观编辑" : "关闭")),
         onClick: () => {
           if (opts.onBack) {
             closeModal();
@@ -11944,7 +12406,7 @@ function bindCharManagerUi() {
       runAction("get_world_snapshot", {}).catch((e) => toast(e.message, true));
     });
   }
-  if (el("btn-cm-import-actor")) el("btn-cm-import-actor").onclick = openImportActorModal;
+  if (el("btn-cm-import-actor")) el("btn-cm-import-actor").onclick = () => openMainImportActorModal();
   if (el("btn-cm-pixel-pack")) {
     el("btn-cm-pixel-pack").onclick = () => {
       const act = getCmSelectedActor();
@@ -12466,7 +12928,7 @@ function openWorldMenuModal() {
     + '<button class="menu-item-btn" id="wm-gen-town"><b>分层生成新主题小镇</b><span>海港/雪国/霓虹/学院等整座城镇与可进入建筑</span></button>'
     + (isTownRealm ? '<button class="menu-item-btn" id="wm-add-building"><b>在本镇加盖一栋建筑</b><span>自动避让道路选址，连同内室与布告栏一并建成</span></button>' : "")
     + '<button class="menu-item-btn" id="wm-gen-map"><b>LLM 生成 / 改造地图</b><span>输入场景描述一键生成家具与地形</span></button>'
-    + '<button class="menu-item-btn" id="wm-import-actor"><b>导入角色包</b><span>从宿主或自定义立绘导入角色</span></button>'
+    + '<button class="menu-item-btn" id="wm-import-actor"><b>当前世界同台管理</b><span>召唤、切换或移除当前世界的同行角色</span></button>'
     + '<button class="menu-item-btn" id="wm-char-mgr"><b>角色管理中心</b><span>管理角色皮肤外观与各世界社交关系</span></button>'
     + '<button class="menu-item-btn" id="wm-palette"><b>切换 / 编辑调色板</b><span>调整世界色彩风格或导入 Lospec</span></button>'
     + '<button class="menu-item-btn" id="wm-tick"><b>推进世界时钟 +1h</b><span>推进时间并触发昼夜与生物钟变化</span></button>'
@@ -12913,7 +13375,7 @@ async function init() {
   if (el("btn-hub-gen-town")) el("btn-hub-gen-town").onclick = openGenerateTownModal;
   if (el("btn-hub-new-world")) el("btn-hub-new-world").onclick = () => openCreateSpaceModal(true);
   if (el("btn-hub-gen-world")) el("btn-hub-gen-world").onclick = () => openGenerateMapModal("new_space");
-  if (el("btn-hub-import-actor")) el("btn-hub-import-actor").onclick = openImportActorModal;
+  if (el("btn-hub-import-actor")) el("btn-hub-import-actor").onclick = () => openMainImportActorModal();
   if (el("btn-hub-refresh")) el("btn-hub-refresh").onclick = () => runAction("get_world_snapshot", {}).then(() => toast("已刷新世界列表")).catch((e) => toast(e.message, true));
 
   const stageWrap = el("stage-wrap");

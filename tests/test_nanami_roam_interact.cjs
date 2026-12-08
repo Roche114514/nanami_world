@@ -56,9 +56,9 @@ function setup(entities, actors = []) {
   });
   vm.runInContext([
     section("function selectRoamPrompt(", "function isCellWalkableLocal("),
-    section("function entityFootprintDistance(", "function setUiMode("),
+    section("function entityFootprintDistance(", "function ensureRoamPlayerSpawn("),
     section("function hitTestCanvas(", "const RELIEF_TOOLS"),
-    section('  window.addEventListener("keydown", (ev) => {\n    if (state.view !== "world" || state.uiMode !== "roam")', '  window.addEventListener("keyup"'),
+    section("  const codeDirMap = {", '  window.addEventListener("keyup"'),
   ].join("\n"), context);
   // Preserve the original collision behavior for the actor approach exception.
   context.isCellWalkableLocal = () => true;

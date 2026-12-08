@@ -1344,6 +1344,247 @@ input.px-inp:focus, textarea.px-txt:focus, select.px-sel:focus {
   box-shadow: inset 0 1px 0 rgba(0, 0, 0, 0.55);
   text-shadow: var(--px-outline-shadow);
 }
+
+/* 角色导入与世界同台管理 */
+.modal-card.actor-import-modal {
+  width: min(780px, 96vw);
+}
+.modal-card.world-roster-modal {
+  width: min(660px, 96vw);
+}
+.actor-import-modal .modal-body,
+.world-roster-modal .modal-body {
+  background: #281b14;
+  padding: 14px 16px;
+}
+.imp-form {
+  border: 0;
+  margin: 0;
+  min-width: 0;
+  padding: 0;
+}
+.imp-form:disabled {
+  pointer-events: none;
+}
+.imp-form,
+.imp-panel,
+.imp-pack-picker,
+.world-roster-add {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.imp-tabs,
+.imp-segments,
+.imp-toolbar,
+.imp-source-row,
+.imp-upload-preview,
+.world-roster-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.imp-tabs {
+  border-color: var(--wood-mid);
+}
+.imp-segments .rpg-subtab,
+.imp-toolbar .px-btn,
+.world-roster-actions .px-btn {
+  padding: 4px 8px;
+  font-size: 11px;
+}
+.imp-source-row {
+  gap: 8px;
+  font-size: 12px;
+  color: var(--wood-cream);
+}
+.imp-toolbar > input.px-inp {
+  flex: 1 1 150px;
+  min-width: 0;
+}
+.imp-source > input.px-inp,
+.imp-form .field > :is(.px-inp, .px-sel),
+.world-roster-add .field > :is(.px-inp, .px-sel) {
+  width: 100%;
+  min-width: 0;
+}
+.imp-source:empty,
+.imp-upload-preview:empty,
+.imp-pack-picked:empty {
+  display: none;
+}
+.imp-source [type="file"],
+.world-roster-add [type="file"] {
+  max-width: 100%;
+}
+.imp-config,
+.world-roster-add {
+  border: 2px solid var(--wood-outline);
+  background: #35241b;
+  box-shadow: inset 0 2px 0 rgba(196, 146, 98, 0.24), inset 0 -2px 0 rgba(18, 10, 7, 0.55);
+  padding: 10px 12px;
+}
+.actor-modal-note {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.imp-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid #6b4931;
+  background: #221610;
+  color: #ffe39b;
+  padding: 2px 6px;
+  font-size: 11px;
+}
+.imp-card-grid,
+.world-roster-list {
+  max-height: 210px;
+  overflow: auto;
+  background: #211610;
+  border: 2px solid var(--wood-outline);
+  scrollbar-color: #9a653c #211610;
+  padding: 6px;
+  gap: 5px;
+}
+.imp-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 155px), 1fr));
+}
+.imp-pick-card,
+.world-roster-row {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 2px solid #a6825b;
+  background: var(--parchment-2);
+  color: var(--parchment-ink);
+  box-shadow: inset 0 1px 0 #f8f0dc;
+}
+.imp-host-card,
+.imp-pack-card {
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+}
+.imp-host-card:hover,
+.imp-pack-card:hover {
+  background: var(--parchment);
+}
+.imp-host-card.selected,
+.imp-pack-card[aria-pressed="true"] {
+  border-color: var(--brass-lo);
+  background: #f2db9f;
+  box-shadow: inset 0 0 0 1px #6f452a;
+}
+.imp-card-copy {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+.imp-card-copy small,
+.world-roster-info small {
+  color: var(--parchment-muted);
+}
+.imp-pack-count {
+  justify-self: start;
+  padding: 1px 4px;
+  border: 1px solid #a6825b;
+  background: var(--parchment);
+  font-size: 10px;
+}
+.imp-host-card input {
+  flex: 0 0 auto;
+  accent-color: var(--wood-lo);
+}
+.imp-imported {
+  background: var(--parchment-3);
+}
+.imp-pack-thumb,
+.imp-upload-preview img {
+  image-rendering: pixelated;
+  object-fit: contain;
+  background: #211610;
+  border: 1px solid #6b4931;
+}
+.imp-pack-thumb {
+  width: 36px;
+  height: 42px;
+  flex: 0 0 auto;
+}
+.imp-pack-picked .imp-pack-thumb {
+  width: 23px;
+  height: 26px;
+}
+.imp-upload-preview img {
+  width: 74px;
+  height: 78px;
+}
+.actor-import-modal .ps-layout {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.85fr);
+}
+.actor-import-modal .ps-canvas-stage {
+  background: #211610;
+}
+.actor-import-modal .ps-canvas {
+  max-width: 100%;
+  background: repeating-conic-gradient(#4a3529 0% 25%, #2b1e18 0% 50%) 50% / 16px 16px;
+}
+.actor-import-modal .ps-tool-btn.active,
+.actor-import-modal .ps-frame-tab.active {
+  border-color: var(--brass-lo);
+  background: #6f452a;
+  color: #fff6e0;
+}
+.imp-drawing-tools {
+  margin-bottom: 6px;
+}
+.actor-import-modal .ps-preview-card {
+  gap: 3px;
+  justify-content: space-evenly;
+  padding: 4px;
+}
+.world-roster-list {
+  display: grid;
+}
+.world-roster-info {
+  flex: 1 1 150px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.world-roster-info .imp-badge {
+  margin-left: 6px;
+}
+.world-roster-info small {
+  display: block;
+}
+.world-roster-row {
+  flex-wrap: wrap;
+}
+.world-roster-add h3 {
+  margin: 0;
+  color: #fff4db;
+  font-size: 13px;
+}
+@media (max-width: 620px) {
+  .actor-import-modal .ps-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 420px) {
+  .imp-form .form-grid,
+  .world-roster-add .form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .inv-section-hint {
   font-size: 11px;
   color: #bfa585;
