@@ -372,6 +372,7 @@
       panel.disabled = true;
       try {
         const res = await global.runAction("open_native_window", { url: getUrl(), ...currentPrefs(), save_prefs: true }, false);
+        if (global.MenuBGM) global.MenuBGM.yieldToStandalone();
         MENU.pluginSettings = { ...MENU.pluginSettings, ...res.settings };
         applyPrefs(MENU.pluginSettings);
         share.classList.add("hidden");
@@ -395,6 +396,9 @@
   }
 
   function openNativeWindowDialog(url, options) {
+    if (options && options.fromSidebar && global.MenuBGM) {
+      global.MenuBGM.setLauncherPending(true);
+    }
     global.showModal("独立游戏窗口", windowPrefsMarkup(false, options), []);
     bindWindowPrefs($("modal-body").querySelector(".native-window-prefs"), () => url);
   }

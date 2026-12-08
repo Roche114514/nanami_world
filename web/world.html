@@ -1898,21 +1898,32 @@ const SoundFX = (() => {
 
 const MenuBGM = (() => {
   const SRC = "assets/menu_bgm.mp3";
+  const instanceId = "bgm_" + Math.random().toString(36).slice(2) + "_" + Date.now();
+  const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel("nanami_world_bgm") : null;
   let audio = null;
   let fadeRaf = 0;
   let waitingGesture = false;
   let suspendedPage = false;
+  let yielded = false;
+  let launcherPending = false;
 
   const iconSvg = (on) => on
     ? '<svg class="px-ico" viewBox="0 0 16 16" fill="currentColor" style="width:18px;height:18px;"><path d="M6 2H14V11H12V4H8V12H5V10H6V2ZM3 10H8V14H3V10ZM10 9H14V13H10V9Z"/></svg>'
     : '<svg class="px-ico" viewBox="0 0 16 16" fill="currentColor" style="width:18px;height:18px;opacity:0.62;"><path d="M2 2H4V4H6V6H8V4H12V9H14V2H6V4H4V2H2ZM10 10H12V12H14V14H12V12H10V10ZM3 10H8V14H3V10ZM8 8H10V10H8V8Z"/></svg>';
+
+  function claimOwnership() {
+    if (!channel) return;
+    try { channel.postMessage({ type: "claim", id: instanceId }); } catch {}
+  }
 
   function shouldPlay() {
     return state.view !== "world"
       && Boolean(state.menuBgmEnabled)
       && Number(state.menuBgmVolume) > 0
       && !document.hidden
-      && !suspendedPage;
+      && !suspendedPage
+      && !yielded
+      && !launcherPending;
   }
 
   function ensureAudio() {
@@ -1959,13 +1970,16 @@ const MenuBGM = (() => {
   function syncBtn() {
     const btn = el("btn-hub-bgm");
     if (!btn) return;
-    const on = Boolean(state.menuBgmEnabled) && Number(state.menuBgmVolume) > 0;
-    btn.innerHTML = iconSvg(on);
-    btn.setAttribute("aria-pressed", String(on));
-    btn.classList.toggle("active", on && !waitingGesture);
-    btn.title = !on
+    const enabled = Boolean(state.menuBgmEnabled) && Number(state.menuBgmVolume) > 0;
+    const activeHere = enabled && !yielded && !launcherPending;
+    btn.innerHTML = iconSvg(activeHere);
+    btn.setAttribute("aria-pressed", String(activeHere));
+    btn.classList.toggle("active", activeHere && !waitingGesture);
+    btn.title = !enabled
       ? "主菜单背景音乐：已静音（点击开启）"
-      : (waitingGesture ? "主菜单背景音乐：点击页面任意处开始播放" : "主菜单背景音乐：播放中（点击静音）");
+      : yielded
+        ? "主菜单背景音乐：已移交至独立窗口（点击改在此处播放）"
+        : (waitingGesture ? "主菜单背景音乐：点击页面任意处开始播放" : "主菜单背景音乐：播放中（点击静音）");
   }
 
   function sync() {
@@ -1978,8 +1992,12 @@ const MenuBGM = (() => {
         if (p && typeof p.then === "function") {
           p.then(() => {
             waitingGesture = false;
-            if (shouldPlay()) fadeTo(targetVol, 650, false);
-            else fadeTo(0, 200, true);
+            if (shouldPlay()) {
+              claimOwnership();
+              fadeTo(targetVol, 650, false);
+            } else {
+              fadeTo(0, 200, true);
+            }
             syncBtn();
           }).catch(() => {
             waitingGesture = true;
@@ -1987,6 +2005,7 @@ const MenuBGM = (() => {
           });
         } else {
           waitingGesture = false;
+          claimOwnership();
           fadeTo(targetVol, 650, false);
         }
       } else {
@@ -1995,18 +2014,36 @@ const MenuBGM = (() => {
       }
     } else {
       waitingGesture = false;
-      if (audio && !audio.paused) fadeTo(0, 420, true);
+      if (audio && !audio.paused) fadeTo(0, 320, true);
       else cancelFade();
     }
     syncBtn();
   }
 
+  if (channel) {
+    channel.onmessage = (ev) => {
+      const data = ev && ev.data;
+      if (!data || data.type !== "claim" || data.id === instanceId) return;
+      if ((audio && !audio.paused) || waitingGesture) {
+        yielded = true;
+        waitingGesture = false;
+        if (audio && !audio.paused) fadeTo(0, 260, true);
+        else cancelFade();
+        syncBtn();
+      }
+    };
+  }
+
   function setEnabled(on) {
     state.menuBgmEnabled = Boolean(on);
     localStorage.setItem("nanami_world_menu_bgm", state.menuBgmEnabled ? "1" : "0");
-    if (state.menuBgmEnabled && Number(state.menuBgmVolume) <= 0) {
-      state.menuBgmVolume = 0.45;
-      localStorage.setItem("nanami_world_menu_bgm_vol", String(state.menuBgmVolume));
+    if (state.menuBgmEnabled) {
+      yielded = false;
+      launcherPending = false;
+      if (Number(state.menuBgmVolume) <= 0) {
+        state.menuBgmVolume = 0.45;
+        localStorage.setItem("nanami_world_menu_bgm_vol", String(state.menuBgmVolume));
+      }
     }
     sync();
   }
@@ -2015,9 +2052,13 @@ const MenuBGM = (() => {
     const next = Math.max(0, Math.min(1, Number(vol)));
     state.menuBgmVolume = Number.isFinite(next) ? next : 0.45;
     localStorage.setItem("nanami_world_menu_bgm_vol", String(state.menuBgmVolume));
-    if (state.menuBgmVolume > 0 && !state.menuBgmEnabled) {
-      state.menuBgmEnabled = true;
-      localStorage.setItem("nanami_world_menu_bgm", "1");
+    if (state.menuBgmVolume > 0) {
+      yielded = false;
+      launcherPending = false;
+      if (!state.menuBgmEnabled) {
+        state.menuBgmEnabled = true;
+        localStorage.setItem("nanami_world_menu_bgm", "1");
+      }
     }
     sync();
   }
@@ -2027,7 +2068,27 @@ const MenuBGM = (() => {
     syncBtn,
     setEnabled,
     setVolume,
-    toggle() { setEnabled(!state.menuBgmEnabled); },
+    yieldToStandalone() {
+      yielded = true;
+      launcherPending = false;
+      waitingGesture = false;
+      if (audio && !audio.paused) fadeTo(0, 280, true);
+      else cancelFade();
+      syncBtn();
+    },
+    setLauncherPending(pending) {
+      launcherPending = Boolean(pending);
+      sync();
+    },
+    toggle() {
+      if (yielded && state.menuBgmEnabled) {
+        yielded = false;
+        launcherPending = false;
+        sync();
+      } else {
+        setEnabled(!state.menuBgmEnabled);
+      }
+    },
     unlock() { if (waitingGesture && shouldPlay()) sync(); },
     pageHidden(value) {
       suspendedPage = Boolean(value);
@@ -8593,6 +8654,7 @@ function closeModal() {
   state.externalOverlayContext = null;
   el("modal-mask").classList.add("hidden");
   state.inventoryPanel = null;
+  if (typeof MenuBGM !== "undefined") MenuBGM.setLauncherPending(false);
   if (state.view === "world" && state.uiMode === "roam") focusGameStage();
 }
 
@@ -12819,6 +12881,10 @@ async function init() {
     fetch(storyLink.href, { cache: "no-store" })
       .then((res) => storyLink.classList.toggle("hidden", !res.ok)).catch(() => {});
   }
+  const isSidebarEntry = window.self !== window.top && String(params.get("page") || "").startsWith("plugins/");
+  if (isSidebarEntry && state.view === "hub") {
+    MenuBGM.setLauncherPending(true);
+  }
   renderViewShell();
 
   setupCanvasEvents((...args) => triggerRoamInteract(...args), (actor) => talkFromRoamCanvas(actor));
@@ -12829,16 +12895,17 @@ async function init() {
   if (window.MenuBoxes) {
     window.MenuBoxes.init();
     if (urlView === "characters") window.MenuBoxes.openPanel("characters");
-    const isSidebarEntry = window.self !== window.top && String(params.get("page") || "").startsWith("plugins/");
     if (isSidebarEntry && state.view === "hub") {
       runAction("get_plugin_settings", {}, false)
         .then((res) => {
           if (res?.settings?.sidebar_open_launcher !== false && state.view === "hub"
               && el("modal-mask").classList.contains("hidden")) {
             openStandaloneWorld("", { fromSidebar: true });
+          } else {
+            MenuBGM.setLauncherPending(false);
           }
         })
-        .catch(() => {});
+        .catch(() => { MenuBGM.setLauncherPending(false); });
     }
   }
   if (el("btn-hub-char-mgr")) el("btn-hub-char-mgr").onclick = () => openCharManager();
