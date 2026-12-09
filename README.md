@@ -8,7 +8,7 @@
 
 ## v0.7.5 更新
 
-- **离线集成 `rhinoc/xprite-phase` 动态相场天气与双线像素渲染升级**：
+- **离线集成 [rhinoc/xprite-phase](https://github.com/rhinoc/xprite-phase) 动态相场天气与双线像素渲染升级**：
   - 将 `@xprite/phase`（MIT 协议，离线预打包至 `web/js/vendor/`，零外链、零 Node 运行时依赖）接入文字世界，新增 `web/js/phase_weather.js` 与 `web/js/phase_bake_worker.js`（三通道独立 Web Worker + `fetch` Blob 兜底），支持 `snow`（离散积雪）、`rain`（雨湿与水岸演进）与自定义粉色调色板 `sakura`（落樱堆积且保持液态水面）三套天气相场，并在「游戏设置 → 画面与显示」提供「动态相场天气」三档开关（关闭 / 仅主菜单 / 完整）与自动降级提示；
   - **主菜单动态像素舞台升级（`title_stage.js`）**：拆离远景层（远山、中景建筑/松林剪影、开阔海面、温泉池，不结冰不染白）与前景相场层（步道 `path` + 树木/水井/围栏/路灯 `prop`），通过离屏 WebGL2（带 CPU 自动回退）实现 60fps 实时积雪/雨湿与表面碰撞粒子；锁定按像素档位对应的基准逻辑高度，窗口模式与最大化切换时构图与积雪贴图保持一致；优化落樱飘落速度与密度，使花瓣更轻柔舒缓；
   - **局内户外城镇 16px 四层异步烘焙与精灵风化（`world.html`、`terrain_autotile.js`、`pixel_atlas.js`）**：按原生 `16px/格` 拆分 `ground / water / cliffs / buildings` 四层并在后台 Worker 异步烘焙，使用 `@xprite/phase` 原生 `phaseMask` 保护建筑垂直正面墙体（积雪仅落于屋顶、烟囱与雨棚），建筑招牌与区域软标独立置顶绘制保持锐利；同步将 `ELEV_LIFT_PX` 对齐至 `9px`（原生 `3px/层 × 3`），消除 3× 整数缩放下的 `L0–L16` 高程错位；户外图集树木、灌木、路灯与水井支持毫秒级异步风化缓存并无缝参与 Y-sort；
@@ -222,3 +222,9 @@ python -B github/nanami_world/tests/experiment_nanami_town.py
 - **依赖**：仅使用 Python 标准库及宿主自带的 Pillow / PyYAML（缺省优雅回退），无需额外 `pip` 安装。
 - **文件读写**：仅读写插件独立目录 `data/plugins/community.nanami.world/`，只读读取宿主角色库（`data/shinsekai.db` 或 `data/config/characters.yaml`）与可选人格目录（`data/nanami/`）。
 - **网络请求与外部命令**：联网仅在用户主动触发弹丸像素检索或配置 PixelLab API Key 生图时发生；若安装可选插件 `nanami_persona`，会调用本地 `node` 执行其只读/回写脚本。
+
+---
+
+## 致谢
+
+- 衷心感谢 **[rhinoc (RYAN)](https://github.com/rhinoc)** 及其开源项目 **[rhinoc/xprite-phase](https://github.com/rhinoc/xprite-phase)**（`@xprite/phase` 与 `@xprite/lighter`，MIT License）。本项目 `v0.7.5` 中主菜单与户外城镇的动态积雪、雨湿与落樱效果，得益于其出色的 2.5D 分层几何、离散相场风化烘焙算法、保调色板着色及表面碰撞粒子方案。对应 MIT 开源许可证完整保留于 [`web/js/vendor/LICENSE.xprite-phase.txt`](web/js/vendor/LICENSE.xprite-phase.txt)。
