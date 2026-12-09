@@ -10150,6 +10150,7 @@ class WorldEngine:
                 "isolated_persona": self._is_isolated_persona_realm_locked(sid),
                 "external_overlay": copy.deepcopy((self._world.get("external_overlays") or {}).get(realm_sid)),
                 "clock_offset_minutes": float(self._world.get("clock_offset_minutes") or 0.0),
+                "simulation_minutes": float(self._world.get("simulation_minutes") or 0.0),
                 "looked_entities": dict(self._world.get("looked_entities") or {}),
                 "spaces": [
                     {

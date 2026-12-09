@@ -1529,6 +1529,8 @@
 </div>
 <div id="toast" class="toast"></div>
 
+<script src="js/phase_weather.js"></script>
+<script src="js/vendor/xprite_phase_webgl.min.js"></script>
 <script src="js/pixel_atlas.js"></script>
 <script src="js/terrain_autotile.js"></script>
 <script src="js/title_stage.js"></script>
@@ -2680,7 +2682,7 @@ const AmbientFX = (() => {
   }
 
   return { art, capture, addWindow, begin, terrain, footprint, trackRain, actorFootprint, steam, entity, lighting, feedback, drawFeedback,
-    listen, visibleAt, active: () => active || EmoteFX.active() };
+    listen, visibleAt, viewport, active: () => active || EmoteFX.active() };
 })();
 
 const PlayerFeedback = (() => {
@@ -2813,6 +2815,8 @@ function storyLobbyUrl() {
 
 function renderViewShell() {
   const inWorld = state.view === "world";
+  if (!inWorld) releaseTownPhase();
+  window.MenuBoxes?.updatePhaseWeatherHints?.();
   const inChars = state.view === "characters";
   const stageShell = el("title-stage-shell");
   if (stageShell) {
@@ -3598,6 +3602,7 @@ function applySnapshot(snap, terminal, chatHistory) {
   }
   const spaceChanged = state.snap?.active_space_id !== snap.active_space_id;
   if (spaceChanged) {
+    releaseTownPhase();
     clearCanvasDrag();
     state.hoverCell = null;
     dismissRoamPopover();
@@ -3606,6 +3611,12 @@ function applySnapshot(snap, terminal, chatHistory) {
   }
   TransitionFX.change(state.snap, snap);
   state.snap = snap;
+  if (spritePhaseKey && !window.PhaseWeather?.isWeathered(snap.weather?.current)) {
+    clearTownPhaseFrame();
+    spritePhaseKey = null;
+    window.PixelAtlas?.releaseWeatherJobs();
+    window.PhaseWeather?.setStatus("town", "idle");
+  }
   if (spaceChanged && state.view === "world") {
     requestAnimationFrame(() => fitCanvasToViewport({ onlyIfFits: true, silent: true }));
   }
@@ -5006,7 +5017,7 @@ function pdDrawZzz(ctx, cx, topY, now) {
   ctx.restore();
 }
 
-function drawWeatherOverlay(ctx, W, H, wCode, intensity, nowMs) {
+function drawWeatherOverlay(ctx, W, H, wCode, intensity, nowMs, view) {
   ctx.save();
   const scale = Math.max(0.35, Math.min(1.0, intensity || 0.5));
   if (wCode === "cloudy") {
@@ -5021,53 +5032,89 @@ function drawWeatherOverlay(ctx, W, H, wCode, intensity, nowMs) {
     ctx.restore();
     return;
   }
+  const vx = view && Number.isFinite(view.x) ? Math.max(0, Math.floor(view.x)) : 0;
+  const vy = view && Number.isFinite(view.y) ? Math.max(0, Math.floor(view.y)) : 0;
+  const vw = view && Number.isFinite(view.w) && view.w >= 64 ? Math.min(W - vx, Math.ceil(view.w)) : W;
+  const vh = view && Number.isFinite(view.h) && view.h >= 64 ? Math.min(H - vy, Math.ceil(view.h)) : H;
+  const BW = 480, BH = 360;
+  const bx0 = Math.floor(vx / BW), bx1 = Math.floor((vx + vw) / BW);
+  const by0 = Math.floor(vy / BH), by1 = Math.floor((vy + vh) / BH);
+
   if (wCode === "rain") {
-    const count = Math.round(28 + 22 * scale);
-    ctx.strokeStyle = "rgba(176, 216, 255, 0.42)";
+    const perBlock = Math.round(14 + 12 * scale);
+    ctx.strokeStyle = "rgba(176, 216, 255, 0.44)";
     ctx.lineWidth = 1.2;
-    for (let i = 0; i < count; i++) {
-      const sx = (i * 173 + 29) % W;
-      const sy = (i * 251 + nowMs * (0.28 + (i % 4) * 0.04)) % H;
-      const x0 = (sx - (sy * 0.18) % W + W) % W;
-      ctx.beginPath();
-      ctx.moveTo(x0, sy);
-      ctx.lineTo(x0 - 4, sy + 11);
-      ctx.stroke();
-      if ((i + Math.floor(nowMs / 160)) % 9 === 0) {
-        ctx.fillStyle = "rgba(200, 232, 255, 0.35)";
-        ctx.fillRect(x0 - 6, sy + 12, 4, 1);
+    for (let by = by0; by <= by1; by++) {
+      for (let bx = bx0; bx <= bx1; bx++) {
+        const seed = (bx * 73 + by * 151) & 1023;
+        for (let i = 0; i < perBlock; i++) {
+          const sx = ((i * 173 + seed * 19 + 29) % BW + BW) % BW;
+          const sy = ((i * 251 + seed * 31 + nowMs * (0.28 + (i % 4) * 0.04)) % BH + BH) % BH;
+          const x0 = bx * BW + ((sx - (sy * 0.18) % BW + BW) % BW);
+          const y0 = by * BH + sy;
+          if (x0 < vx - 8 || x0 > vx + vw + 8 || y0 < vy - 16 || y0 > vy + vh + 16) continue;
+          ctx.beginPath();
+          ctx.moveTo(x0, y0);
+          ctx.lineTo(x0 - 4, y0 + 11);
+          ctx.stroke();
+          if ((i + bx + by + Math.floor(nowMs / 160)) % 9 === 0) {
+            ctx.fillStyle = "rgba(200, 232, 255, 0.36)";
+            ctx.fillRect(Math.round(x0 - 6), Math.round(y0 + 12), 4, 1);
+          }
+        }
       }
     }
     ctx.restore();
     return;
   }
   if (wCode === "sakura") {
-    const count = Math.round(14 + 12 * scale);
-    for (let i = 0; i < count; i++) {
-      const t = nowMs * 0.001 + i * 1.37;
-      const px = ((i * 197 + nowMs * 0.025 + Math.sin(t) * 18) % W + W) % W;
-      const py = ((i * 131 + nowMs * 0.038) % H + H) % H;
-      ctx.fillStyle = i % 2 === 0 ? "rgba(255, 182, 208, 0.85)" : "rgba(255, 214, 230, 0.80)";
-      ctx.fillRect(Math.round(px), Math.round(py), 4, 3);
+    const perBlock = Math.round(5 + 4 * scale);
+    for (let by = by0; by <= by1; by++) {
+      for (let bx = bx0; bx <= bx1; bx++) {
+        const seed = (bx * 89 + by * 197) & 1023;
+        for (let i = 0; i < perBlock; i++) {
+          const t = nowMs * 0.00055 + i * 1.37 + seed * 0.17;
+          const lx = ((i * 197 + seed * 23 - nowMs * 0.0095 + Math.sin(t) * 14) % BW + BW) % BW;
+          const ly = ((i * 131 + seed * 37 + nowMs * (0.0145 + (i % 3) * 0.0028)) % BH + BH) % BH;
+          const px = bx * BW + lx;
+          const py = by * BH + ly;
+          if (px < vx - 6 || px > vx + vw + 6 || py < vy - 6 || py > vy + vh + 6) continue;
+          ctx.fillStyle = i % 3 === 0 ? "rgba(255, 224, 238, 0.86)" : "rgba(255, 178, 206, 0.80)";
+          ctx.fillRect(Math.round(px), Math.round(py), i % 2 === 0 ? 3 : 2, 2);
+        }
+      }
     }
     ctx.restore();
     return;
   }
   if (wCode === "snow") {
-    const count = Math.round(20 + 18 * scale);
-    ctx.fillStyle = "rgba(240, 248, 255, 0.82)";
-    for (let i = 0; i < count; i++) {
-      const t = nowMs * 0.001 + i * 0.91;
-      const sx = ((i * 163 + Math.sin(t) * 14) % W + W) % W;
-      const sy = ((i * 199 + nowMs * (0.028 + (i % 3) * 0.01)) % H + H) % H;
-      const sz = i % 3 === 0 ? 3 : 2;
-      ctx.fillRect(Math.round(sx), Math.round(sy), sz, sz);
+    const perBlock = Math.round(18 + 14 * scale);
+    for (let by = by0; by <= by1; by++) {
+      for (let bx = bx0; bx <= bx1; bx++) {
+        const seed = (bx * 101 + by * 211) & 1023;
+        for (let i = 0; i < perBlock; i++) {
+          const fg = i % 3 === 0;
+          const t = nowMs * (fg ? 0.00095 : 0.00072) + i * 0.91 + seed * 0.13;
+          const drift = fg ? -0.011 : -0.006;
+          const lx = ((i * 163 + seed * 29 + nowMs * drift + Math.sin(t) * (fg ? 15 : 10)) % BW + BW) % BW;
+          const ly = ((i * 199 + seed * 43 + nowMs * (fg ? 0.036 : 0.022 + (i % 4) * 0.004)) % BH + BH) % BH;
+          const sx = bx * BW + lx;
+          const sy = by * BH + ly;
+          if (sx < vx - 6 || sx > vx + vw + 6 || sy < vy - 6 || sy > vy + vh + 6) continue;
+          ctx.fillStyle = fg ? "rgba(248, 252, 255, 0.94)" : "rgba(226, 240, 255, 0.72)";
+          const sz = fg ? (i % 6 === 0 ? 4 : 3) : 2;
+          ctx.fillRect(Math.round(sx), Math.round(sy), sz, sz);
+        }
+      }
     }
   }
   ctx.restore();
 }
 
-const ELEV_LIFT_PX = 8;
+const PHASE_TILE = 16;
+const PHASE_SCALE = TILE / PHASE_TILE;
+const NATIVE_ELEV_LIFT_PX = 3;
+const ELEV_LIFT_PX = NATIVE_ELEV_LIFT_PX * PHASE_SCALE;
 
 function cellElev(sp, x, y) {
   const elevs = sp && sp.elevations;
@@ -5203,58 +5250,65 @@ function stairStyleFor(space, key, tid) {
   return "stone";
 }
 
-function drawCliffFace(ctx, x, y, height, style, tile) {
+function drawCliffFace(ctx, x, y, height, style, tile, tileSize = TILE) {
+  const scale = tileSize / TILE;
+  x /= scale;
+  y /= scale;
+  height /= scale;
+  const fill = (left, top, width, depth) => ctx.fillRect(
+    Math.round(left * scale), Math.round(top * scale),
+    Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(depth * scale)));
   const [base, shade, light] = CLIFF_MATERIALS[style];
   ctx.save();
   ctx.beginPath();
-  ctx.rect(x, y, TILE, height);
+  ctx.rect(x * scale, y * scale, tileSize, height * scale);
   ctx.clip();
   ctx.fillStyle = base;
-  ctx.fillRect(x, y, TILE, height);
+  fill(x, y, TILE, height);
   if (style === "waterfall") {
     for (let col = 0; col < TILE; col += 5) {
       ctx.fillStyle = col % 3 === 0 ? "#72cfea" : "#3e9ac3";
-      ctx.fillRect(x + col, y, col % 2 === 0 ? 3 : 2, height);
+      fill(x + col, y, col % 2 === 0 ? 3 : 2, height);
       for (let row = (col * 7) % 18; row < height; row += 18) {
         ctx.fillStyle = col % 3 === 0 ? light : "#8edbf1";
-        ctx.fillRect(x + col + 1, y + row, 1, 3 + col % 4);
+        fill(x + col + 1, y + row, 1, 3 + col % 4);
       }
     }
     for (let col = 0; col < TILE; col += 6) {
       ctx.fillStyle = col % 4 ? "#e1faff" : light;
-      ctx.fillRect(x + col, y, 4, 1 + (col % 5));
-      ctx.fillRect(x + col, y + height - 2 - (col % 4), 5, 3);
+      fill(x + col, y, 4, 1 + (col % 5));
+      fill(x + col, y + height - 2 - (col % 4), 5, 3);
     }
   } else if (style === "wood") {
     for (let col = 0; col < TILE; col += 12) {
       ctx.fillStyle = shade;
-      ctx.fillRect(x + col, y, 3, height);
+      fill(x + col, y, 3, height);
       ctx.fillStyle = light;
-      ctx.fillRect(x + col + 3, y, 1, height);
+      fill(x + col + 3, y, 1, height);
     }
     for (let row = 5; row < height; row += 17) {
       ctx.fillStyle = shade;
-      ctx.fillRect(x, y + row, TILE, 3);
+      fill(x, y + row, TILE, 3);
       ctx.fillStyle = light;
-      ctx.fillRect(x, y + row, TILE, 1);
+      fill(x, y + row, TILE, 1);
     }
     const isCarpet = tile.tid === "carpet_pink" || tile.tid === "carpet_blue";
     ctx.fillStyle = isCarpet ? tile.meta.main : light;
-    ctx.fillRect(x, y, TILE, isCarpet ? 3 : 2);
+    fill(x, y, TILE, isCarpet ? 3 : 2);
   } else if (style === "earth" || style === "sand") {
     for (let row = 5; row < height; row += 9) {
       for (let col = 0; col < TILE; col += 8) {
         const band = y + row + ((row + col + x) % 3);
         ctx.fillStyle = shade;
-        ctx.fillRect(x + col, band, 8, 2);
+        fill(x + col, band, 8, 2);
         ctx.fillStyle = light;
-        ctx.fillRect(x + col + (row % 3), band + 3, style === "sand" ? 7 : 3, 1);
+        fill(x + col + (row % 3), band + 3, style === "sand" ? 7 : 3, 1);
       }
     }
     if (style === "earth") {
       ctx.fillStyle = tile.tid === "grass" || tile.tid === "flower_grass" ? tile.meta.main : "#567443";
       for (let col = 0; col < TILE; col += 4) {
-        ctx.fillRect(x + col, y, 4, 2 + (x + col + (col >> 2)) % 5);
+        fill(x + col, y, 4, 2 + (x + col + (col >> 2)) % 5);
       }
     }
   } else {
@@ -5262,38 +5316,39 @@ function drawCliffFace(ctx, x, y, height, style, tile) {
     const block = style === "brick" ? 12 : 16;
     for (let row = 0; row < height; row += course) {
       ctx.fillStyle = shade;
-      ctx.fillRect(x, y + row + course - 1, TILE, 1);
+      fill(x, y + row + course - 1, TILE, 1);
       for (let col = -(row / course % 2) * (block / 2); col < TILE; col += block) {
         ctx.fillStyle = shade;
-        ctx.fillRect(x + col, y + row, 1, course);
+        fill(x + col, y + row, 1, course);
         ctx.fillStyle = light;
-        ctx.fillRect(x + col + 1, y + row, block - 2, 1);
+        fill(x + col + 1, y + row, block - 2, 1);
       }
     }
   }
   if (style !== "waterfall") {
     ctx.fillStyle = "rgba(21, 16, 26, .27)";
-    ctx.fillRect(x, y + height - 2, TILE, 2);
+    fill(x, y + height - 2, TILE, 2);
   }
   ctx.restore();
 }
 
-function drawStairTreads(ctx, x, y, width, height, orientation, style) {
+function drawStairTreads(ctx, x, y, width, height, orientation, style, unit = PHASE_SCALE) {
   const [base, shade, light] = STAIR_MATERIALS[style];
   const vertical = orientation === "ns";
   const length = vertical ? height : width;
-  const count = Math.max(1, Math.floor(length / 6));
+  const count = Math.max(1, Math.floor(length / (2 * unit)));
+  const inset = Math.max(1, Math.round(unit * 2 / 3));
   ctx.fillStyle = shade;
   ctx.fillRect(x, y, width, height);
   for (let i = 0; i < count; i++) {
     const start = Math.floor(length * i / count);
     const end = Math.floor(length * (i + 1) / count);
     ctx.fillStyle = base;
-    if (vertical) ctx.fillRect(x + 2, y + start, width - 4, end - start - 1);
-    else ctx.fillRect(x + start, y + 2, end - start - 1, height - 4);
+    if (vertical) ctx.fillRect(x + inset, y + start, width - inset * 2, end - start - 1);
+    else ctx.fillRect(x + start, y + inset, end - start - 1, height - inset * 2);
     ctx.fillStyle = light;
-    if (vertical) ctx.fillRect(x + 2, y + start, width - 4, 1);
-    else ctx.fillRect(x + start, y + 2, 1, height - 4);
+    if (vertical) ctx.fillRect(x + inset, y + start, width - inset * 2, 1);
+    else ctx.fillRect(x + start, y + inset, 1, height - inset * 2);
   }
 }
 
@@ -5309,8 +5364,11 @@ function stairBetween(space, tile, neighbor, orientation) {
   return source ? stairStyleFor(space, source.x + "," + source.y, source.tid) : "";
 }
 
-function drawProjectedTerrain(ctx, space, palette, ambientArt) {
+function drawProjectedTerrain(ctx, space, palette, ambientArt, layers) {
   const wallRows = Number(space.wall_rows ?? 1);
+  const tileSize = layers ? PHASE_TILE : TILE;
+  const lift = layers ? NATIVE_ELEV_LIFT_PX : ELEV_LIFT_PX;
+  const unit = tileSize / PHASE_TILE;
   const grid = Array.from({ length: space.height }, (_, y) =>
     Array.from({ length: space.width }, (_, x) => reliefTile(space, x, y)));
   // Draw the face and top together so the next row can cover either one.
@@ -5320,57 +5378,70 @@ function drawProjectedTerrain(ctx, space, palette, ambientArt) {
       if (!tile) continue;
       const { tid, custom, level, stair } = tile;
       const key = x + "," + y;
-      const px = x * TILE, py = y * TILE - level * ELEV_LIFT_PX;
+      const px = x * tileSize, py = y * tileSize - level * lift;
       const north = grid[y - 1]?.[x], south = grid[y + 1]?.[x];
       const west = grid[y][x - 1], east = grid[y][x + 1];
       const drop = level - (south?.level || 0);
       const hasFace = drop > 0;
-      const faceHeight = hasFace ? drop * ELEV_LIFT_PX : (y + 1 < space.height && !south ? 6 : 0);
+      const faceHeight = hasFace ? drop * lift : (y + 1 < space.height && !south ? 2 * unit : 0);
       const cliffStyle = cliffStyleFor(space, key, tid);
       const southStair = stairBetween(space, tile, south, "ns");
-      AmbientFX.capture(ambientArt, grid, x, y, px, py, cliffStyle === "waterfall" ? faceHeight : 0, southStair);
+      if (ambientArt) AmbientFX.capture(ambientArt, grid, x, y, px, py, cliffStyle === "waterfall" ? faceHeight : 0, southStair);
       if (faceHeight) {
-        drawCliffFace(ctx, px, py + TILE, faceHeight, cliffStyle, tile);
+        if (layers) {
+          ctx = layers.cliffs;
+          layers.ground.clearRect(px, py + tileSize, tileSize, faceHeight);
+          layers.water.clearRect(px, py + tileSize, tileSize, faceHeight);
+        }
+        drawCliffFace(ctx, px, py + tileSize, faceHeight, cliffStyle, tile, tileSize);
         if (southStair) {
-          if (!window.TerrainRenderer || !window.TerrainRenderer.drawEnhancedStairFace(ctx, grid, x, y, px, py + TILE, faceHeight, southStair, TILE)) {
-            drawStairTreads(ctx, px + 6, py + TILE, TILE - 12, faceHeight, "ns", southStair);
+          if (!window.TerrainRenderer || !window.TerrainRenderer.drawEnhancedStairFace(ctx, grid, x, y, px, py + tileSize, faceHeight, southStair, tileSize)) {
+            drawStairTreads(ctx, px + 2 * unit, py + tileSize, tileSize - 4 * unit, faceHeight, "ns", southStair, unit);
           }
         }
       }
-      drawCellTile(ctx, custom ? tid : "", x, y, wallRows, px, py, palette, TILE);
+      if (layers) {
+        const water = tid === "water";
+        ctx = water ? layers.water : layers.ground;
+        // Preserve the visible surface of each row where projected relief overlaps.
+        (water ? layers.ground : layers.water).clearRect(px, py, tileSize, tileSize);
+        layers.cliffs.clearRect(px, py, tileSize, tileSize);
+      }
+      drawCellTile(ctx, custom ? tid : "", x, y, wallRows, px, py, palette, tileSize);
       if (window.TerrainRenderer) {
-        window.TerrainRenderer.drawAutotileBlend(ctx, space, grid, x, y, px, py, TILE);
+        window.TerrainRenderer.drawAutotileBlend(ctx, space, grid, x, y, px, py, tileSize);
       }
 
       if (tid === "water" || PAVED_TOP_TILES.has(tid)) {
         const water = tid === "water";
         const edged = (other) => water ? other && other.tid !== "water"
           : other?.custom && other.tid !== tid && !PAVED_TOP_TILES.has(other.tid);
-        const edge = water ? 3 : 2;
+        const edge = Math.max(1, Math.round((water ? 3 : 2) * tileSize / 48));
         ctx.fillStyle = water ? "rgba(218,246,255,.55)" : "rgba(24,20,28,.18)";
-        if (edged(north)) ctx.fillRect(px, py, TILE, edge);
-        if (edged(south)) ctx.fillRect(px, py + TILE - edge, TILE, edge);
-        if (edged(west)) ctx.fillRect(px, py, edge, TILE);
-        if (edged(east)) ctx.fillRect(px + TILE - edge, py, edge, TILE);
+        if (edged(north)) ctx.fillRect(px, py, tileSize, edge);
+        if (edged(south)) ctx.fillRect(px, py + tileSize - edge, tileSize, edge);
+        if (edged(west)) ctx.fillRect(px, py, edge, tileSize);
+        if (edged(east)) ctx.fillRect(px + tileSize - edge, py, edge, tileSize);
       }
       if (north && ((north.level > level && !stairBetween(space, north, tile, "ns"))
                     || (space.space_kind !== "town" && north.meta.is_wall && !tile.meta.is_wall))) {
         ctx.fillStyle = "rgba(18,12,24,.25)";
-        ctx.fillRect(px, py, TILE, 3);
+        ctx.fillRect(px, py, tileSize, unit);
         ctx.fillStyle = "rgba(18,12,24,.12)";
-        ctx.fillRect(px, py + 3, TILE, 3);
+        ctx.fillRect(px, py + unit, tileSize, unit);
       }
 
       if (level > 0) {
         ctx.fillStyle = CLIFF_MATERIALS[cliffStyle][2];
-        if (north && level > north.level) ctx.fillRect(px, py, TILE, 2);
-        if (west && level > west.level) ctx.fillRect(px, py, 2, TILE);
-        if (east && level > east.level) ctx.fillRect(px + TILE - 2, py, 2, TILE);
-        if (hasFace) ctx.fillRect(px, py + TILE - 2, TILE, 2);
+        const edge = layers ? 1 : 2;
+        if (north && level > north.level) ctx.fillRect(px, py, tileSize, edge);
+        if (west && level > west.level) ctx.fillRect(px, py, edge, tileSize);
+        if (east && level > east.level) ctx.fillRect(px + tileSize - edge, py, edge, tileSize);
+        if (hasFace) ctx.fillRect(px, py + tileSize - edge, tileSize, edge);
       }
       const stairStyle = stairStyleFor(space, key, tid);
       if (window.TerrainRenderer && typeof window.TerrainRenderer.drawEnhancedStairTop === "function") {
-        window.TerrainRenderer.drawEnhancedStairTop(ctx, grid, x, y, px, py, stairStyle, TILE);
+        window.TerrainRenderer.drawEnhancedStairTop(ctx, grid, x, y, px, py, stairStyle, tileSize);
       } else {
         if (stair === "ns" || stair === "both") drawStairTreads(ctx, px + 6, py, TILE - 12, TILE, "ns", stairStyle);
         else {
@@ -5687,6 +5758,157 @@ function drawRoamTarget(ctx, [x, y, w, h]) {
   ctx.restore();
 }
 
+function exportTownPhaseLayers(space, palette, lighting, topPad) {
+  const layers = {};
+  const nativeTopPad = topPad / PHASE_SCALE;
+  const nativeW = space.width * PHASE_TILE;
+  const nativeH = space.height * PHASE_TILE + nativeTopPad;
+  const inputs = [["ground", "ground"], ["water", "water"], ["cliffs", "prop"], ["buildings", "prop"]]
+    .map(([id, role], zIndex) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = nativeW;
+      canvas.height = nativeH;
+      const ctx = layers[id] = canvas.getContext("2d");
+      ctx.imageSmoothingEnabled = false;
+      ctx.translate(0, nativeTopPad);
+      return { id, role, zIndex, grounded: role === "prop", canvas };
+    });
+  drawProjectedTerrain(layers.ground, space, palette, null, layers);
+  const nativeTileTopY = (sp, x, y) => tileTopY(sp, x, y) / PHASE_SCALE;
+  const buildingsInput = inputs[3];
+  const buildingMask = new Uint8Array(nativeW * nativeH).fill(1);
+  const groundCanvas = inputs[0].canvas;
+  for (const building of space.buildings || []) {
+    const bx = Number(building.x || 0) * PHASE_TILE;
+    const by = nativeTileTopY(space, Number(building.x || 0), Number(building.y || 0));
+    const bw = Math.max(1, Number(building.w || 1)) * PHASE_TILE;
+    const bh = Math.max(1, Number(building.h || 1)) * PHASE_TILE;
+    const roofH = Math.max(PHASE_TILE, Math.round(bh * 0.56));
+    const wallH = Math.max(0, bh - roofH);
+    // Move vertical front-wall tiles out of ground into buildings and mask them off from horizontal snow.
+    if (wallH > 0) {
+      const srcY = Math.round(by + roofH + nativeTopPad);
+      const sx = Math.max(0, Math.round(bx));
+      const sy = Math.max(0, srcY);
+      const sw = Math.min(nativeW - sx, Math.round(bw));
+      const sh = Math.min(nativeH - sy, Math.round(wallH));
+      if (sw > 0 && sh > 0) {
+        layers.buildings.drawImage(groundCanvas, sx, sy, sw, sh, sx, sy - nativeTopPad, sw, sh);
+        for (let my = sy; my < sy + sh; my++) {
+          buildingMask.fill(0, my * nativeW + sx, my * nativeW + sx + sw);
+        }
+      }
+    }
+    layers.ground.clearRect(bx, by, bw, bh);
+    window.TerrainRenderer.drawEnhancedTownBuildingBody(layers.buildings, building, space, lighting, PHASE_TILE, nativeTileTopY);
+  }
+  if ((space.buildings || []).length > 0) {
+    buildingsInput.phaseMask = buildingMask;
+  }
+  return window.PhaseWeather.readLayers(inputs);
+}
+
+let townPhase, townPhaseLane, townPhaseSpace, townPhaseDegraded, spritePhaseKey, phaseRedraw;
+
+window.requestPhaseViewportRedraw = function () {
+  if (phaseRedraw || state.view !== "world") return;
+  phaseRedraw = requestAnimationFrame(() => {
+    phaseRedraw = 0;
+    if (state.view === "world") renderViewport();
+  });
+};
+
+function clearTownPhaseFrame() {
+  if (townPhase) {
+    clearTimeout(townPhase.timer);
+    townPhase = null;
+    townPhaseLane?.release();
+  }
+  if (state.terrainCache) state.terrainCache.phaseCanvas = null;
+}
+
+function releaseTownPhase() {
+  clearTownPhaseFrame();
+  townPhaseSpace = townPhaseDegraded = spritePhaseKey = null;
+  window.PixelAtlas?.releaseWeatherJobs();
+  window.PhaseWeather?.setStatus("town", "idle");
+}
+
+function syncTownPhase(space, palette, lighting, topPad, geometryKey, bakeKey, wCode, stageIndex, mode) {
+  const phase = window.PhaseWeather;
+  if (!phase || space.space_kind !== "town" || state.view !== "world") {
+    releaseTownPhase();
+    return;
+  }
+  if (townPhaseSpace !== space.space_id) {
+    releaseTownPhase();
+    townPhaseSpace = space.space_id;
+  }
+  const spriteKey = mode === "full" && stageIndex != null ? `${wCode}|${stageIndex}` : null;
+  if (spritePhaseKey !== spriteKey) {
+    window.PixelAtlas?.releaseWeatherJobs();
+    spritePhaseKey = spriteKey;
+  }
+  const unavailable = phase.workerUnavailable();
+  if (!spriteKey || !phase.townEligible(space, mode, wCode) || townPhaseDegraded || unavailable) {
+    clearTownPhaseFrame();
+    phase.setStatus("town", !spriteKey ? "idle" : unavailable ? "standard" : "sprites");
+    return;
+  }
+
+  if (townPhase?.key !== bakeKey) {
+    const now = performance.now();
+    const editUntil = state.uiMode !== "build" || !townPhase ? 0
+      : townPhase.geometryKey !== geometryKey ? now + 800 : townPhase.editUntil;
+    clearTownPhaseFrame();
+    const job = townPhase = { key: bakeKey, geometryKey, editUntil, stageIndex, busy: true, frame: null, fadeStart: null };
+    phase.setStatus("town", "baking");
+    job.timer = setTimeout(() => {
+      void loadTownPhaseFrame(job, async () => {
+        const layers = exportTownPhaseLayers(space, palette, lighting, topPad);
+        townPhaseLane ||= phase.createLane();
+        const transfers = [];
+        for (const layer of layers) {
+          transfers.push(layer.pixels.data.buffer);
+          if (layer.phaseMask?.buffer) transfers.push(layer.phaseMask.buffer);
+        }
+        return townPhaseLane.run({ type: "town-bake", key: job.key, weatherCode: wCode, stageIndex: job.stageIndex, layers }, transfers);
+      });
+    }, Math.max(0, editUntil - now));
+  } else if (!townPhase.busy && townPhase.stageIndex !== stageIndex) {
+    const job = townPhase;
+    job.busy = true;
+    job.stageIndex = stageIndex;
+    void loadTownPhaseFrame(job, () => townPhaseLane.run({ type: "town-frame", key: job.key, stageIndex }));
+  }
+  state.terrainCache.phaseCanvas = townPhase.frame;
+}
+
+async function loadTownPhaseFrame(job, request) {
+  const phase = window.PhaseWeather;
+  try {
+    const { frame } = await request();
+    if (townPhase !== job) return;
+    const native = phase.frameCanvas(frame);
+    const canvas = document.createElement("canvas");
+    canvas.width = frame.width * PHASE_SCALE;
+    canvas.height = frame.height * PHASE_SCALE;
+    const ctx = canvas.getContext("2d");
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(native, 0, 0, canvas.width, canvas.height);
+    job.frame = canvas;
+    job.fadeStart ??= performance.now();
+    job.busy = false;
+    phase.setStatus("town", "full");
+  } catch {
+    if (townPhase !== job) return;
+    townPhaseDegraded = true;
+    clearTownPhaseFrame();
+    phase.setStatus("town", phase.workerUnavailable() ? "standard" : "sprites");
+  }
+  window.requestPhaseViewportRedraw();
+}
+
 function renderViewport() {
   const snap = state.snap;
   if (!snap || document.hidden) return;
@@ -5694,6 +5916,7 @@ function renderViewport() {
   const term = el("terminal-view");
 
   if (state.eyeMode) {
+    releaseTownPhase();
     canvas.classList.add("hidden");
     term.classList.remove("hidden");
     renderTerminal();
@@ -5723,7 +5946,7 @@ function renderViewport() {
   const ctx = canvas.getContext("2d");
   ctx.imageSmoothingEnabled = false;
 
-  // 1. 离屏静态地形 + 2.5D 台地崖壁/石阶 + 区域标签 + 建筑外立面屋顶缓存
+  // 1. 离屏静态地形、台地崖壁、石阶与建筑外立面
   const spaceTiles = space.tiles || {};
   const spaceElevs = space.elevations || {};
   const spaceStairs = space.stairs || {};
@@ -5733,13 +5956,20 @@ function renderViewport() {
   const period = lighting.period || "day";
   const wData = snap.weather || {};
   const wCode = wData.current || "clear";
-  const cacheKey = previous?.space === space && previous?.palette === pal && previous?.period === period && previous?.weatherCode === wCode ? previous.key : [
+  const phase = window.PhaseWeather;
+  const visualPrefs = window.TerrainRenderer?.getVisualPrefs();
+  const phaseMode = visualPrefs?.phaseWeatherMode;
+  const stageIndex = space.space_kind === "town" && phaseMode === "full" ? phase?.accumulationStage(wData, snap.simulation_minutes) : null;
+  const geometryKey = previous?.space === space ? previous.geometryKey : [
     space.space_id, cols, rows, wallRows, space.space_kind || "room", Number(space.floor_index || 0),
-    pal.palette_id || "", period, wCode,
     JSON.stringify(spaceTiles), JSON.stringify(spaceElevs), JSON.stringify(spaceStairs),
     JSON.stringify(space.cliff_styles), JSON.stringify(space.stair_styles),
-    JSON.stringify(zonesList), JSON.stringify(buildingsList),
+    JSON.stringify(buildingsList),
   ].join("|");
+  const appearanceKey = [pal.palette_id, period, wCode, visualPrefs?.enableRichTiles,
+    visualPrefs?.enableShadows, window.PixelAtlas?.isReady()].join("|");
+  const cacheKey = previous?.geometryKey === geometryKey && previous.appearanceKey === appearanceKey
+    ? previous.key : geometryKey + "|" + appearanceKey;
   if (!state.terrainCache || state.terrainCache.key !== cacheKey || !state.terrainCache.canvas) {
     const off = document.createElement("canvas");
     off.width = W;
@@ -5750,27 +5980,6 @@ function renderViewport() {
     const ambientArt = AmbientFX.art();
     drawProjectedTerrain(octx, space, pal, ambientArt);
 
-    // 区域软标（密闭隔间改为动态 Pass 4 随照明显示）
-    for (const z of zonesList) {
-      if (z.enclosed) continue;
-      const x = Number(z.x || 0), y = Number(z.y || 0);
-      const zx = x * TILE, zy = tileTopY(space, x, y);
-      octx.save();
-      octx.strokeStyle = (z.color || "#ffd166") + "44";
-      octx.lineWidth = 2;
-      octx.setLineDash([6, 4]);
-      drawProjectedOutline(octx, space, x, y, Number(z.w || 1), Number(z.h || 1), 2);
-      octx.setLineDash([]);
-      octx.font = "bold 10px monospace";
-      const zLbl = "✦ " + String(z.name || "");
-      const zbw = Math.ceil(octx.measureText(zLbl).width) + 10;
-      octx.fillStyle = "rgba(12, 10, 18, 0.72)";
-      octx.fillRect(zx + 5, zy + 5, zbw, 15);
-      octx.fillStyle = z.color || "#ffd166";
-      octx.textBaseline = "middle";
-      octx.fillText(zLbl, zx + 10, zy + 12.5);
-      octx.restore();
-    }
     // 墙面窗景（地下室绘铁栅通风窗；地上按 glass_wall 窗格位置绘制真实窗景，无则保留经典双窗兜底）
     if (wallRows > 0 && space.space_kind !== "town") {
       if (Number(space.floor_index || 0) < 0) {
@@ -5812,7 +6021,7 @@ function renderViewport() {
     const isTownHub = space.space_kind === "town";
     for (const b of buildingsList) {
       if (isTownHub && window.TerrainRenderer) {
-        window.TerrainRenderer.drawEnhancedTownBuilding(octx, b, space, lighting, TILE, topEdge, W, H, tileTopY);
+        window.TerrainRenderer.drawEnhancedTownBuildingBody(octx, b, space, lighting, TILE, tileTopY);
         continue;
       }
       const bx = Number(b.x || 0) * TILE;
@@ -5881,7 +6090,8 @@ function renderViewport() {
     state.terrainCache = { key: cacheKey, canvas: off, ambientArt };
   }
   const art = state.terrainCache.ambientArt;
-  Object.assign(state.terrainCache, { space, palette: pal, period, weatherCode: wCode });
+  Object.assign(state.terrainCache, { space, geometryKey, appearanceKey });
+  syncTownPhase(space, pal, lighting, topPad, geometryKey, cacheKey, wCode, stageIndex, phaseMode);
   ctx.fillStyle = "#0e0c14";
   ctx.fillRect(0, 0, W, canvasH);
   ctx.save();
@@ -5905,6 +6115,17 @@ function renderViewport() {
   }
 
   ctx.drawImage(state.terrainCache.canvas, 0, topEdge);
+  const phaseCanvas = state.terrainCache.phaseCanvas;
+  let phaseAlpha = 0;
+  if (phaseCanvas) {
+    const t = Math.min(1, (performance.now() - townPhase.fadeStart) / 220);
+    phaseAlpha = t * t * (3 - 2 * t);
+    ctx.save();
+    ctx.globalAlpha = phaseAlpha;
+    ctx.drawImage(phaseCanvas, 0, topEdge);
+    ctx.restore();
+    if (t < 1) window.requestPhaseViewportRedraw();
+  }
 
   // 3. Y-sort 排序所有 z>=0 物体 + 本空间角色（同步计算推门点亮遮罩）
   const visAlphaGrid = computeIndoorVisibilityMask(space, snap.entities || [], snap.actors || []);
@@ -5958,7 +6179,7 @@ function renderViewport() {
       const dh = item.fh * TILE;
       drawEntityBase(ctx, ent, space, pal, dx, dy, dw, dh);
       const atlasDrawn = window.TerrainRenderer
-        ? window.TerrainRenderer.drawAtlasEntityIfMatched(ctx, ent, space, lighting, dx, dy, dw, dh, TILE)
+        ? window.TerrainRenderer.drawAtlasEntityIfMatched(ctx, ent, space, lighting, dx, dy, dw, dh, TILE, wCode, stageIndex)
         : false;
       if (!atlasDrawn) {
         if (window.TerrainRenderer && Number(ent.z) >= 0) {
@@ -6242,15 +6463,46 @@ function renderViewport() {
   }
   if (space.space_kind === "town") {
     if (wData.day_tint && period !== "night") {
+      ctx.save();
+      ctx.globalAlpha = 1 - phaseAlpha * 0.30;
       ctx.fillStyle = wData.day_tint;
       ctx.fillRect(0, topEdge, W, canvasH);
+      ctx.restore();
     }
     if (wCode === "rain" || wCode === "sakura" || wCode === "snow" || wCode === "cloudy") {
       ambientSkyMoving = true;
+      const rawView = typeof AmbientFX.viewport === "function" ? AmbientFX.viewport(space) : null;
+      const weatherView = rawView ? { x: rawView.x, y: rawView.y + topPad, w: rawView.w, h: rawView.h } : null;
       ctx.save();
       ctx.translate(0, topEdge);
-      drawWeatherOverlay(ctx, W, canvasH, wCode, Number(wData.intensity || 0.5), nowMs);
+      drawWeatherOverlay(ctx, W, canvasH, wCode, Number(wData.intensity || 0.5), nowMs, weatherView);
       ctx.restore();
+    }
+  }
+
+  for (const z of zonesList) {
+    if (z.enclosed) continue;
+    const x = Number(z.x || 0), y = Number(z.y || 0);
+    const zx = x * TILE, zy = tileTopY(space, x, y);
+    ctx.save();
+    ctx.strokeStyle = (z.color || "#ffd166") + "44";
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 4]);
+    drawProjectedOutline(ctx, space, x, y, Number(z.w || 1), Number(z.h || 1), 2);
+    ctx.setLineDash([]);
+    ctx.font = "bold 10px monospace";
+    const zLbl = "✦ " + String(z.name || "");
+    const zbw = Math.ceil(ctx.measureText(zLbl).width) + 10;
+    ctx.fillStyle = "rgba(12, 10, 18, 0.72)";
+    ctx.fillRect(zx + 5, zy + 5, zbw, 15);
+    ctx.fillStyle = z.color || "#ffd166";
+    ctx.textBaseline = "middle";
+    ctx.fillText(zLbl, zx + 10, zy + 12.5);
+    ctx.restore();
+  }
+  if (space.space_kind === "town" && window.TerrainRenderer) {
+    for (const building of buildingsList) {
+      window.TerrainRenderer.drawEnhancedTownBuildingSign(ctx, building, space, TILE, topEdge, W, tileTopY);
     }
   }
 
@@ -6521,6 +6773,9 @@ function renderTownMinimap() {
   const ctx = mm.getContext("2d");
   ctx.imageSmoothingEnabled = false;
   const tiles = sp.tiles || {};
+  const wCode = (snap.weather && snap.weather.current) || "clear";
+  const period = (snap.lighting && snap.lighting.period) || "day";
+  const phaseCanvas = sp.space_kind === "town" && state.terrainCache?.space === sp ? state.terrainCache.phaseCanvas : null;
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       const key = x + "," + y;
@@ -6529,6 +6784,13 @@ function renderTownMinimap() {
       ctx.fillStyle = tid === "void" ? "#0e0c14" : (state.tileMap.get(tid)?.main || "#4e8c46");
       ctx.fillRect(px, py, scale, scale);
       if (tid === "void") continue;
+      if (!phaseCanvas && sp.space_kind === "town" && wCode === "snow" && tid !== "water") {
+        ctx.fillStyle = "rgba(210, 226, 244, 0.42)";
+        ctx.fillRect(px, py, scale, scale);
+      } else if (!phaseCanvas && sp.space_kind === "town" && wCode === "sakura" && tid !== "water" && ((x * 7 + y * 13) % 5 === 0)) {
+        ctx.fillStyle = "rgba(255, 196, 220, 0.40)";
+        ctx.fillRect(px, py, scale, scale);
+      }
       const ev = cellElev(sp, x, y);
       if (ev > 0) {
         ctx.fillStyle = "rgba(255,255,255," + (0.6 * ev / MAX_ELEVATION) + ")";
@@ -6544,22 +6806,54 @@ function renderTownMinimap() {
       }
     }
   }
-  for (const b of sp.buildings || []) {
-    ctx.fillStyle = b.roof_color || "#a85646";
-    ctx.fillRect(Number(b.x || 0) * scale, Number(b.y || 0) * scale, Number(b.w || 1) * scale, Number(b.h || 1) * scale);
-    ctx.fillStyle = "#ffd166";
-    ctx.fillRect(Number(b.door_x || 0) * scale, Number(b.door_y || 0) * scale, scale, scale);
+  if (phaseCanvas) {
+    const topPad = spaceTopPad(sp);
+    ctx.save();
+    ctx.globalAlpha = wCode === "snow" ? 0.56 : 0.72;
+    ctx.drawImage(phaseCanvas, 0, topPad, w * TILE, h * TILE, 0, 0, w * scale, h * scale);
+    ctx.restore();
+    const shadeAlpha = period === "night" ? 0.34 : (period === "dusk" ? 0.22 : (wCode === "snow" ? 0.14 : 0));
+    if (shadeAlpha > 0) {
+      ctx.fillStyle = "rgba(18, 24, 40, " + shadeAlpha + ")";
+      ctx.fillRect(0, 0, w * scale, h * scale);
+    }
+    for (const b of sp.buildings || []) {
+      ctx.fillStyle = "#ffd166";
+      ctx.fillRect(Number(b.door_x || 0) * scale, Number(b.door_y || 0) * scale, scale, scale);
+    }
+  } else {
+    for (const b of sp.buildings || []) {
+      const bx = Number(b.x || 0) * scale, by = Number(b.y || 0) * scale;
+      const bw = Number(b.w || 1) * scale, bh = Number(b.h || 1) * scale;
+      ctx.fillStyle = b.roof_color || "#a85646";
+      ctx.fillRect(bx, by, bw, bh);
+      if (sp.space_kind === "town" && wCode === "snow") {
+        ctx.fillStyle = "rgba(224, 236, 250, 0.45)";
+        ctx.fillRect(bx, by, bw, Math.max(1, Math.round(bh * 0.45)));
+      }
+      ctx.fillStyle = "#ffd166";
+      ctx.fillRect(Number(b.door_x || 0) * scale, Number(b.door_y || 0) * scale, scale, scale);
+    }
   }
   for (const act of snap.actors || []) {
     if (act.space_id !== sp.space_id) continue;
-    ctx.fillStyle = act.actor_id === snap.active_actor_id ? "#ff9dbb" : "#7cd4ff";
-    ctx.fillRect(Math.max(0, Number(act.x) * scale - 1), Math.max(0, Number(act.y) * scale - 1), scale + 2, scale + 2);
+    const ax = Math.max(0, Number(act.x) * scale - 1);
+    const ay = Math.max(0, Number(act.y) * scale - 1);
+    const asz = scale + 2;
+    ctx.fillStyle = "#1c120d";
+    ctx.fillRect(ax - 1, ay - 1, asz + 2, asz + 2);
+    ctx.fillStyle = act.actor_id === snap.active_actor_id ? "#ff7aa8" : "#5ec8ff";
+    ctx.fillRect(ax, ay, asz, asz);
   }
   const view = minimapViewport(sp, el("stage-wrap"), el("world-canvas"));
   if (view) {
-    ctx.strokeStyle = "#ffffff";
+    const vx = view.x * scale, vy = view.y * scale, vw = view.w * scale, vh = view.h * scale;
+    ctx.strokeStyle = "rgba(24, 14, 10, 0.90)";
+    ctx.lineWidth = 3;
+    ctx.strokeRect(vx, vy, vw, vh);
+    ctx.strokeStyle = "#ffd166";
     ctx.lineWidth = 1.5;
-    ctx.strokeRect(view.x * scale, view.y * scale, view.w * scale, view.h * scale);
+    ctx.strokeRect(vx, vy, vw, vh);
   }
   const zLbl = el("minimap-zone-lbl");
   if (zLbl) zLbl.textContent = (snap.current_zone && snap.current_zone.name) || sp.name || "小地图";

@@ -430,16 +430,41 @@
     }
     // 3. 同步主菜单动态舞台像素倍率
     if (global.TitleStage) {
-      global.TitleStage.resize();
+      global.TitleStage.refreshWeather();
     }
+    updatePhaseWeatherHints();
   }
+
+  function updatePhaseWeatherHints() {
+    const mode = global.TerrainRenderer?.getVisualPrefs().phaseWeatherMode;
+    const inWorld = global.state?.view === "world";
+    const status = global.PhaseWeather?.getStatus(inWorld ? "town" : "title");
+    const labels = {
+      baking: "正在生成天气效果…",
+      full: "地形和物件天气已启用",
+      webgl: "WebGL 实时天气已启用",
+      cpu: "兼容模式 · CPU 画面与普通粒子",
+      sprites: "轻量模式 · 物件天气与普通叠层",
+      standard: "兼容模式 · 普通天气效果",
+      idle: "等待雨、雪或樱吹雪",
+    };
+    const text = mode === "off" ? "已关闭 · 普通天气效果"
+      : mode === "title_only" && inWorld ? "仅主菜单 · 此处使用普通天气"
+      : inWorld && global.state?.snap?.space?.space_kind !== "town" ? "室内 · 普通天气效果"
+      : labels[status] || labels.standard;
+    document.querySelectorAll("[data-phase-weather-status]").forEach((hint) => {
+      if (hint.textContent !== text) hint.textContent = text;
+    });
+  }
+
+  global.addEventListener("phase-weather-status", updatePhaseWeatherHints);
 
   function renderSettingsPane(targetContainerId, scopePrefix) {
     const host = $(targetContainerId || "mpane-settings-body");
     if (!host) return;
     const prefix = scopePrefix || "ms";
     const prefs = global.TerrainRenderer ? global.TerrainRenderer.getVisualPrefs() : {
-      pixelScale: 3, enableShadows: true, enableAtmosphere: true, enableRichTiles: true,
+      pixelScale: 3, enableShadows: true, enableAtmosphere: true, enableRichTiles: true, phaseWeatherMode: "full",
     };
     const soundOn = global.state ? Boolean(global.state.soundEnabled) : true;
     const rainOn = global.state ? Boolean(global.state.rainSoundEnabled) : true;
@@ -460,6 +485,15 @@
       // Tab 1: 画面与显示
       + '<div id="' + prefix + '-pane-display" class="rpg-set-pane' + (MENU.settingsTab !== "display" ? " hidden" : "") + '">'
       + '  <div class="rpg-set-group">'
+      + '    <div class="rpg-set-row">'
+      + '      <div><div class="rpg-set-lbl">动态相场天气</div><div class="rpg-set-hint" data-phase-weather-status aria-live="polite"></div></div>'
+      + '      <div class="rpg-seg" id="' + prefix + '-phase-seg" role="group" aria-label="动态相场天气">'
+      +          [["off", "关闭"], ["title_only", "仅主菜单"], ["full", "完整"]].map(([mode, label]) => {
+        const active = prefs.phaseWeatherMode === mode;
+        return '<button type="button" class="rpg-seg-btn' + (active ? " active" : "") + '" data-phase-mode="' + mode + '" aria-pressed="' + active + '">' + label + '</button>';
+      }).join("")
+      + '      </div>'
+      + '    </div>'
       + '    <div class="rpg-set-row">'
       + '      <div class="rpg-set-lbl">像素颗粒度倍率</div>'
       + '      <div class="rpg-seg" id="' + prefix + '-scale-seg">'
@@ -549,6 +583,19 @@
       btn.onclick = () => switchSettingsTab(btn.dataset.stab, prefix);
     });
     bindWindowPrefs(host.querySelector(".native-window-prefs"), () => global.standaloneWorldUrl());
+    updatePhaseWeatherHints();
+    const phaseButtons = host.querySelectorAll("#" + prefix + "-phase-seg [data-phase-mode]");
+    phaseButtons.forEach((btn) => {
+      btn.onclick = () => {
+        const next = global.TerrainRenderer.saveVisualPrefs({ phaseWeatherMode: btn.dataset.phaseMode });
+        phaseButtons.forEach((button) => {
+          const active = next.phaseWeatherMode === button.dataset.phaseMode;
+          button.classList.toggle("active", active);
+          button.setAttribute("aria-pressed", String(active));
+        });
+        applyVisualPrefsToRuntime(next);
+      };
+    });
     // 绑定画面显示偏好
     host.querySelectorAll("#" + prefix + "-scale-seg .rpg-seg-btn").forEach((btn) => {
       btn.onclick = () => {
@@ -887,6 +934,7 @@
 
   global.MenuBoxes = {
     init: initMenuSystem,
+    updatePhaseWeatherHints,
     openPanel: openMenuPanel,
     closePanel: closeMenuPanel,
     getActivePanel: () => MENU.activePanel,

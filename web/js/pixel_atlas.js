@@ -3,6 +3,10 @@
   "use strict";
 
   const MANIFEST_URL = "assets/atlas_manifest.json";
+  const WEATHERED_LIMIT = 64;
+  const weatheredSprites = new Map();
+  const spriteQueue = new Map();
+  let spriteLane, activeSpriteJob;
   const state = {
     ready: false,
     loading: false,
@@ -63,6 +67,61 @@
     if (state.ready) {
       try { fn(); } catch (_) {}
     }
+  }
+
+  async function bakeNextSprite() {
+    const phase = global.PhaseWeather;
+    if (activeSpriteJob || !spriteQueue.size || phase.workerUnavailable()) return;
+    const [key, job] = spriteQueue.entries().next().value;
+    spriteQueue.delete(key);
+    activeSpriteJob = job;
+    let canvas = null;
+    try {
+      const { sprite, weatherCode, stageIndex } = job;
+      const source = document.createElement("canvas");
+      source.width = sprite.w;
+      source.height = sprite.h;
+      const ctx = source.getContext("2d");
+      ctx.drawImage(sprite.img, sprite.x, sprite.y, sprite.w, sprite.h, 0, 0, sprite.w, sprite.h);
+      const pixels = ctx.getImageData(0, 0, sprite.w, sprite.h);
+      spriteLane ||= phase.createLane();
+      const { frame } = await spriteLane.run({ type: "sprite", layers: pixels, weatherCode, stageIndex }, [pixels.data.buffer]);
+      canvas = phase.frameCanvas(frame);
+    } catch {
+      // Keep the original atlas art if the worker or image is unavailable.
+    }
+    if (activeSpriteJob !== job) return;
+    activeSpriteJob = null;
+    weatheredSprites.set(key, canvas);
+    if (weatheredSprites.size > WEATHERED_LIMIT) weatheredSprites.delete(weatheredSprites.keys().next().value);
+    if (canvas || phase.workerUnavailable()) global.requestPhaseViewportRedraw?.();
+    void bakeNextSprite();
+  }
+
+  function getWeatheredSprite(atlasName, spriteName, weatherCode, stageIndex) {
+    const sprite = getSprite(atlasName, spriteName);
+    const phase = global.PhaseWeather;
+    if (!sprite || !Number.isInteger(stageIndex) || stageIndex < 0 || stageIndex > 3 ||
+        !phase?.isWeathered(weatherCode) || phase.workerUnavailable() ||
+        (atlasName !== "nature" && atlasName !== "props")) return sprite;
+    const key = [atlasName, spriteName, weatherCode, stageIndex].join("|");
+    if (weatheredSprites.has(key)) {
+      const canvas = weatheredSprites.get(key);
+      weatheredSprites.delete(key);
+      weatheredSprites.set(key, canvas);
+      return canvas ? { ...sprite, img: canvas, x: 0, y: 0 } : sprite;
+    }
+    if (activeSpriteJob?.key !== key && !spriteQueue.has(key) && spriteQueue.size < WEATHERED_LIMIT) {
+      spriteQueue.set(key, { key, sprite, weatherCode, stageIndex });
+      if (!activeSpriteJob && spriteQueue.size === 1) queueMicrotask(bakeNextSprite);
+    }
+    return sprite;
+  }
+
+  function releaseWeatherJobs() {
+    spriteQueue.clear();
+    activeSpriteJob = null;
+    spriteLane?.release();
   }
 
   function getSprite(atlasName, spriteName) {
@@ -179,6 +238,7 @@
     const hasTag = (t) => tags.includes(t);
     const isOutdoor = isTown || hasTag("outdoor");
     if (!isOutdoor) return null;
+    if (bp.includes("stones_clover")) return { atlas: "nature", sprite: "stones_clover", kind: "prop" };
 
     const isNight = Boolean(lighting && (lighting.period === "night" || lighting.period === "dusk" || lighting.is_dark));
     const swOn = ent.traits && ent.traits.switchable ? Boolean(ent.traits.switchable.is_on) : isNight;
@@ -281,6 +341,8 @@
     onReady,
     isReady: () => state.ready,
     getSprite,
+    getWeatheredSprite,
+    releaseWeatherJobs,
     drawSprite,
     draw9Slice,
     renderIconCanvas,

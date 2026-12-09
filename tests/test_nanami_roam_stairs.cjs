@@ -38,6 +38,9 @@ function startRoam(x, y, { entities = [], posture = "standing", restingOn = null
   const context = {
     state,
     ROAM_POS: position,
+    keysHeld: [],
+    roamSyncQueue: [],
+    roamSpawnInFlight: null,
     roamInteractBusy: false,
     refreshLocalRoamPrompt() {},
     resolveTileMeta(_space, tx, ty) {
@@ -53,7 +56,7 @@ function startRoam(x, y, { entities = [], posture = "standing", restingOn = null
     section("function cellElev(", "function sampleSmoothElev(") +
     section("  const dirMap = ", "  let lastRafAt = ") +
     section("  const ROAM_SPEED = ", "  const flushRoamSync = ") +
-    section("  const updateRoamMotion = ", '  window.addEventListener("keydown", (ev) => {') +
+    section("  const updateRoamMotion = ", "  const codeDirMap = ") +
     "({ keysHeld, roamSyncQueue, updateRoamMotion, canStepElevLocal })",
     context,
   );
@@ -125,9 +128,10 @@ for (const [furniture, posture] of [["sofa", "sitting"], ["bed", "resting"]]) {
 test("roam movement sync replaces posture and accepts a null resting target", async () => {
   const player = { actor_id: "player", posture: "resting", resting_on_id: "bed", move_seq: 0 };
   const context = {
-    state: { playerId: "player", snap: { actors: [player], active_space_id: "room" } },
+    state: { playerId: "player", uiMode: "roam", snap: { actors: [player], active_space_id: "room" } },
     ROAM_POS: { active: true, sid: "room" },
     roamSyncQueue: [[1, 0]], roamSyncInFlight: null, roamInteractBusy: false,
+    uiModeSequence: 0,
     reconcileLocalRoamRest() {},
     runAction: async () => ({
       space_id: "room", moved: true, move_seq: 1, posture: "standing", resting_on_id: null,
@@ -225,7 +229,7 @@ test("embedded doors use an adjacent wall backdrop and portal doors skip the sha
   const ctx = { fillRect: (...args) => frames.push(args) };
   const space = { wall_rows: 0, tiles: { "4,4": "wood_floor" } };
   const drawBase = vm.runInNewContext(
-    section("function drawEntityBase(", "function renderViewport(") + "drawEntityBase",
+    section("function drawEntityBase(", "function exportTownPhaseLayers(") + "drawEntityBase",
     {
       TILE: 48,
       reliefTile: (sp, x, y) => sp.tiles[`${x},${y}`] === "brick_wall"

@@ -33,7 +33,7 @@ function ambientHarness() {
   };
   return vm.runInNewContext(section("const EmoteFX =", "const PlayerFeedback =") + "({ EmoteFX, AmbientFX })", {
     el: (id) => elements[id],
-    TILE: 48, ELEV_LIFT_PX: 8, MAX_ELEVATION: 16,
+    TILE: 48, ELEV_LIFT_PX: 9, MAX_ELEVATION: 16,
     spaceTopPad: () => 0, tileTopY: (_sp, _x, y) => y * 48,
   });
 }
@@ -70,7 +70,7 @@ test("cached water and window particles respect the room mask", () => {
   const snap = { space, weather: { current: "rain" }, entities: [] };
   const art = AmbientFX.art();
   const tiles = [[], [{ tid: "water", meta: {}, level: 1 }]];
-  AmbientFX.capture(art, tiles, 0, 1, 0, 40, 8, "");
+  AmbientFX.capture(art, tiles, 0, 1, 0, 39, 9, "");
   AmbientFX.addWindow(art, 0, 1);
   assert.equal(art.rows[1].length, 1);
   assert.equal(art.windows[0].panes.length, 4);

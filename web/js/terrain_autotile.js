@@ -8,7 +8,9 @@
     enableShadows: true, // L2 建筑投影与物件/角色接触阴影
     enableAtmosphere: true, // L6 窗光、街灯光晕、室内斜射光束与柔暗角
     enableRichTiles: true,  // L1 16x16 多变体与边缘自动拼接
+    phaseWeatherMode: "full",
   };
+  const phaseModes = ["off", "title_only", "full"];
 
   let visualPrefs = loadVisualPrefs();
 
@@ -22,6 +24,7 @@
           enableShadows: parsed.enableShadows !== false,
           enableAtmosphere: parsed.enableAtmosphere !== false,
           enableRichTiles: parsed.enableRichTiles !== false,
+          phaseWeatherMode: phaseModes.includes(parsed.phaseWeatherMode) ? parsed.phaseWeatherMode : DEFAULT_PREFS.phaseWeatherMode,
         };
       }
     } catch (_) {}
@@ -31,6 +34,7 @@
   function saveVisualPrefs(patch) {
     visualPrefs = { ...visualPrefs, ...(patch || {}) };
     if (![2, 3, 4].includes(Number(visualPrefs.pixelScale))) visualPrefs.pixelScale = 3;
+    if (!phaseModes.includes(visualPrefs.phaseWeatherMode)) visualPrefs.phaseWeatherMode = DEFAULT_PREFS.phaseWeatherMode;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(visualPrefs));
     } catch (_) {}
@@ -652,12 +656,22 @@
   }
 
   /* ── L2 & L3: 城镇建筑立体屋顶、瓦片图集、花窗门廊与统一 315° 落地长阴影 ── */
-  function drawEnhancedTownBuilding(octx, b, space, lighting, TILE, topEdge, W, H, tileTopYFn) {
+  function townBuildingBounds(b, space, TILE, tileTopYFn) {
     const bx = Number(b.x || 0) * TILE;
     const by = tileTopYFn(space, Number(b.x || 0), Number(b.y || 0));
     const bw = Math.max(1, Number(b.w || 1)) * TILE;
     const bh = Math.max(1, Number(b.h || 1)) * TILE;
-    const roofH = Math.max(TILE, Math.round(bh * 0.56));
+    const unit = TILE / 16;
+    const roofH = Math.max(TILE, Math.round(bh * 0.56 / unit) * unit);
+    const ov = 2 * unit;
+    return { bx, by, bw, bh, roofH, rx: bx - ov, ry: by - ov, rw: bw + ov * 2, rh: roofH + ov };
+  }
+
+  function drawEnhancedTownBuildingBody(octx, b, space, lighting, tileSize, tileTopYFn) {
+    const TILE = 16;
+    const scale = tileSize / TILE;
+    const nativeTopY = (sp, x, y) => tileTopYFn(sp, x, y) / scale;
+    const { bx, by, bw, bh, roofH, rx, ry, rw, rh } = townBuildingBounds(b, space, TILE, nativeTopY);
     const wallH = Math.max(0, bh - roofH);
     const unit = TILE / 16;
     const warmWindow = lighting.period === "night" || lighting.period === "dusk";
@@ -666,6 +680,7 @@
     const hasAtlas = Boolean(atlas && atlas.isReady());
 
     octx.save();
+    octx.scale(scale, scale);
     octx.imageSmoothingEnabled = false;
 
     // 1. L2 建筑投射到地面的统一 315° 右下像素长阴影
@@ -707,12 +722,6 @@
     }
 
     // 3. 屋顶主体：外描边 + 瓦片图集平铺（回退到层次瓦片绘制）
-    const ov = Math.round(unit * 1.5); // 挑檐微悬挑
-    const rx = bx - ov;
-    const ry = by - ov;
-    const rw = bw + ov * 2;
-    const rh = roofH + ov;
-
     // 屋顶深棕外描边
     octx.fillStyle = "#26160f";
     octx.fillRect(rx - Math.round(unit), ry - Math.round(unit), rw + Math.round(unit * 2), rh + Math.round(unit * 2));
@@ -808,7 +817,13 @@
       }
     }
 
-    // 5. 暖木黄铜建筑铭牌（双层描边清晰文字）
+    octx.restore();
+  }
+
+  function drawEnhancedTownBuildingSign(octx, b, space, TILE, topEdge, W, tileTopYFn) {
+    const { bx, bw, ry, rh } = townBuildingBounds(b, space, TILE, tileTopYFn);
+    octx.save();
+    // 暖木黄铜建筑铭牌（双层描边清晰文字）
     const signText = (b.icon ? b.icon + " " : "") + String(b.name || "建筑");
     octx.font = "bold 12px \"Microsoft YaHei\", \"Segoe UI\", sans-serif";
     const sw = Math.min(bw + 24, Math.max(78, Math.ceil(octx.measureText(signText).width) + 20));
@@ -848,6 +863,11 @@
     octx.restore();
   }
 
+  function drawEnhancedTownBuilding(octx, b, space, lighting, TILE, topEdge, W, H, tileTopYFn) {
+    drawEnhancedTownBuildingBody(octx, b, space, lighting, TILE, tileTopYFn);
+    drawEnhancedTownBuildingSign(octx, b, space, TILE, topEdge, W, tileTopYFn);
+  }
+
   /* ── L2: 物件与角色像素阶梯椭圆接触阴影（彻底解决贴纸漂浮感） ── */
   function drawPixelEllipseShadow(ctx, cx, cy, rx, ry, alpha) {
     if (!visualPrefs.enableShadows) return;
@@ -865,12 +885,14 @@
   }
 
   /* ── L3 & L4: 使用 Codex 像素图集绘制户外实体（带接触阴影 + 树冠自然高度） ── */
-  function drawAtlasEntityIfMatched(ctx, ent, space, lighting, dx, dy, dw, dh, TILE) {
+  function drawAtlasEntityIfMatched(ctx, ent, space, lighting, dx, dy, dw, dh, TILE, weatherCode, stageIndex) {
     const atlas = global.PixelAtlas;
     if (!atlas || !atlas.isReady()) return false;
     const match = atlas.matchOutdoorEntitySprite(ent, space, lighting);
     if (!match) return false;
-    const sp = atlas.getSprite(match.atlas, match.sprite);
+    const weathered = space?.space_kind === "town" && visualPrefs.phaseWeatherMode === "full" && stageIndex != null;
+    const sp = weathered ? atlas.getWeatheredSprite(match.atlas, match.sprite, weatherCode, stageIndex)
+      : atlas.getSprite(match.atlas, match.sprite);
     if (!sp) return false;
 
     const unit = TILE / 16;
@@ -990,6 +1012,8 @@
     drawEnhancedStairFace,
     drawEnhancedStairTop,
     drawEnhancedTownBuilding,
+    drawEnhancedTownBuildingBody,
+    drawEnhancedTownBuildingSign,
     drawPixelEllipseShadow,
     drawAtlasEntityIfMatched,
     drawAtmosphericLayer,

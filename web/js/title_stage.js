@@ -67,9 +67,11 @@
     elapsed: 0,
     viewW: 960,
     viewH: 540,
-    lw: 320,
-    lh: 180,
+    lw: 356,
+    lh: 200,
     pixelScale: 3,
+    scaleX: 3,
+    scaleY: 3,
 
     worldPeriod: "day",
     worldWeather: "sakura",
@@ -140,12 +142,18 @@
     const w = Math.max(320, host ? host.clientWidth : window.innerWidth);
     const h = Math.max(200, host ? host.clientHeight : window.innerHeight);
     const prefs = global.TerrainRenderer ? global.TerrainRenderer.getVisualPrefs() : { pixelScale: 3 };
-    const sc = Math.max(2, Math.min(4, Math.round(prefs.pixelScale || 3)));
-    STAGE.pixelScale = sc;
+    const prefScale = Math.max(2, Math.min(4, Math.round(prefs.pixelScale || 3)));
+    // Keep logical height locked by pixelScale preference so windowed <-> maximized
+    // preserves exact scene composition and xprite-phase snow coverage.
+    const targetLh = prefScale === 2 ? 240 : (prefScale === 4 ? 168 : 200);
+    const aspect = Math.max(1.0, Math.min(2.6, w / h));
+    const lw = Math.max(240, Math.min(520, Math.round(targetLh * aspect)));
+    const lh = targetLh;
     STAGE.viewW = w;
     STAGE.viewH = h;
-    const lw = Math.max(240, Math.ceil(w / sc));
-    const lh = Math.max(150, Math.ceil(h / sc));
+    STAGE.scaleX = w / lw;
+    STAGE.scaleY = h / lh;
+    STAGE.pixelScale = Math.max(2, Math.round(STAGE.scaleY));
     if (!STAGE.sceneCanvas) {
       STAGE.sceneCanvas = document.createElement("canvas");
       STAGE.sceneCtx = STAGE.sceneCanvas.getContext("2d");
@@ -168,7 +176,7 @@
     const wt = snap.weather || {};
     if (lt.period) STAGE.worldPeriod = lt.period;
     const wCode = wt.current || wt.mode || "clear";
-    STAGE.worldWeather = wCode === "clear" ? "sakura" : wCode;
+    STAGE.worldWeather = wCode;
 
     const seen = new Set();
     const list = [];
@@ -314,8 +322,8 @@
         p.x += Math.sin(STAGE.elapsed * 1.6 + p.phase) * 10 * dt - 4 * dt;
         p.y += 22 * dt;
       } else if (wCode === "sakura") {
-        p.x += (-12 + Math.sin(STAGE.elapsed * 1.5 + p.phase) * 6) * dt;
-        p.y += (11 + Math.cos(STAGE.elapsed * 1.2 + p.phase) * 3) * dt;
+        p.x += (-4.2 + Math.sin(STAGE.elapsed * 0.9 + p.phase) * 3.2) * dt;
+        p.y += (5.8 + Math.cos(STAGE.elapsed * 0.7 + p.phase) * 1.6) * dt;
       } else if (period === "night") {
         p.x += Math.sin(STAGE.elapsed * 1.1 + p.phase) * 9 * dt;
         p.y += Math.cos(STAGE.elapsed * 0.9 + p.phase * 1.3) * 6 * dt;
@@ -431,18 +439,15 @@
     ctx.restore();
   }
 
-  /* ── 4 套可自定义中景+前景像素场景绘制 ── */
-  function drawSceneLayers(ctx, W, H, sceneId, period, wCode, atlas, hasAtlas) {
+  /* ── 远景层（远山、中景建筑/松林剪影、海面、温泉池、远景草坡）：不参与前景相场结雪，避免整山染白或遮挡前景步道 ── */
+  function drawBackdropScenery(ctx, glows, W, H, sceneId, period, wCode) {
     const horizonY = Math.round(H * 0.60);
     const roadTop = Math.round(H * 0.72);
-    const roadH = Math.round(H * 0.16);
-    const propLineY = roadTop + 2;
+    const townBaseY = horizonY + 8;
     const litWin = period === "night" || period === "dusk";
     const isSnowy = sceneId === "onsen" || wCode === "snow";
 
-    // 1. 远山 / 海洋中景
     if (sceneId === "seaside") {
-      // 海滨晴港：远方岛屿 + 粼粼海面 + 红白灯塔与白帆
       const seaTop = horizonY - 2;
       const seaBands = period === "night"
         ? ["#182b4d", "#1e365e", "#244370"]
@@ -450,20 +455,18 @@
       const sbH = Math.ceil((roadTop - seaTop) / seaBands.length);
       seaBands.forEach((col, i) => {
         ctx.fillStyle = col;
-        ctx.fillRect(0, seaTop + i * sbH, W, sbH + 1);
+        const y = seaTop + i * sbH;
+        ctx.fillRect(0, y, W, Math.min(roadTop - y, sbH + 1));
       });
-      // 动态海面波光
-      const glintCol = period === "night" ? "#9cbce6" : (period === "dusk" ? "#ffd29e" : "#dff5ff");
-      ctx.fillStyle = glintCol;
-      for (let i = 0; i < 24; i++) {
-        const gx = Math.round(((i * 37 + STAGE.elapsed * (4 + (i % 3) * 2)) % (W + 20)) - 10);
-        const gy = seaTop + 3 + (i % 5) * Math.max(3, Math.floor((roadTop - seaTop - 6) / 5));
-        ctx.fillRect(gx, gy, 5 + (i % 3) * 2, 1);
-      }
       // 远方半岛与红白灯塔
       const islandCol = period === "night" ? "#222b44" : (period === "dusk" ? "#5c4a58" : "#5a8268");
+      const ix = Math.round(W * 0.68), iw = Math.round(W * 0.26);
       ctx.fillStyle = islandCol;
-      ctx.fillRect(Math.round(W * 0.68), seaTop - 4, Math.round(W * 0.26), 7);
+      ctx.fillRect(ix, seaTop - 4, iw, 7);
+      if (isSnowy) {
+        ctx.fillStyle = period === "night" ? "#7e95b8" : "#dce8f5";
+        ctx.fillRect(ix + 2, seaTop - 4, Math.max(4, iw - 4), 1);
+      }
       const ltx = Math.round(W * 0.78);
       ctx.fillStyle = "#efe7d8";
       ctx.fillRect(ltx, seaTop - 22, 6, 18);
@@ -472,130 +475,145 @@
       ctx.fillRect(ltx, seaTop - 11, 6, 4);
       ctx.fillStyle = litWin ? "#ffe88a" : "#7dc4e8";
       ctx.fillRect(ltx + 1, seaTop - 25, 4, 3);
-      if (litWin) drawLampGlow(ctx, ltx + 3, seaTop - 24, 24);
-      // 远帆
-      const sx = Math.round(((W * 0.22 + STAGE.elapsed * 1.4) % (W * 0.6)) + W * 0.08);
-      ctx.fillStyle = "#5c3b26";
-      ctx.fillRect(sx, seaTop + 6, 10, 2);
-      ctx.fillStyle = period === "night" ? "#a9b8d4" : "#fff7e8";
-      ctx.fillRect(sx + 4, seaTop - 2, 1, 8);
-      ctx.fillRect(sx + 5, seaTop, 4, 5);
-    } else {
-      // 陆地远山
-      const hillFar = sceneId === "onsen"
-        ? (period === "night" ? "#2a3554" : "#8da2b8")
-        : (period === "night" ? "#21284a" : (period === "dusk" ? "#6e4b66" : "#7fa5a8"));
-      const hillMid = sceneId === "forest"
-        ? (period === "night" ? "#172b28" : (period === "dusk" ? "#3c4b3c" : "#447a52"))
-        : (period === "night" ? "#1d2a42" : (period === "dusk" ? "#543d54" : "#5e8f70"));
-      for (let x = 0; x < W; x += 2) {
-        const peakMul = sceneId === "onsen" ? 1.55 : 1.0;
-        const h1 = Math.round((Math.sin(x * 0.018 + 0.6) * 14 + Math.cos(x * 0.008) * 9 + 18) * peakMul);
-        ctx.fillStyle = hillFar;
-        ctx.fillRect(x, horizonY - h1, 2, h1 + 12);
-        // 松雪温泉乡：山顶覆雪
-        if (sceneId === "onsen" && h1 > 26) {
-          ctx.fillStyle = period === "night" ? "#8ca2c4" : "#eef6fc";
-          ctx.fillRect(x, horizonY - h1, 2, Math.min(8, h1 - 24));
-        }
-        const h2 = Math.round(Math.sin(x * 0.025 + 2.4) * 9 + Math.cos(x * 0.013) * 6 + 10);
-        ctx.fillStyle = hillMid;
-        ctx.fillRect(x, horizonY - h2 + 4, 2, h2 + 12);
-      }
-
-      const townBaseY = horizonY + 8;
-      if (sceneId === "academy") {
-        // 花径学院镇标志建筑剪影
-        const wallSil = period === "night" ? "#23253b" : (period === "dusk" ? "#5e4652" : "#7c675e");
-        const roofSil = period === "night" ? "#302438" : (period === "dusk" ? "#7a3b42" : "#9c5145");
-        const silhouettes = [
-          { rx: 0.06, w: 36, h: 24, tower: false },
-          { rx: 0.19, w: 28, h: 32, tower: true },
-          { rx: 0.32, w: 42, h: 22, tower: false },
-          { rx: 0.50, w: 34, h: 26, tower: false },
-          { rx: 0.66, w: 44, h: 24, tower: false },
-          { rx: 0.82, w: 30, h: 30, tower: true },
-        ];
-        for (const s of silhouettes) {
-          const bx = Math.round(W * s.rx);
-          const by = townBaseY - s.h;
-          ctx.fillStyle = wallSil;
-          ctx.fillRect(bx, by + 6, s.w, s.h - 6);
-          ctx.fillStyle = roofSil;
-          ctx.fillRect(bx - 2, by + 2, s.w + 4, 6);
-          ctx.fillRect(bx + 2, by - 1, s.w - 4, 4);
-          if (s.tower) {
-            const tx = bx + Math.round(s.w / 2) - 5;
-            ctx.fillStyle = wallSil;
-            ctx.fillRect(tx, by - 11, 10, 11);
-            ctx.fillStyle = roofSil;
-            ctx.fillRect(tx - 1, by - 14, 12, 4);
-            ctx.fillRect(tx + 2, by - 18, 6, 4);
-            ctx.fillStyle = litWin ? "#ffe28a" : "#dbe8f2";
-            ctx.fillRect(tx + 3, by - 8, 4, 4);
-          }
-          ctx.fillStyle = litWin ? "#ffda78" : "rgba(218, 238, 252, 0.55)";
-          for (let wx = bx + 5; wx < bx + s.w - 6; wx += 9) {
-            ctx.fillRect(wx, by + 11, 4, 5);
-            if (s.h >= 24) ctx.fillRect(wx, by + 19, 4, 4);
-          }
-        }
-      } else if (sceneId === "onsen") {
-        // 松雪温泉乡：日式旅馆屋檐剪影 + 袅袅温泉热气
-        const wallSil = period === "night" ? "#262333" : "#6c5b52";
-        const roofSil = period === "night" ? "#2a314a" : "#4a586e";
-        for (const rx of [0.10, 0.42, 0.72]) {
-          const bx = Math.round(W * rx), bw = 48, bh = 22, by = townBaseY - bh;
-          ctx.fillStyle = wallSil;
-          ctx.fillRect(bx + 4, by + 7, bw - 8, bh - 7);
-          ctx.fillStyle = roofSil;
-          ctx.fillRect(bx - 2, by + 4, bw + 4, 4);
-          ctx.fillRect(bx + 4, by + 1, bw - 8, 4);
-          ctx.fillStyle = period === "night" ? "#9cb4d4" : "#eef6fc";
-          ctx.fillRect(bx + 2, by + 1, bw - 4, 2);
-          ctx.fillStyle = litWin ? "#ffdc7d" : "#f2e6cc";
-          for (let wx = bx + 9; wx < bx + bw - 10; wx += 11) {
-            ctx.fillRect(wx, by + 11, 6, 6);
-          }
-        }
-        // 柔和上升的温泉像素蒸汽
-        for (let i = 0; i < 9; i++) {
-          const sx = Math.round(W * (0.14 + i * 0.09) + Math.sin(STAGE.elapsed * 1.3 + i) * 3);
-          const sy = townBaseY - 4 - Math.round((STAGE.elapsed * 8 + i * 11) % 24);
-          ctx.fillStyle = "rgba(240, 248, 255, 0.28)";
-          ctx.fillRect(sx, sy, 5, 3);
-        }
-      } else if (sceneId === "forest") {
-        // 林间小径：绵延中景松林锯齿轮廓
-        const treeSil = period === "night" ? "#162626" : (period === "dusk" ? "#2f4238" : "#386b49");
-        ctx.fillStyle = treeSil;
-        for (let x = 0; x < W; x += 12) {
-          const th = 14 + ((x * 17) % 14);
-          ctx.fillRect(x + 4, townBaseY - th, 4, th + 2);
-          ctx.fillRect(x + 2, townBaseY - th + 4, 8, th - 2);
-          ctx.fillRect(x, townBaseY - th + 9, 12, th - 7);
-        }
-      }
-
-      // 草坡 / 雪坡背景
-      const grassMain = isSnowy
-        ? (period === "night" ? "#6c809e" : "#dce8f2")
-        : (period === "night" ? "#284438" : (period === "dusk" ? "#4c6344" : "#568c4c"));
-      const grassDark = isSnowy
-        ? (period === "night" ? "#526582" : "#bfd1e2")
-        : (period === "night" ? "#1e332b" : (period === "dusk" ? "#3c4f37" : "#43723d"));
-      ctx.fillStyle = grassMain;
-      ctx.fillRect(0, townBaseY, W, H - townBaseY);
-      ctx.fillStyle = grassDark;
-      ctx.fillRect(0, townBaseY, W, 3);
-      ctx.fillRect(0, roadTop + roadH, W, H - (roadTop + roadH));
-      ctx.fillStyle = grassMain;
-      ctx.fillRect(0, roadTop + roadH + 4, W, H - (roadTop + roadH + 4));
+      if (litWin) glows.push([ltx + 3, seaTop - 24, 24]);
+      return;
     }
 
-    // 2. 前景步道（海滨为暖木栈道，其余为石板/青石步道）
+    // 陆地远山（按归一化宽度采样，确保不同宽高比下山势一致）
+    const hillFar = sceneId === "onsen"
+      ? (period === "night" ? "#2a3554" : "#8da2b8")
+      : (period === "night" ? "#21284a" : (period === "dusk" ? "#6e4b66" : "#7fa5a8"));
+    const hillMid = sceneId === "forest"
+      ? (period === "night" ? "#172b28" : (period === "dusk" ? "#3c4b3c" : "#447a52"))
+      : (period === "night" ? "#1d2a42" : (period === "dusk" ? "#543d54" : "#5e8f70"));
+    const snowRim = period === "night" ? "#7388ab" : (period === "dusk" ? "#d6c0c8" : "#e2eef8");
+    for (let x = 0; x < W; x += 2) {
+      const nx = (x / W) * 356;
+      const peakMul = sceneId === "onsen" ? 1.55 : 1.0;
+      const h1 = Math.round((Math.sin(nx * 0.018 + 0.6) * 14 + Math.cos(nx * 0.008) * 9 + 18) * peakMul);
+      ctx.fillStyle = hillFar;
+      ctx.fillRect(x, horizonY - h1, 2, h1 + 12);
+      if (sceneId === "onsen" && h1 > 26) {
+        ctx.fillStyle = period === "night" ? "#8ca2c4" : "#eef6fc";
+        ctx.fillRect(x, horizonY - h1, 2, Math.min(8, h1 - 24));
+      } else if (wCode === "snow" && h1 > 24) {
+        ctx.fillStyle = snowRim;
+        ctx.fillRect(x, horizonY - h1, 2, 2);
+      }
+      const h2 = Math.round(Math.sin(nx * 0.025 + 2.4) * 9 + Math.cos(nx * 0.013) * 6 + 10);
+      ctx.fillStyle = hillMid;
+      ctx.fillRect(x, horizonY - h2 + 4, 2, h2 + 12);
+    }
+
+    // 中景建筑 / 松林剪影
+    if (sceneId === "academy") {
+      const wallSil = period === "night" ? "#23253b" : (period === "dusk" ? "#5e4652" : "#7c675e");
+      const roofSil = period === "night" ? "#302438" : (period === "dusk" ? "#7a3b42" : "#9c5145");
+      const silhouettes = [
+        { rx: 0.06, w: 36, h: 24, tower: false },
+        { rx: 0.19, w: 28, h: 32, tower: true },
+        { rx: 0.32, w: 42, h: 22, tower: false },
+        { rx: 0.50, w: 34, h: 26, tower: false },
+        { rx: 0.66, w: 44, h: 24, tower: false },
+        { rx: 0.82, w: 30, h: 30, tower: true },
+      ];
+      for (const s of silhouettes) {
+        const bx = Math.round(W * s.rx);
+        const by = townBaseY - s.h;
+        ctx.fillStyle = wallSil;
+        ctx.fillRect(bx, by + 6, s.w, s.h - 6);
+        ctx.fillStyle = roofSil;
+        ctx.fillRect(bx - 2, by + 2, s.w + 4, 6);
+        ctx.fillRect(bx + 2, by - 1, s.w - 4, 4);
+        if (wCode === "snow") {
+          ctx.fillStyle = snowRim;
+          ctx.fillRect(bx + 2, by - 1, s.w - 4, 1);
+        }
+        if (s.tower) {
+          const tx = bx + Math.round(s.w / 2) - 5;
+          ctx.fillStyle = wallSil;
+          ctx.fillRect(tx, by - 11, 10, 11);
+          ctx.fillStyle = roofSil;
+          ctx.fillRect(tx - 1, by - 14, 12, 4);
+          ctx.fillRect(tx + 2, by - 18, 6, 4);
+          if (wCode === "snow") {
+            ctx.fillStyle = snowRim;
+            ctx.fillRect(tx + 2, by - 18, 6, 1);
+          }
+          ctx.fillStyle = litWin ? "#ffe28a" : "#dbe8f2";
+          ctx.fillRect(tx + 3, by - 8, 4, 4);
+        }
+        ctx.fillStyle = litWin ? "#ffda78" : "rgba(218, 238, 252, 0.55)";
+        for (let wx = bx + 5; wx < bx + s.w - 6; wx += 9) {
+          ctx.fillRect(wx, by + 11, 4, 5);
+          if (s.h >= 24) ctx.fillRect(wx, by + 19, 4, 4);
+        }
+      }
+    } else if (sceneId === "onsen") {
+      const wallSil = period === "night" ? "#262333" : "#6c5b52";
+      const roofSil = period === "night" ? "#2a314a" : "#4a586e";
+      for (const rx of [0.10, 0.42, 0.72]) {
+        const bx = Math.round(W * rx), bw = 48, bh = 22, by = townBaseY - bh;
+        ctx.fillStyle = wallSil;
+        ctx.fillRect(bx + 4, by + 7, bw - 8, bh - 7);
+        ctx.fillStyle = roofSil;
+        ctx.fillRect(bx - 2, by + 4, bw + 4, 4);
+        ctx.fillRect(bx + 4, by + 1, bw - 8, 4);
+        ctx.fillStyle = period === "night" ? "#9cb4d4" : "#eef6fc";
+        ctx.fillRect(bx + 2, by + 1, bw - 4, 2);
+        ctx.fillStyle = litWin ? "#ffdc7d" : "#f2e6cc";
+        for (let wx = bx + 9; wx < bx + bw - 10; wx += 11) {
+          ctx.fillRect(wx, by + 11, 6, 6);
+        }
+      }
+    } else if (sceneId === "forest") {
+      const treeSil = period === "night" ? "#162626" : (period === "dusk" ? "#2f4238" : "#386b49");
+      for (let x = 0; x < W; x += 12) {
+        const th = 14 + ((x * 17) % 14);
+        ctx.fillStyle = treeSil;
+        ctx.fillRect(x + 4, townBaseY - th, 4, th + 2);
+        ctx.fillRect(x + 2, townBaseY - th + 4, 8, th - 2);
+        ctx.fillRect(x, townBaseY - th + 9, 12, th - 7);
+        if (wCode === "snow") {
+          ctx.fillStyle = snowRim;
+          ctx.fillRect(x + 4, townBaseY - th, 4, 1);
+        }
+      }
+    }
+
+    // 中景草坡 / 雪坡（仅填充到步道上缘 roadTop，留出前景步道独立参与相场接雪）
+    const grassMain = isSnowy
+      ? (period === "night" ? "#566a87" : "#cddceb")
+      : (period === "night" ? "#284438" : (period === "dusk" ? "#4c6344" : "#568c4c"));
+    const grassDark = isSnowy
+      ? (period === "night" ? "#42546e" : "#b2c6da")
+      : (period === "night" ? "#1e332b" : (period === "dusk" ? "#3c4f37" : "#43723d"));
+    ctx.fillStyle = grassMain;
+    ctx.fillRect(0, townBaseY, W, Math.max(0, roadTop - townBaseY));
+    ctx.fillStyle = grassDark;
+    ctx.fillRect(0, townBaseY, W, 3);
+
+    if (sceneId === "onsen") {
+      const poolX = Math.round(W * 0.14), poolW = Math.round(W * 0.72);
+      const poolY = horizonY + 10, poolH = Math.max(4, roadTop - poolY - 2);
+      ctx.fillStyle = period === "night" ? "#315477" : "#6eb7c7";
+      ctx.fillRect(poolX, poolY, poolW, poolH);
+      ctx.fillStyle = period === "night" ? "#557896" : "#a2d4db";
+      ctx.fillRect(poolX + 2, poolY, poolW - 4, 1);
+    }
+  }
+
+  /* ── 前景相场图层（仅含前景步道/底缘地面 + 前景精灵）：上方保持透明空气边，让步道与树冠均匀接雪 ── */
+  function drawSceneLayers(layers, glows, W, H, sceneId, period, wCode, atlas, hasAtlas) {
+    const roadTop = Math.round(H * 0.72);
+    const roadH = Math.round(H * 0.16);
+    const propLineY = roadTop + 2;
+    const litWin = period === "night" || period === "dusk";
+    const isSnowy = sceneId === "onsen" || wCode === "snow";
+    let ctx = layers.ground;
+
+    // 1. 前景步道 + 下方草地/沙滩底缘（roadTop 以上保持透明，确保 SideView 步道顶面真实接雪）
     if (sceneId === "seaside") {
-      // 海滨暖木栈道 + 下方沙滩
       const sandMain = period === "night" ? "#6d6056" : (period === "dusk" ? "#c29972" : "#e3cb9d");
       ctx.fillStyle = sandMain;
       ctx.fillRect(0, roadTop + roadH, W, H - (roadTop + roadH));
@@ -613,6 +631,17 @@
         ctx.fillRect(sx, roadTop, 1, roadH);
       }
     } else {
+      const vergeMain = sceneId === "onsen"
+        ? (period === "night" ? "#526582" : "#bfd1e2")
+        : (period === "night" ? "#263f36" : (period === "dusk" ? "#485d42" : "#528449"));
+      const vergeDark = sceneId === "onsen"
+        ? (period === "night" ? "#3f506b" : "#a5bad0")
+        : (period === "night" ? "#1d312a" : (period === "dusk" ? "#394b34" : "#3f6a39"));
+      ctx.fillStyle = vergeDark;
+      ctx.fillRect(0, roadTop + roadH, W, H - (roadTop + roadH));
+      ctx.fillStyle = vergeMain;
+      ctx.fillRect(0, roadTop + roadH + 4, W, Math.max(0, H - (roadTop + roadH + 4)));
+
       const roadBase = period === "night" ? "#4b4e63" : (period === "dusk" ? "#7a6d6c" : (sceneId === "onsen" ? "#848e99" : "#969089"));
       const roadHi = period === "night" ? "#5e627a" : (period === "dusk" ? "#948480" : (sceneId === "onsen" ? "#a2aeb8" : "#b3aba0"));
       const roadMortar = period === "night" ? "#2d3042" : (period === "dusk" ? "#524648" : "#6c655e");
@@ -632,7 +661,7 @@
           ctx.fillRect(sx + 1, sy, 15, 1);
         }
       }
-      const tuftCol = isSnowy ? "#eef6fc" : (period === "night" ? "#345946" : "#70a85c");
+      const tuftCol = isSnowy ? "#dce8f5" : (period === "night" ? "#345946" : "#70a85c");
       for (let gx = 4; gx < W; gx += 13) {
         ctx.fillStyle = tuftCol;
         ctx.fillRect(gx, roadTop - 1, 3, 2);
@@ -640,8 +669,9 @@
       }
     }
 
-    // 3. 按场景布置 Codex 精绘像素图集物件
+    // 2. 按场景布置前景像素图集物件
     if (!hasAtlas) return;
+    ctx = layers.props;
 
     if (sceneId === "academy") {
       for (let fx = 8; fx < W; fx += 16) {
@@ -665,7 +695,7 @@
       for (const lrx of [0.16, 0.48, 0.74]) {
         const lx = Math.round(W * lrx) - 9, ly = propLineY - 31;
         atlas.drawSprite(ctx, "props", lampSp, lx, ly, 18, 34);
-        if (litWin) drawLampGlow(ctx, lx + 9, ly + 9, 26);
+        if (litWin) glows.push([lx + 9, ly + 9, 26]);
       }
       for (let i = 0; i < 6; i++) {
         const fx = Math.round(((i * 0.17 + 0.05) % 0.94) * W);
@@ -685,7 +715,7 @@
       for (const lrx of [0.20, 0.50, 0.76]) {
         const lx = Math.round(W * lrx) - 10, ly = propLineY - 25;
         atlas.drawSprite(ctx, "props", "stone_lantern", lx, ly, 20, 28);
-        if (litWin) drawLampGlow(ctx, lx + 10, ly + 13, 24);
+        if (litWin) glows.push([lx + 10, ly + 13, 24]);
       }
       atlas.drawSprite(ctx, "props", "wooden_signpost", Math.round(W * 0.28) - 11, propLineY - 21, 22, 24);
       for (let i = 0; i < 5; i++) {
@@ -703,7 +733,7 @@
       for (const lrx of [0.14, 0.54, 0.84]) {
         const lx = Math.round(W * lrx) - 9, ly = propLineY - 31;
         atlas.drawSprite(ctx, "props", lampSp, lx, ly, 18, 34);
-        if (litWin) drawLampGlow(ctx, lx + 9, ly + 9, 26);
+        if (litWin) glows.push([lx + 9, ly + 9, 26]);
       }
     } else {
       // forest 林间小径
@@ -732,19 +762,216 @@
     }
   }
 
+  let sceneLayers, activePhase, pendingPhase, titleLane, glCanvas, glRenderer, hostResizeObserver;
+  let glFailed = false;
+
+  function clearPendingPhase() {
+    if (!pendingPhase) return;
+    clearTimeout(pendingPhase.timer);
+    pendingPhase = null;
+  }
+
+  function clearTitlePhase() {
+    clearPendingPhase();
+    activePhase = null;
+    titleLane?.release();
+  }
+
+  function disposeWebGL() {
+    if (!glCanvas) return;
+    glCanvas.removeEventListener("webglcontextlost", loseWebGL);
+    try {
+      glRenderer?.dispose();
+      glCanvas.getContext("webgl2")?.getExtension("WEBGL_lose_context")?.loseContext();
+    } catch { /* Context can already be lost. */ }
+    glCanvas = glRenderer = null;
+  }
+
+  function loseWebGL() {
+    glFailed = true;
+    disposeWebGL();
+    if (activePhase?.cpu) global.PhaseWeather.setStatus("title", "cpu");
+  }
+
+  function updateTitlePhase(layers, wCode) {
+    const phase = global.PhaseWeather;
+    const mode = global.TerrainRenderer?.getVisualPrefs().phaseWeatherMode;
+    if (!phase || mode === "off" || !phase.isWeathered(wCode)) {
+      clearTitlePhase();
+      disposeWebGL();
+      phase?.setStatus("title", "idle");
+      return;
+    }
+    if (activePhase?.key === layers.key && !pendingPhase) return;
+    if (pendingPhase?.key === layers.key) return;
+    // If scene/period/weather actually changed (not just resize), clear stale scene immediately.
+    if (activePhase && activePhase.moodKey !== layers.moodKey) {
+      activePhase = null;
+    }
+    clearPendingPhase();
+    const job = pendingPhase = {
+      key: layers.key,
+      moodKey: layers.moodKey,
+      wCode,
+      width: layers.width,
+      height: layers.height,
+      stageIndex: 2,
+    };
+    if (!activePhase) phase.setStatus("title", "baking");
+    const delayMs = activePhase ? 220 : 120;
+    job.timer = setTimeout(async () => {
+      if (pendingPhase !== job) return;
+      try {
+        titleLane?.release();
+        titleLane ||= phase.createLane();
+        const input = phase.readLayers(layers.inputs);
+        const { baked, frame } = await titleLane.run({
+          type: "title-bake", key: job.key, layers: input, weatherCode: wCode, stageIndex: job.stageIndex,
+        }, input.map((layer) => layer.pixels.data.buffer));
+        if (pendingPhase !== job) return;
+        const cpu = phase.frameCanvas(frame);
+        let usesWebGL = false;
+        if (!glFailed) {
+          try {
+            // Recreate WebGL2 renderer cleanly on dimension changes to avoid stale FBO/viewport state.
+            if (glCanvas && (glCanvas.width !== baked.width || glCanvas.height !== baked.height)) {
+              disposeWebGL();
+            }
+            if (!glCanvas) {
+              glCanvas = document.createElement("canvas");
+              glCanvas.width = baked.width;
+              glCanvas.height = baked.height;
+              glCanvas.addEventListener("webglcontextlost", loseWebGL);
+              glRenderer = global.XpritePhaseWebGL?.createPhaseWebGLRenderer(glCanvas);
+            }
+            if (!glRenderer) loseWebGL();
+            else {
+              glRenderer.setScene(baked);
+              usesWebGL = true;
+            }
+          } catch {
+            loseWebGL();
+          }
+        }
+        activePhase = {
+          key: job.key,
+          moodKey: job.moodKey,
+          wCode,
+          width: baked.width,
+          height: baked.height,
+          cpu,
+          stageIndex: job.stageIndex,
+          usesWebGL,
+          evaluating: false,
+          cpuStatic: false,
+        };
+        pendingPhase = null;
+        phase.setStatus("title", usesWebGL ? "webgl" : "cpu");
+      } catch {
+        if (pendingPhase === job) {
+          pendingPhase = null;
+          if (!activePhase) phase.setStatus("title", "standard");
+        }
+      }
+    }, delayMs);
+  }
+
+  function getSceneLayers(W, H, sceneId, period, wCode, atlas, hasAtlas) {
+    const preview = STAGE.previewOverride;
+    const moodKey = [sceneId, period, wCode, hasAtlas, preview?.scene, preview?.period, preview?.weather].join("|");
+    const key = [W, H, moodKey].join("|");
+    if (sceneLayers?.key === key) return sceneLayers;
+    const contexts = {};
+    const inputs = [["water", "water", 1], ["ground", "path", 2], ["props", "prop", 4]].map(([id, role, zIndex]) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = W;
+      canvas.height = H;
+      contexts[id] = canvas.getContext("2d");
+      contexts[id].imageSmoothingEnabled = false;
+      return { id, role, zIndex, grounded: id === "props", canvas };
+    });
+    const glows = [];
+    drawSceneLayers(contexts, glows, W, H, sceneId, period, wCode, atlas, hasAtlas);
+    return sceneLayers = { key, moodKey, width: W, height: H, inputs, glows };
+  }
+
+  function drawTitleSurface(ctx, layers, W, H, wCode) {
+    if (!activePhase?.cpu) {
+      for (const layer of layers.inputs) ctx.drawImage(layer.canvas, 0, 0);
+      return false;
+    }
+    const time = STAGE.elapsed;
+    // Keep title snow/weather accumulation steady so resizing never looks like snow melted or shifted.
+    const amount = 0.72 + 0.04 * Math.sin(time * 0.12);
+    const useGpuParticles = wCode !== "sakura";
+    if (activePhase.usesWebGL && glRenderer && glCanvas) {
+      try {
+        glRenderer.render({
+          stage: 2.5 + amount * 0.5,
+          frontProgress: amount,
+          time,
+          particles: useGpuParticles,
+        });
+        ctx.drawImage(glCanvas, 0, 0, glCanvas.width, glCanvas.height, 0, 0, W, H);
+        return useGpuParticles;
+      } catch { loseWebGL(); }
+    }
+    const cur = activePhase;
+    const stageIndex = 2;
+    if (!pendingPhase && cur.key === layers.key && !cur.evaluating && !cur.cpuStatic && cur.stageIndex !== stageIndex) {
+      cur.evaluating = true;
+      titleLane.run({ type: "title-frame", key: cur.key, weatherCode: wCode, stageIndex, time }).then(({ frame }) => {
+        if (activePhase !== cur) return;
+        cur.cpu = global.PhaseWeather.frameCanvas(frame);
+        cur.stageIndex = stageIndex;
+      }).catch(() => { cur.cpuStatic = true; }).finally(() => { cur.evaluating = false; });
+    }
+    ctx.drawImage(cur.cpu, 0, 0, cur.cpu.width, cur.cpu.height, 0, 0, W, H);
+    return false;
+  }
+
+  function drawSkyMotion(ctx, W, H, sceneId, period) {
+    const horizonY = Math.round(H * 0.60);
+    const roadTop = Math.round(H * 0.72);
+    if (sceneId === "seaside") {
+      const seaTop = horizonY - 2;
+      ctx.fillStyle = period === "night" ? "#9cbce6" : (period === "dusk" ? "#ffd29e" : "#dff5ff");
+      for (let i = 0; i < 24; i++) {
+        const gx = Math.round(((i * 37 + STAGE.elapsed * (4 + (i % 3) * 2)) % (W + 20)) - 10);
+        const gy = seaTop + 3 + (i % 5) * Math.max(3, Math.floor((roadTop - seaTop - 6) / 5));
+        ctx.fillRect(gx, gy, 5 + (i % 3) * 2, 1);
+      }
+      const sx = Math.round(((W * 0.22 + STAGE.elapsed * 1.4) % (W * 0.6)) + W * 0.08);
+      ctx.fillStyle = "#5c3b26";
+      ctx.fillRect(sx, seaTop + 6, 10, 2);
+      ctx.fillStyle = period === "night" ? "#a9b8d4" : "#fff7e8";
+      ctx.fillRect(sx + 4, seaTop - 2, 1, 8);
+      ctx.fillRect(sx + 5, seaTop, 4, 5);
+    } else if (sceneId === "onsen") {
+      ctx.fillStyle = "rgba(240, 248, 255, 0.28)";
+      for (let i = 0; i < 9; i++) {
+        const x = Math.round(W * (0.14 + i * 0.09) + Math.sin(STAGE.elapsed * 1.3 + i) * 3);
+        const y = horizonY + 4 - Math.round((STAGE.elapsed * 8 + i * 11) % 24);
+        ctx.fillRect(x, y, 5, 3);
+      }
+    }
+  }
+
   /* ── 在全分辨率主画布上以严格整数倍率绘制角色与高清暖木名牌 ── */
   function drawActorOnPromenade(mainCtx, walker, groundLogicY) {
     const act = walker.actor;
     if (!act) return;
     const sc = STAGE.pixelScale || 3;
+    const sx = STAGE.scaleX || sc;
+    const sy = STAGE.scaleY || sc;
     const app = walker.draftApp || act.appearance;
     const dir = walker.dir || "down";
     const isIdle = walker.state === "idle" || (walker.idleTimer && walker.idleTimer > 0);
     const walkFrame = isIdle ? 0 : (walker.frame % 4);
     const fIdx = walkFrame === 1 ? 1 : (walkFrame === 3 ? 2 : 0);
 
-    const cx = Math.round(walker.x * sc);
-    const yBase = Math.round((groundLogicY + (walker.yOffset || 0)) * sc);
+    const cx = Math.round(walker.x * sx);
+    const yBase = Math.round((groundLogicY + (walker.yOffset || 0)) * sy);
 
     mainCtx.fillStyle = "rgba(22, 12, 10, 0.34)";
     mainCtx.fillRect(cx - 6 * sc, yBase - 2 * sc, 12 * sc, 3 * sc);
@@ -832,21 +1059,7 @@
     }
   }
 
-  function render() {
-    const mainCtx = STAGE.ctx;
-    const ctx = STAGE.sceneCtx;
-    if (!mainCtx || !ctx || !STAGE.sceneCanvas) return;
-    const W = STAGE.lw;
-    const H = STAGE.lh;
-    const sc = STAGE.pixelScale || 3;
-    const sceneId = effectiveScene();
-    const period = effectivePeriod();
-    const wCode = effectiveWeather();
-    const atlas = global.PixelAtlas;
-    const hasAtlas = Boolean(atlas && atlas.isReady());
-
-    ctx.imageSmoothingEnabled = false;
-
+  function drawLayerSky(ctx, W, H, period, wCode) {
     const skyPalettes = {
       dawn:  ["#52416e", "#8e5c7a", "#d98c7c", "#f5be8e", "#fbe2b2"],
       day:   ["#4b8cc8", "#6baad9", "#94c8e8", "#c2e2f2", "#e8f3eb"],
@@ -855,6 +1068,8 @@
     };
     const bands = skyPalettes[period] || skyPalettes.day;
     const horizonY = Math.round(H * 0.62);
+    ctx.fillStyle = bands[bands.length - 1];
+    ctx.fillRect(0, 0, W, H);
     const bandH = Math.ceil(horizonY / bands.length);
     bands.forEach((col, i) => {
       ctx.fillStyle = col;
@@ -898,8 +1113,34 @@
       ctx.fillRect(cx + 5, cy, c.w - 12, 4);
       ctx.fillRect(cx + 12, cy - 2, Math.max(8, c.w - 24), 3);
     }
+  }
 
-    drawSceneLayers(ctx, W, H, sceneId, period, wCode, atlas, hasAtlas);
+  function render() {
+    const mainCtx = STAGE.ctx;
+    const ctx = STAGE.sceneCtx;
+    if (!mainCtx || !ctx || !STAGE.sceneCanvas) return;
+    const W = STAGE.lw;
+    const H = STAGE.lh;
+    const sc = STAGE.pixelScale || 3;
+    const sx = STAGE.scaleX || sc;
+    const sy = STAGE.scaleY || sc;
+    const sceneId = effectiveScene();
+    const period = effectivePeriod();
+    const wCode = effectiveWeather();
+    const atlas = global.PixelAtlas;
+    const hasAtlas = Boolean(atlas && atlas.isReady());
+
+    ctx.imageSmoothingEnabled = false;
+
+    const backdropGlows = [];
+    drawLayerSky(ctx, W, H, period, wCode);
+    drawBackdropScenery(ctx, backdropGlows, W, H, sceneId, period, wCode);
+    drawSkyMotion(ctx, W, H, sceneId, period);
+    const layers = getSceneLayers(W, H, sceneId, period, wCode, atlas, hasAtlas);
+    updateTitlePhase(layers, wCode);
+    const gpuParticles = drawTitleSurface(ctx, layers, W, H, wCode);
+    for (const glow of backdropGlows) drawLampGlow(ctx, ...glow);
+    for (const glow of layers.glows) drawLampGlow(ctx, ...glow);
 
     const shade = ctx.createLinearGradient(0, 0, W, 0);
     shade.addColorStop(0, "rgba(20, 12, 10, 0.26)");
@@ -910,7 +1151,7 @@
 
     mainCtx.imageSmoothingEnabled = false;
     mainCtx.clearRect(0, 0, STAGE.viewW, STAGE.viewH);
-    mainCtx.drawImage(STAGE.sceneCanvas, 0, 0, W, H, 0, 0, W * sc, H * sc);
+    mainCtx.drawImage(STAGE.sceneCanvas, 0, 0, W, H, 0, 0, STAGE.viewW, STAGE.viewH);
 
     const roadTop = Math.round(H * 0.72);
     const roadH = Math.round(H * 0.16);
@@ -928,9 +1169,11 @@
       }
     }
 
-    if (wCode !== "clear" || period === "night") {
-      for (const p of STAGE.particles) {
-        const px = Math.round(p.x) * sc, py = Math.round(p.y) * sc;
+    if (!gpuParticles && (wCode !== "clear" || period === "night")) {
+      const limit = wCode === "sakura" ? Math.min(20, STAGE.particles.length) : STAGE.particles.length;
+      for (let i = 0; i < limit; i++) {
+        const p = STAGE.particles[i];
+        const px = Math.round(p.x * sx), py = Math.round(p.y * sy);
         if (wCode === "rain") {
           mainCtx.fillStyle = "rgba(186, 224, 255, 0.65)";
           mainCtx.fillRect(px, py, sc, 5 * sc);
@@ -938,8 +1181,8 @@
           mainCtx.fillStyle = "rgba(255, 255, 255, 0.85)";
           mainCtx.fillRect(px, py, p.size * sc, p.size * sc);
         } else if (wCode === "sakura") {
-          mainCtx.fillStyle = p.size > 1 ? "#ffd0df" : "#ff9ebb";
-          mainCtx.fillRect(px, py, p.size * sc, sc);
+          mainCtx.fillStyle = i % 3 === 0 ? "#ffe0eb" : "#ffa8c5";
+          mainCtx.fillRect(px, py, (i % 4 === 0 ? 2 : 1) * sc, sc);
         } else if (period === "night") {
           const glow = 0.4 + 0.55 * Math.sin(STAGE.elapsed * 3.1 + p.phase);
           mainCtx.fillStyle = "rgba(255, 232, 138, " + glow.toFixed(2) + ")";
@@ -967,6 +1210,12 @@
     if (!STAGE.canvas || !STAGE.ctx) return;
     if (!STAGE.clouds.length) seedEnvironment();
     resize();
+    if (!hostResizeObserver && typeof ResizeObserver === "function" && STAGE.canvas.parentElement) {
+      hostResizeObserver = new ResizeObserver(() => {
+        if (STAGE.active) resize();
+      });
+      hostResizeObserver.observe(STAGE.canvas.parentElement);
+    }
     if (!STAGE.active) {
       STAGE.active = true;
       STAGE.lastTs = 0;
@@ -980,6 +1229,21 @@
       cancelAnimationFrame(STAGE.rafId);
       STAGE.rafId = 0;
     }
+    if (hostResizeObserver) {
+      hostResizeObserver.disconnect();
+      hostResizeObserver = null;
+    }
+    clearTitlePhase();
+    disposeWebGL();
+    sceneLayers = null;
+    glFailed = false;
+    global.PhaseWeather?.setStatus("title", "idle");
+  }
+
+  function refreshWeather() {
+    if (!STAGE.active) return;
+    resize();
+    render();
   }
 
   window.addEventListener("resize", () => {
@@ -998,6 +1262,7 @@
     start,
     stop,
     resize,
+    refreshWeather,
     syncFromSnapshot,
     setShowcaseMode,
     setStageCenterRatio,

@@ -253,6 +253,7 @@ def weather_view(state: Mapping[str, Any] | None, *, is_outdoor: bool) -> dict[s
         "day_tint": meta["day_tint"],
         "transition_seq": int(st["transition_seq"]),
         "allowed": list(st["allowed"]),
+        "changed_sim_min": st["changed_sim_min"],
         "next_change_sim_min": st["next_change_sim_min"],
     }
 
