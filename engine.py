@@ -23,6 +23,7 @@ from collections import deque
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import datetime
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -43,6 +44,7 @@ from .schema import (
     MIN_SPACE_HEIGHT,
     MIN_SPACE_WIDTH,
     SPACE_RELIEF_FIELDS,
+    TERRAIN_TILE_NAMES,
     TILE_CATALOG,
     VALID_ACTOR_STATUSES,
     VALID_CLIFF_STYLES,
@@ -74,6 +76,7 @@ from .schema import (
     normalize_space_stairs,
     normalize_space_tiles,
     normalize_sprite,
+    normalize_terrain_tile,
     normalize_traits,
     normalize_zones,
     slugify,
@@ -500,6 +503,7 @@ class WorldEngine:
         self._stamps_path = self._data_root / "stamps.json"
         self._world_path = self._data_root / "world.json"
         self._blueprints_path = self._data_root / "blueprints.json"
+        self._terrain_tile_paths = {kind: self._data_root / f"{kind}_tiles.json" for kind in TERRAIN_TILE_NAMES}
         self._palettes_path = self._data_root / "palettes.json"
         self._events_path = self._data_root / "events.jsonl"
         self._sprites_dir = self._data_root / "sprites"
@@ -510,6 +514,8 @@ class WorldEngine:
         self._builtin_palettes = self._load_builtin_palettes()
 
         self._custom_blueprints: dict[str, dict[str, Any]] = {}
+        self._custom_terrain_tiles: dict[str, dict[str, dict[str, Any]]] = {kind: {} for kind in TERRAIN_TILE_NAMES}
+        self._tile_catalog = dict(TILE_CATALOG)
         self._custom_palettes: dict[str, dict[str, Any]] = {}
         self._host_sprite_cache: dict[str, str] = {}
         self._world: dict[str, Any] = {}
@@ -570,6 +576,19 @@ class WorldEngine:
                         pal = normalize_palette(item, builtin=False)
                         self._custom_palettes[str(pid)] = pal
 
+            for kind, path in self._terrain_tile_paths.items():
+                raw_tiles = _read_json_file(path, {})
+                if not isinstance(raw_tiles, Mapping):
+                    continue
+                tiles = self._custom_terrain_tiles[kind]
+                for tid, item in raw_tiles.items():
+                    if isinstance(item, Mapping) and isinstance(tid, str) and re.fullmatch(rf"{kind}_[a-f0-9]{{32}}", tid):
+                        try:
+                            tiles[tid] = normalize_terrain_tile(item, tid, kind=kind)
+                        except ValueError:
+                            logger.warning("nanami_world: 地形贴图无效：%s", tid)
+                self._tile_catalog.update(tiles)
+
             raw_stamps = _read_json_file(self._stamps_path, {})
             if isinstance(raw_stamps, Mapping):
                 self._stamps = {
@@ -618,7 +637,7 @@ class WorldEngine:
         spaces = {}
         for sid, sp in (raw.get("spaces") or {}).items():
             if isinstance(sp, Mapping):
-                norm = normalize_space(sp)
+                norm = normalize_space(sp, tile_catalog=self._tile_catalog)
                 spaces[str(sid)] = norm
         if not spaces:
             sp = normalize_space({"space_id": "room_default", "name": "默认房间"})
@@ -1235,8 +1254,8 @@ class WorldEngine:
     def get_cell_tile(self, space: Mapping[str, Any], x: int, y: int) -> dict[str, Any]:
         tiles = space.get("tiles") or {}
         tid = tiles.get(f"{int(x)},{int(y)}")
-        if isinstance(tid, str) and tid in TILE_CATALOG:
-            return TILE_CATALOG[tid]
+        if isinstance(tid, str) and tid in self._tile_catalog:
+            return self._tile_catalog[tid]
         wall_rows = int(space.get("wall_rows") or 0)
         return TILE_CATALOG["wood_wall"] if 0 <= int(y) < wall_rows else TILE_CATALOG["wood_floor"]
 
@@ -2766,7 +2785,7 @@ class WorldEngine:
         result: dict[str, Any] = {}
         for action, undo in (("undo", True), ("redo", False)):
             entry = self._build_history.head(sid, undo=undo)
-            ready = entry is not None and entry.applicable(self._world, undo=undo)
+            ready = entry is not None and entry.applicable(self._world, undo=undo, tile_catalog=self._tile_catalog)
             result[f"can_{action}"] = ready
             result[f"{action}_label"] = entry.label if ready else ""
         return result
@@ -2774,7 +2793,7 @@ class WorldEngine:
     def _apply_build_history_locked(self, space_id: str, *, undo: bool) -> dict[str, Any]:
         sid = str(space_id or self._world["active_space_id"]).strip()
         entry = self._build_history.head(sid, undo=undo)
-        if entry is None or not entry.applicable(self._world, undo=undo):
+        if entry is None or not entry.applicable(self._world, undo=undo, tile_catalog=self._tile_catalog):
             raise ValueError("当前空间没有可撤销的建造操作。" if undo else "当前空间没有可重做的建造操作。")
         active = self._world["active_space_id"]
         previous = capture_build_state(self._world, entry.spaces)
@@ -3215,11 +3234,10 @@ class WorldEngine:
                     "entity_id": origin["entity_id"], "return_entity_id": return_ent["entity_id"],
                 }
 
-    @staticmethod
-    def _normalize_build_stamp(raw: Mapping[str, Any], stamp_id: str = "") -> dict[str, Any]:
+    def _normalize_build_stamp(self, raw: Mapping[str, Any], stamp_id: str = "") -> dict[str, Any]:
         w = clamp_int(raw.get("width", raw.get("w")), 1, MAX_SPACE_WIDTH, MAX_SPACE_WIDTH)
         h = clamp_int(raw.get("height", raw.get("h")), 1, MAX_SPACE_HEIGHT, MAX_SPACE_HEIGHT)
-        tiles = normalize_space_tiles(raw.get("tiles"), w, h)
+        tiles = normalize_space_tiles(raw.get("tiles"), w, h, tile_catalog=self._tile_catalog)
         relief = {
             "elevations": normalize_space_elevations(raw.get("elevations"), w, h),
             "stairs": normalize_space_stairs(raw.get("stairs"), w, h),
@@ -3304,7 +3322,7 @@ class WorldEngine:
                 point = (cx, cy)
                 tid = stamp_tiles.get(key)
                 if tid:
-                    tile = TILE_CATALOG[tid]
+                    tile = self._tile_catalog[tid]
                     if (not tile["walkable"] and point in actors) or (
                         point in occupied and (tid == "void" or tile["is_wall"] != self.is_wall_cell(space, cx, cy)
                                                or (not tile["walkable"] and not tile["is_wall"] and point in blocked))
@@ -3414,7 +3432,7 @@ class WorldEngine:
 
         new_w = old_w + add_w + add_e
         new_h = old_h + add_n + add_s
-        has_explicit_fill = fill_tile_id in TILE_CATALOG
+        has_explicit_fill = fill_tile_id in self._tile_catalog
         if has_explicit_fill or add_n > 0:
             eff_fill = fill_tile_id if has_explicit_fill else "wood_floor"
             for yy in range(new_h):
@@ -3633,7 +3651,7 @@ class WorldEngine:
                     elif ty < wall_rows:
                         tiles[key] = "wood_floor"
                         changed += 1
-                elif tid in TILE_CATALOG:
+                elif tid in self._tile_catalog:
                     if tiles.get(key) != tid:
                         tiles[key] = tid
                         changed += 1
@@ -3718,7 +3736,7 @@ class WorldEngine:
 
             tiles_map: dict[str, str] = {}
             base_tile = str(map_spec.get("base_tile") or "").strip()
-            if base_tile in TILE_CATALOG:
+            if base_tile in self._tile_catalog:
                 for yy in range(h):
                     for xx in range(w):
                         tiles_map[f"{xx},{yy}"] = base_tile
@@ -3727,7 +3745,7 @@ class WorldEngine:
                 if not isinstance(reg, Mapping):
                     continue
                 tid = str(reg.get("tile_id") or "").strip()
-                if tid not in TILE_CATALOG:
+                if tid not in self._tile_catalog:
                     continue
                 rx = clamp_int(reg.get("x"), 0, w - 1, 0)
                 ry = clamp_int(reg.get("y"), 0, h - 1, 0)
@@ -3739,20 +3757,20 @@ class WorldEngine:
                         if hollow and rx < xx < rx + rw - 1 and ry < yy < ry + rh - 1:
                             continue
                         tiles_map[f"{xx},{yy}"] = tid
-                if hollow and TILE_CATALOG[tid].get("is_wall") and rw >= 4 and rh >= 4:
+                if hollow and self._tile_catalog[tid].get("is_wall") and rw >= 4 and rh >= 4:
                     bot_y = ry + rh - 1
                     has_gap = any(
-                        TILE_CATALOG.get(tiles_map.get(f"{xx},{bot_y}", "wood_floor"), TILE_CATALOG["wood_floor"]).get("walkable", True)
+                        self._tile_catalog.get(tiles_map.get(f"{xx},{bot_y}", "wood_floor"), TILE_CATALOG["wood_floor"]).get("walkable", True)
                         for xx in range(rx + 1, rx + rw - 1)
                     )
                     if not has_gap:
                         mid_x = rx + rw // 2
-                        open_tid = base_tile if base_tile in TILE_CATALOG and TILE_CATALOG[base_tile].get("walkable", True) else "wood_floor"
+                        open_tid = base_tile if self._tile_catalog.get(base_tile, {}).get("walkable") else "wood_floor"
                         tiles_map[f"{mid_x},{bot_y}"] = open_tid
                         if rw >= 5 and mid_x - 1 > rx:
                             tiles_map[f"{mid_x - 1},{bot_y}"] = open_tid
 
-            explicit_tiles = normalize_space_tiles(map_spec.get("tiles"), w, h)
+            explicit_tiles = normalize_space_tiles(map_spec.get("tiles"), w, h, tile_catalog=self._tile_catalog)
             tiles_map.update(explicit_tiles)
             space["tiles"] = tiles_map
 
@@ -3852,10 +3870,57 @@ class WorldEngine:
             pid = pal["palette_id"]
             if pid in self._builtin_palettes:
                 pid = f"{pid}_custom"
-                pal["palette_id"] = pid
+            if not str(raw_palette.get("palette_id") or "").strip() and pid in self._custom_palettes:
+                pid = f"{pid}_{uuid4().hex}"
+            pal["palette_id"] = pid
             self._custom_palettes[pid] = pal
             self._save_palettes_locked()
             return copy.deepcopy(pal)
+
+    def save_floor_tile(self, raw_tile: Mapping[str, Any]) -> dict[str, Any]:
+        return self.save_terrain_tile(raw_tile, kind="floor")
+
+    def save_terrain_tile(self, raw_tile: Mapping[str, Any], *, kind: str) -> dict[str, Any]:
+        label = TERRAIN_TILE_NAMES[kind]
+        tid = str(raw_tile.get("tile_id") or "").strip()
+        if tid:
+            with self._lock:
+                existing = self._custom_terrain_tiles[kind].get(tid)
+            if existing is None:
+                raise ValueError(f"待编辑的自定义{label}不存在。")
+            raw_tile = {**raw_tile, "source_tile_id": existing.get("source_tile_id", "")}
+        tile = normalize_terrain_tile(raw_tile, tid or f"{kind}_{uuid4().hex}", kind=kind)
+        sprite = tile["sprite"]
+        if sprite["mode"] == "image":
+            from PIL import Image
+
+            encoded = sprite["image_data_url"].partition(",")[2]
+            if len(encoded) > 16_384:
+                raise ValueError(f"{label}贴图须缩放为 16×16 像素。")
+            try:
+                with Image.open(BytesIO(base64.b64decode(encoded, validate=True)), formats=["PNG"]) as source:
+                    if source.size != (16, 16) or source.n_frames != 1:
+                        raise ValueError(f"{label}贴图须为静态 16×16 PNG。")
+                    pixels = source.convert("RGBA")
+            except (OSError, Image.DecompressionBombError, ValueError) as exc:
+                raise ValueError(f"无法读取{label}贴图，请重新选择图片。") from exc
+            colors = [(count, color) for count, color in pixels.getcolors() if color[3]]
+            if not colors:
+                raise ValueError(f"{label}贴图不能完全透明。")
+            _, (red, green, blue, _) = max(colors)
+            tile["main"] = tile["alt"] = tile["accent"] = f"#{red:02x}{green:02x}{blue:02x}"
+            pixels.info.clear()
+            output = BytesIO()
+            pixels.save(output, format="PNG")
+            sprite["image_data_url"] = "data:image/png;base64," + base64.b64encode(output.getvalue()).decode("ascii")
+
+        with self._lock:
+            tiles = self._custom_terrain_tiles[kind]
+            updated = {**tiles, tile["tile_id"]: tile}
+            _atomic_write_json(self._terrain_tile_paths[kind], updated)
+            self._custom_terrain_tiles[kind] = updated
+            self._tile_catalog = {**self._tile_catalog, tile["tile_id"]: tile}
+            return copy.deepcopy(tile)
 
     def save_blueprint(self, raw_blueprint: Mapping[str, Any]) -> dict[str, Any]:
         with self._lock:
@@ -3865,7 +3930,9 @@ class WorldEngine:
             bid = bp["blueprint_id"]
             if bid in self._builtin_blueprints:
                 bid = f"{bid}_custom"
-                bp["blueprint_id"] = bid
+            if not str(raw_blueprint.get("blueprint_id") or "").strip() and bid in self._custom_blueprints:
+                bid = f"{bid}_{uuid4().hex}"
+            bp["blueprint_id"] = bid
             self._custom_blueprints[bid] = bp
             self._save_blueprints_locked()
             return copy.deepcopy(bp)
@@ -6710,6 +6777,10 @@ class WorldEngine:
                 and self._realm_space_id_locked(peer["space_id"]) == realm
             ]
 
+    def get_simulation_minutes(self) -> float:
+        with self._lock:
+            return float(self._world["simulation_minutes"])
+
     def live_space_changes(self, space_id: str, *, entity_ids: list[str] | None = None) -> dict[str, Any]:
         with self._lock:
             space = self._world["spaces"].get(space_id)
@@ -6731,6 +6802,7 @@ class WorldEngine:
                     space, world_entities, time.time(), self._realm_clock_offset_locked(space_id),
                 ),
                 "weather": self._weather_view_locked(space_id),
+                "simulation_minutes": float(self._world["simulation_minutes"]),
             }
             if entity_ids is not None:
                 present = {ent["entity_id"] for ent in entities}
@@ -10189,7 +10261,7 @@ class WorldEngine:
                 "weather": self._weather_view_locked(sid),
                 "palette": active_palette,
                 "palettes": list(palettes.values()),
-                "tile_catalog": [copy.deepcopy(t) for t in TILE_CATALOG.values()],
+                "tile_catalog": [copy.deepcopy(t) for t in self._tile_catalog.values()],
                 "entities": entities_in_space,
                 "actors": actors_out,
                 "blueprints": blueprints_out,

@@ -108,8 +108,9 @@
       accent: "#a3704c",
     };
 
-    const baseMain = hasExplicit ? meta.main : (tid === "wood_wall" ? pal.room.wall_base : pal.room.floor_a);
-    const baseAlt = hasExplicit ? (meta.alt || shadeHex(baseMain, -10)) : (tid === "wood_wall" ? pal.room.wall_trim : pal.room.floor_b);
+    const usesRoomColors = !hasExplicit || tid === "wood_floor";
+    const baseMain = usesRoomColors ? (meta.is_wall ? pal.room.wall_base : pal.room.floor_a) : meta.main;
+    const baseAlt = usesRoomColors ? (meta.is_wall ? pal.room.wall_trim : pal.room.floor_b) : (meta.alt || shadeHex(baseMain, -10));
     const accent = meta.accent || shadeHex(baseMain, 18);
     const tex = meta.texture || "planks";
     const h0 = tileHash(x, y, 1);

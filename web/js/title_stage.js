@@ -35,7 +35,9 @@
           weather: WEATHERS.some((s) => s.id === p.weather) ? p.weather : "auto",
         };
       }
-    } catch (_) {}
+    } catch (error) {
+      console.warn("[title_stage] Could not load scene and weather preferences", error);
+    }
     return { scene: "academy", period: "auto", weather: "auto" };
   }
 
@@ -48,7 +50,9 @@
     if (!WEATHERS.some((s) => s.id === stagePrefs.weather)) stagePrefs.weather = "auto";
     try {
       localStorage.setItem(STAGE_PREFS_KEY, JSON.stringify(stagePrefs));
-    } catch (_) {}
+    } catch (error) {
+      console.warn("[title_stage] Could not save scene and weather preferences", error);
+    }
     return { ...stagePrefs };
   }
 
@@ -762,8 +766,18 @@
     }
   }
 
-  let sceneLayers, activePhase, pendingPhase, titleLane, glCanvas, glRenderer, hostResizeObserver;
+  let sceneLayers, activePhase, pendingPhase, failedPhaseKey, titleLane, glCanvas, glRenderer, hostResizeObserver;
+  let weatherMood, cpuBlendCanvas;
   let glFailed = false;
+
+  const ACCUMULATION_TAU_SECONDS = 18;
+  const CPU_BLEND_MS = 650;
+
+  function titleCoverage() {
+    const seconds = Math.max(0, (performance.now() - weatherMood.startedAt) / 1000);
+    // While weather continues, accumulate monotonically toward equilibrium without melting back.
+    return 1 - Math.exp(-seconds / ACCUMULATION_TAU_SECONDS);
+  }
 
   function clearPendingPhase() {
     if (!pendingPhase) return;
@@ -774,6 +788,8 @@
   function clearTitlePhase() {
     clearPendingPhase();
     activePhase = null;
+    weatherMood = null;
+    cpuBlendCanvas = null;
     titleLane?.release();
   }
 
@@ -783,11 +799,14 @@
     try {
       glRenderer?.dispose();
       glCanvas.getContext("webgl2")?.getExtension("WEBGL_lose_context")?.loseContext();
-    } catch { /* Context can already be lost. */ }
+    } catch (error) {
+      console.warn("[title_stage] WebGL2 cleanup failed", error);
+    }
     glCanvas = glRenderer = null;
   }
 
-  function loseWebGL() {
+  function loseWebGL(reason) {
+    if (!glFailed) console.warn("[title_stage] Using CPU phase rendering after WebGL2 failure", reason);
     glFailed = true;
     disposeWebGL();
     if (activePhase?.cpu) global.PhaseWeather.setStatus("title", "cpu");
@@ -797,25 +816,34 @@
     const phase = global.PhaseWeather;
     const mode = global.TerrainRenderer?.getVisualPrefs().phaseWeatherMode;
     if (!phase || mode === "off" || !phase.isWeathered(wCode)) {
+      resetPhaseFailure();
       clearTitlePhase();
       disposeWebGL();
       phase?.setStatus("title", "idle");
       return;
     }
+    if (weatherMood?.key !== layers.moodKey) {
+      weatherMood = { key: layers.moodKey, startedAt: performance.now() };
+    }
     if (activePhase?.key === layers.key && !pendingPhase) return;
-    if (pendingPhase?.key === layers.key) return;
     // If scene/period/weather actually changed (not just resize), clear stale scene immediately.
     if (activePhase && activePhase.moodKey !== layers.moodKey) {
       activePhase = null;
     }
+    if (failedPhaseKey && failedPhaseKey !== layers.key) resetPhaseFailure();
+    if (phase.workerUnavailable() || failedPhaseKey === layers.key) {
+      if (pendingPhase) {
+        clearPendingPhase();
+        titleLane?.release();
+      }
+      if (!activePhase) phase.setStatus("title", "standard");
+      return;
+    }
+    if (pendingPhase?.key === layers.key) return;
     clearPendingPhase();
     const job = pendingPhase = {
       key: layers.key,
       moodKey: layers.moodKey,
-      wCode,
-      width: layers.width,
-      height: layers.height,
-      stageIndex: 2,
     };
     if (!activePhase) phase.setStatus("title", "baking");
     const delayMs = activePhase ? 220 : 120;
@@ -825,8 +853,9 @@
         titleLane?.release();
         titleLane ||= phase.createLane();
         const input = phase.readLayers(layers.inputs);
+        const stageIndex = Math.round(titleCoverage() * 3);
         const { baked, frame } = await titleLane.run({
-          type: "title-bake", key: job.key, layers: input, weatherCode: wCode, stageIndex: job.stageIndex,
+          type: "title-bake", key: job.key, layers: input, weatherCode: wCode, stageIndex, time: STAGE.elapsed,
         }, input.map((layer) => layer.pixels.data.buffer));
         if (pendingPhase !== job) return;
         const cpu = phase.frameCanvas(frame);
@@ -844,32 +873,31 @@
               glCanvas.addEventListener("webglcontextlost", loseWebGL);
               glRenderer = global.XpritePhaseWebGL?.createPhaseWebGLRenderer(glCanvas);
             }
-            if (!glRenderer) loseWebGL();
+            if (!glRenderer) loseWebGL(new Error("WebGL2 phase renderer unavailable"));
             else {
               glRenderer.setScene(baked);
               usesWebGL = true;
             }
-          } catch {
-            loseWebGL();
+          } catch (error) {
+            loseWebGL(error);
           }
         }
         activePhase = {
           key: job.key,
           moodKey: job.moodKey,
-          wCode,
-          width: baked.width,
-          height: baked.height,
           cpu,
-          stageIndex: job.stageIndex,
+          stageIndex,
           usesWebGL,
           evaluating: false,
           cpuStatic: false,
         };
         pendingPhase = null;
         phase.setStatus("title", usesWebGL ? "webgl" : "cpu");
-      } catch {
+      } catch (error) {
         if (pendingPhase === job) {
+          console.warn("[title_stage] Phase bake failed", error);
           pendingPhase = null;
+          failedPhaseKey = job.key;
           if (!activePhase) phase.setStatus("title", "standard");
         }
       }
@@ -877,12 +905,13 @@
   }
 
   function getSceneLayers(W, H, sceneId, period, wCode, atlas, hasAtlas) {
-    const preview = STAGE.previewOverride;
-    const moodKey = [sceneId, period, wCode, hasAtlas, preview?.scene, preview?.period, preview?.weather].join("|");
-    const key = [W, H, moodKey].join("|");
+    const moodKey = [sceneId, period, wCode].join("|");
+    const key = [W, H, moodKey, hasAtlas].join("|");
     if (sceneLayers?.key === key) return sceneLayers;
     const contexts = {};
-    const inputs = [["water", "water", 1], ["ground", "path", 2], ["props", "prop", 4]].map(([id, role, zIndex]) => {
+    // Use "ground" for snow so continuous snowfall can blanket the entire promenade and grass.
+    const groundRole = wCode === "snow" ? "ground" : "path";
+    const inputs = [["water", "water", 1], ["ground", groundRole, 2], ["props", "prop", 4]].map(([id, role, zIndex]) => {
       const canvas = document.createElement("canvas");
       canvas.width = W;
       canvas.height = H;
@@ -892,7 +921,33 @@
     });
     const glows = [];
     drawSceneLayers(contexts, glows, W, H, sceneId, period, wCode, atlas, hasAtlas);
-    return sceneLayers = { key, moodKey, width: W, height: H, inputs, glows };
+    return sceneLayers = { key, moodKey, inputs, glows };
+  }
+
+  function drawCpuPhase(ctx, current, W, H) {
+    const { cpu, previousCpu, blendStartedAt } = current;
+    const blend = previousCpu ? Math.min(1, (performance.now() - blendStartedAt) / CPU_BLEND_MS) : 1;
+    if (blend >= 1) {
+      current.previousCpu = null;
+      ctx.drawImage(cpu, 0, 0, W, H);
+      return;
+    }
+
+    // Blend the two transparent phase frames before compositing over the backdrop.
+    const canvas = cpuBlendCanvas ||= document.createElement("canvas");
+    if (canvas.width !== cpu.width || canvas.height !== cpu.height) {
+      canvas.width = cpu.width;
+      canvas.height = cpu.height;
+    }
+    const mix = canvas.getContext("2d");
+    mix.clearRect(0, 0, canvas.width, canvas.height);
+    mix.globalCompositeOperation = "source-over";
+    mix.globalAlpha = 1 - blend;
+    mix.drawImage(previousCpu, 0, 0);
+    mix.globalCompositeOperation = "lighter";
+    mix.globalAlpha = blend;
+    mix.drawImage(cpu, 0, 0);
+    ctx.drawImage(canvas, 0, 0, W, H);
   }
 
   function drawTitleSurface(ctx, layers, W, H, wCode) {
@@ -901,32 +956,37 @@
       return false;
     }
     const time = STAGE.elapsed;
-    // Keep title snow/weather accumulation steady so resizing never looks like snow melted or shifted.
-    const amount = 0.72 + 0.04 * Math.sin(time * 0.12);
+    const coverage = titleCoverage();
     const useGpuParticles = wCode !== "sakura";
     if (activePhase.usesWebGL && glRenderer && glCanvas) {
       try {
         glRenderer.render({
-          stage: 2.5 + amount * 0.5,
-          frontProgress: amount,
+          ...global.PhaseWeather.titleFrameOptions(coverage, wCode),
           time,
           particles: useGpuParticles,
         });
         ctx.drawImage(glCanvas, 0, 0, glCanvas.width, glCanvas.height, 0, 0, W, H);
         return useGpuParticles;
-      } catch { loseWebGL(); }
+      } catch (error) { loseWebGL(error); }
     }
     const cur = activePhase;
-    const stageIndex = 2;
+    const stageIndex = Math.round(coverage * 3);
     if (!pendingPhase && cur.key === layers.key && !cur.evaluating && !cur.cpuStatic && cur.stageIndex !== stageIndex) {
       cur.evaluating = true;
       titleLane.run({ type: "title-frame", key: cur.key, weatherCode: wCode, stageIndex, time }).then(({ frame }) => {
         if (activePhase !== cur) return;
-        cur.cpu = global.PhaseWeather.frameCanvas(frame);
+        const cpu = global.PhaseWeather.frameCanvas(frame);
+        cur.previousCpu = cur.cpu;
+        cur.cpu = cpu;
+        cur.blendStartedAt = performance.now();
         cur.stageIndex = stageIndex;
-      }).catch(() => { cur.cpuStatic = true; }).finally(() => { cur.evaluating = false; });
+      }).catch((error) => {
+        if (activePhase !== cur || error.name === "AbortError") return;
+        console.warn("[title_stage] Phase frame failed", error);
+        cur.cpuStatic = true;
+      }).finally(() => { cur.evaluating = false; });
     }
-    ctx.drawImage(cur.cpu, 0, 0, cur.cpu.width, cur.cpu.height, 0, 0, W, H);
+    drawCpuPhase(ctx, cur, W, H);
     return false;
   }
 
@@ -1236,8 +1296,13 @@
     clearTitlePhase();
     disposeWebGL();
     sceneLayers = null;
+    resetPhaseFailure();
     glFailed = false;
     global.PhaseWeather?.setStatus("title", "idle");
+  }
+
+  function resetPhaseFailure() {
+    failedPhaseKey = null;
   }
 
   function refreshWeather() {
@@ -1263,6 +1328,7 @@
     stop,
     resize,
     refreshWeather,
+    resetPhaseFailure,
     syncFromSnapshot,
     setShowcaseMode,
     setStageCenterRatio,

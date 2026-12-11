@@ -4,7 +4,7 @@
   const workerScript = global.document?.currentScript?.src;
   const presetIds = Object.freeze({ snow: "winter-snow", rain: "night-rain", sakura: "autumn-leaves" });
   const sakuraPalette = Object.freeze(["#ffe6ef", "#ffb8d0", "#f28cb1", "#c96488"]);
-  const isWeathered = (code) => Object.hasOwn(presetIds, code);
+  const isWeathered = (code) => Object.prototype.hasOwnProperty.call(presetIds, code);
 
   function presetFor(code, core = global.XpritePhaseCore) {
     if (!isWeathered(code)) return null;
@@ -39,7 +39,7 @@
 
   function townEligible(space, mode, code) {
     return mode === "full" && isWeathered(code) && space?.space_kind === "town" &&
-      space.width > 0 && space.height > 0 && space.width <= 64 && space.height <= 48;
+      space.width > 0 && space.height > 0 && space.width <= 72 && space.height <= 52;
   }
 
   const STAGE_CURVES = Object.freeze({
@@ -69,11 +69,71 @@
     return { ...curve[idx], particles: false };
   }
 
+  function titleFrameOptions(coverage, code) {
+    const amount = Math.max(0, Math.min(1, coverage));
+    const peak = frameOptions(3, code);
+    // Both renderers use stage / 4 to reveal ranked ground and prop pixels.
+    // The title starts with a dusting, below the world's first accumulation stage.
+    return {
+      stage: 0.45 + (peak.stage - 0.45) * amount,
+      frontProgress: 0.12 + (peak.frontProgress - 0.12) * amount,
+      particles: false,
+    };
+  }
+
+  const WORKER_INIT_LIMIT_MS = 5000;
+  const TOWN_BAKE_MIN_MS = 20000;
+  const TOWN_BAKE_MAX_MS = 45000;
+  const TITLE_BAKE_LIMIT_MS = 15000;
+  const FRAME_LIMIT_MS = 8000;
+
+  function bakeLimitFor(message) {
+    if (message.type === "town-bake") {
+      const { width, height } = message.layers[0].pixels;
+      const areaRatio = width * height / (48 * 36 * 16 ** 2);
+      return Math.min(TOWN_BAKE_MAX_MS, Math.max(TOWN_BAKE_MIN_MS, Math.ceil(TOWN_BAKE_MIN_MS * areaRatio)));
+    }
+    return message.type === "title-bake" ? TITLE_BAKE_LIMIT_MS : FRAME_LIMIT_MS;
+  }
+
+  function releasedError() {
+    return Object.assign(new Error("Phase Worker released"), { name: "AbortError" });
+  }
+
+  async function fetchWorkerSources(urls, signal) {
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    const timer = setTimeout(abort, WORKER_INIT_LIMIT_MS);
+    signal.addEventListener("abort", abort, { once: true });
+    try {
+      return await Promise.all(urls.map(async (url) => {
+        const response = await fetch(url, { signal: controller.signal });
+        if (!response.ok) throw new Error(`${url} returned HTTP ${response.status}`);
+        return response.text();
+      }));
+    } catch (error) {
+      if (signal.aborted) throw releasedError();
+      if (controller.signal.aborted) throw new Error("Blob Worker asset download timed out");
+      throw error;
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", abort);
+      controller.abort();
+    }
+  }
+
   async function openWorker(signal) {
-    const url = new URL("phase_bake_worker.js", workerScript);
+    const script = new URL(workerScript);
+    const version = script.searchParams.get("v");
+    const assetUrl = (path) => {
+      const asset = new URL(path, script);
+      if (version !== null) asset.searchParams.set("v", version);
+      return asset.href;
+    };
+    const url = assetUrl("phase_bake_worker.js");
     const assets = {
-      core: new URL("vendor/xprite_phase_core.min.js", url).href,
-      weather: new URL("phase_weather.js", url).href,
+      core: assetUrl("vendor/xprite_phase_core.min.js"),
+      weather: assetUrl("phase_weather.js"),
     };
     const initialize = (worker) => new Promise((resolve, reject) => {
       const finish = (error) => {
@@ -85,14 +145,14 @@
           reject(error);
         } else resolve(worker);
       };
-      const abort = () => finish(signal.reason);
-      const timer = setTimeout(() => finish(new Error("Worker initialization timed out")), 2000);
+      const abort = () => finish(releasedError());
+      const timer = setTimeout(() => finish(new Error("Worker initialization timed out")), WORKER_INIT_LIMIT_MS);
       if (signal.aborted) return abort();
       signal.addEventListener("abort", abort, { once: true });
-      worker.onmessage = ({ data }) => finish(data.type === "ready" ? null : new Error("Worker initialization failed"));
+      worker.onmessage = ({ data }) => finish(data?.type === "ready" ? null : new Error(data?.message || "Worker initialization failed"));
       worker.onerror = (event) => {
         event.preventDefault();
-        finish(new Error("Worker startup failed"));
+        finish(new Error(event.message || "Worker startup failed"));
       };
       worker.onmessageerror = () => finish(new Error("Worker initialization message failed"));
       try { worker.postMessage({ type: "init", assets }); }
@@ -100,22 +160,33 @@
     });
 
     try {
-      return await initialize(new Worker("js/phase_bake_worker.js"));
-    } catch {
-      signal.throwIfAborted();
-      const response = await fetch(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(2000)]) });
-      if (!response.ok) throw new Error("Worker script unavailable");
-      const blobUrl = URL.createObjectURL(new Blob([await response.text()], { type: "text/javascript" }));
-      try { return await initialize(new Worker(blobUrl)); }
-      finally { URL.revokeObjectURL(blobUrl); }
+      return await initialize(new Worker(url));
+    } catch (directError) {
+      if (signal.aborted) throw releasedError();
+      console.warn("[phase_weather] Direct Worker startup failed; trying Blob Worker", directError);
+      try {
+        // Load the same assets into the Blob so its worker does not need to import scripts.
+        const sources = await fetchWorkerSources([url, assets.core, assets.weather], signal);
+        if (signal.aborted) throw releasedError();
+        const blobUrl = URL.createObjectURL(new Blob([sources.join("\n;\n")], { type: "text/javascript" }));
+        try { return await initialize(new Worker(blobUrl)); }
+        finally { URL.revokeObjectURL(blobUrl); }
+      } catch (blobError) {
+        if (signal.aborted) throw releasedError();
+        throw new Error(`Blob Worker startup failed: ${blobError.message}`);
+      }
     }
   }
 
   let nextJobId = 0;
   let workerUnavailable = false;
   let workerEverReady = false;
-  const TOWN_BAKE_LIMIT_MS = 8000;
-  const TITLE_BAKE_LIMIT_MS = 15000;
+  let probeGeneration = 0;
+
+  function resetWorkerAvailability() {
+    probeGeneration++;
+    workerUnavailable = false;
+  }
 
   // Separate lanes keep a slow town bake from delaying the menu or sprite jobs.
   function createLane() {
@@ -129,31 +200,33 @@
     async function run(message, transfer = []) {
       if (!workerScript || workerUnavailable) throw new Error("Phase Worker unavailable");
       if (operation) throw new Error("Phase Worker busy");
+      const bakeLimitMs = bakeLimitFor(message);
       const current = operation = new AbortController();
       const { signal } = current;
       const jobId = ++nextJobId;
       try {
         if (!worker) {
+          const generation = probeGeneration;
           try {
             const started = await openWorker(signal);
             if (signal.aborted) {
               started.terminate();
-              signal.throwIfAborted();
+              throw releasedError();
             }
             worker = started;
             workerEverReady = true;
+            workerUnavailable = false;
           } catch (error) {
-            if (!signal.aborted && !workerEverReady) workerUnavailable = true;
+            if (!signal.aborted && !workerEverReady && generation === probeGeneration) workerUnavailable = true;
             throw error;
           }
         }
         return await new Promise((resolve, reject) => {
           const activeWorker = worker;
-          const bakeLimit = message.type === "town-bake"
-            ? TOWN_BAKE_LIMIT_MS
-            : (message.type === "title-bake" ? TITLE_BAKE_LIMIT_MS : 8000);
-          let timer = setTimeout(() => finish(new Error("Phase bake timed out")), bakeLimit);
-          const abort = () => finish(signal.reason);
+          const isFrame = message.type.endsWith("-frame");
+          const timeout = (step, limit) => setTimeout(() => finish(new Error(`Phase ${step} timed out (${limit} ms)`)), limit);
+          let timer = timeout(isFrame ? "evaluation" : "bake", bakeLimitMs);
+          const abort = () => finish(releasedError());
           const finish = (error, data) => {
             clearTimeout(timer);
             signal.removeEventListener("abort", abort);
@@ -167,20 +240,19 @@
           signal.addEventListener("abort", abort, { once: true });
           activeWorker.onerror = (event) => {
             event.preventDefault();
-            finish(new Error("Phase Worker failed"));
+            finish(new Error(event.message || "Phase Worker failed"));
           };
           activeWorker.onmessageerror = () => finish(new Error("Phase Worker message failed"));
           activeWorker.onmessage = ({ data }) => {
-            if (data.jobId !== jobId) return;
+            if (data?.jobId !== jobId) return;
             if (data.type === "baked") {
-              if (data.bakeMs > bakeLimit) return finish(new Error("Phase bake timed out"));
               clearTimeout(timer);
-              timer = setTimeout(() => finish(new Error("Phase evaluation timed out")), 8000);
+              timer = timeout("evaluation", FRAME_LIMIT_MS);
             } else {
-              finish(data.type === "result" ? null : new Error("Phase evaluation failed"), data);
+              finish(data.type === "result" ? null : new Error(data.message || "Phase evaluation failed"), data);
             }
           };
-          try { activeWorker.postMessage({ ...message, jobId }, transfer); }
+          try { activeWorker.postMessage({ ...message, jobId, bakeLimitMs }, transfer); }
           catch (error) { finish(error); }
         });
       } finally {
@@ -213,8 +285,8 @@
   }
 
   global.PhaseWeather = {
-    isWeathered, presetFor, sakuraPalette, accumulationStage, townEligible, frameOptions,
-    createLane, readLayers, frameCanvas, setStatus,
+    isWeathered, presetFor, sakuraPalette, accumulationStage, townEligible, frameOptions, titleFrameOptions,
+    createLane, readLayers, frameCanvas, setStatus, resetWorkerAvailability,
     getStatus: (track) => status[track],
     workerUnavailable: () => workerUnavailable,
   };

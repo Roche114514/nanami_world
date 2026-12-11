@@ -6,13 +6,14 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 WORLD_DIR = Path(__file__).resolve().parents[1]
 PLUGINS_PARENT = WORLD_DIR.parent
 if str(PLUGINS_PARENT) not in sys.path:
     sys.path.insert(0, str(PLUGINS_PARENT))
 
-from nanami_world import projector
+from nanami_world import projector, text_compiler
 from nanami_world.engine import WorldEngine
 from nanami_world.schema import TILE_CATALOG, normalize_custom_frames, normalize_space_tiles, normalize_sprite
 
@@ -165,6 +166,139 @@ class VoidAndPixelStudioTests(unittest.TestCase):
         self.assertEqual(legacy["palette"], {})
         self.assertFalse(legacy["preserve_layout"])
         self.assertEqual(legacy["frames"]["default"][-1].count("1"), 2)
+
+    def test_saving_new_blueprints_keeps_previous_creations(self) -> None:
+        first = self.engine.save_blueprint({"name": "手绘像素物件", "brief": "第一张"})
+        second = self.engine.save_blueprint({"name": "手绘像素物件", "brief": "第二张"})
+        third = self.engine.save_blueprint({"name": "另一件像素物品"})
+        edited = self.engine.save_blueprint({**first, "brief": "第一张修改版"})
+
+        reloaded = WorldEngine(code_dir=WORLD_DIR, data_root=self.data_root)
+        blueprints = reloaded.all_blueprints()
+        self.assertEqual(len({first["blueprint_id"], second["blueprint_id"], third["blueprint_id"]}), 3)
+        self.assertEqual(edited["blueprint_id"], first["blueprint_id"])
+        self.assertEqual(blueprints[first["blueprint_id"]]["brief"], "第一张修改版")
+        self.assertEqual(blueprints[second["blueprint_id"]]["brief"], "第二张")
+        self.assertEqual(blueprints[third["blueprint_id"]]["name"], "另一件像素物品")
+
+    def test_saving_new_floor_palettes_with_the_same_name_keeps_both(self) -> None:
+        first = self.engine.save_palette({"name": "暖木地板", "room": {"floor_a": "#112233"}})
+        second = self.engine.save_palette({"name": "暖木地板", "room": {"floor_a": "#aabbcc"}})
+        self.engine.set_space_palette(self.space_id, second["palette_id"])
+
+        reloaded = WorldEngine(code_dir=WORLD_DIR, data_root=self.data_root)
+        snap = reloaded.snapshot_for_ui(self.space_id)
+        self.assertNotEqual(first["palette_id"], second["palette_id"])
+        self.assertEqual(reloaded.all_palettes()[first["palette_id"]]["room"]["floor_a"], "#112233")
+        self.assertEqual(snap["palette"]["palette_id"], second["palette_id"])
+        self.assertEqual(snap["palette"]["room"]["floor_a"], "#aabbcc")
+
+    def test_custom_floor_survives_undo_stamps_and_reload(self) -> None:
+        rows = ["X" + "." * 15] + ["." * 16] * 15
+        floor = self.engine.save_floor_tile({
+            "name": "菱格瓷砖",
+            "sprite": {"frames": {"default": rows}, "palette": {"X": "#2468ac"}},
+        })
+        tid = floor["tile_id"]
+        self.assertNotIn(tid, TILE_CATALOG)
+        self.engine.paint_tiles(self.space_id, rect={"x0": 4, "y0": 5, "x1": 5, "y1": 5, "tile_id": tid})
+        self.assertEqual(self.engine.snapshot_for_ui(self.space_id)["space"]["tiles"]["5,5"], tid)
+        self.engine.undo_build(self.space_id)
+        self.assertNotIn("5,5", self.engine.snapshot_for_ui(self.space_id)["space"]["tiles"])
+        self.engine.redo_build(self.space_id)
+        stamp = self.engine.save_build_stamp({"tiles": {"0,0": tid}})
+        self.engine.save_floor_tile({**floor, "name": "蓝色瓷砖"})
+
+        reloaded = WorldEngine(code_dir=WORLD_DIR, data_root=self.data_root)
+        reloaded.paste_build_stamp(self.space_id, 2, 3, stamp["stamp_id"])
+        snap = reloaded.snapshot_for_ui(self.space_id)
+        saved = reloaded.get_cell_tile(snap["space"], 2, 3)
+        self.assertEqual(saved["tile_id"], tid)
+        self.assertEqual(saved["name"], "蓝色瓷砖")
+        self.assertEqual(saved["sprite"]["frames"]["default"], rows)
+        self.assertTrue(saved["walkable"])
+        self.assertFalse(saved["is_wall"])
+        self.assertEqual(snap["space"]["tiles"]["5,5"], tid)
+        self.assertIn("蓝色瓷砖", projector.project_terminal_data(reloaded, self.actor["actor_id"])["text"])
+
+    def test_ai_floor_compiler_uses_large_checkerboard_squares_by_default(self) -> None:
+        rows = ["AB" * 8, "BA" * 8] * 8
+        parsed = {"name": "棋盘地板", "palette": {"A": "#ffffff", "B": "#123456"}, "rows": rows}
+        with patch.object(text_compiler, "_ask_llm_json", return_value=parsed):
+            floor = text_compiler.compile_floor_tile_from_text("蓝白棋盘瓷砖")
+            fine = text_compiler.compile_floor_tile_from_text("每格 1 像素的蓝白棋盘瓷砖")
+        coarse_rows = ["A" * 8 + "B" * 8] * 8 + ["B" * 8 + "A" * 8] * 8
+        self.assertEqual(floor["sprite"]["frames"]["default"], coarse_rows)
+        self.assertEqual(fine["sprite"]["frames"]["default"], rows)
+        self.assertEqual(floor["sprite"]["palette"], parsed["palette"])
+
+        parsed["rows"] = ["Z" * 16] + rows[1:]
+        with patch.object(text_compiler, "_ask_llm_json", return_value=parsed):
+            with self.assertRaisesRegex(ValueError, "颜色"):
+                text_compiler.compile_floor_tile_from_text("蓝白棋盘瓷砖")
+
+    def test_copying_builtin_ground_preserves_original_and_source_properties(self) -> None:
+        sprite = {"frames": {"default": ["A" * 16] * 16}, "palette": {"A": "#113355"}}
+        copy = self.engine.save_floor_tile({"name": "深蓝池水", "source_tile_id": "water", "sprite": sprite})
+        tid = copy["tile_id"]
+        self.assertNotEqual(tid, "water")
+        with self.assertRaisesRegex(ValueError, "自定义地板不存在"):
+            self.engine.save_floor_tile({**copy, "tile_id": "water"})
+        self.engine.save_floor_tile({"tile_id": tid, "name": "夜色池水", "sprite": sprite})
+        self.engine.paint_tiles(self.space_id, [
+            {"x": 2, "y": 3, "tile_id": "water"}, {"x": 3, "y": 3, "tile_id": tid},
+        ])
+
+        reloaded = WorldEngine(code_dir=WORLD_DIR, data_root=self.data_root)
+        space = reloaded.snapshot_for_ui(self.space_id)["space"]
+        original = reloaded.get_cell_tile(space, 2, 3)
+        self.assertEqual(original, TILE_CATALOG["water"])
+        custom = reloaded.get_cell_tile(space, 3, 3)
+        self.assertEqual((custom["tile_id"], custom["name"], custom["source_tile_id"]), (tid, "夜色池水", "water"))
+        self.assertFalse(custom["walkable"])
+        self.assertEqual(custom["texture"], "water")
+
+    def test_ai_item_description_rewrites_only_description_fields(self) -> None:
+        with patch.object(text_compiler, "_ask_llm_json", return_value={"name": "替换名称", "brief": "铜色" * 20}):
+            result = text_compiler.rewrite_item_description(
+                name="旧时钟", brief="木框时钟", detail="玻璃表面留着细痕。", instruction="白描突出铜色。",
+            )
+        self.assertEqual(result, {"brief": ("铜色" * 20)[:25], "detail": "玻璃表面留着细痕。"})
+
+    def test_custom_wall_blocks_movement_and_sight_and_supports_wall_objects(self) -> None:
+        sprite = {"frames": {"default": ["A" * 16] * 16}, "palette": {"A": "#926d60"}}
+        floor = self.engine.save_floor_tile({"name": "练习地板", "sprite": sprite})
+        wall = self.engine.save_terrain_tile({
+            "name": "灰砖墙", "sprite": sprite, "source_tile_id": "brick_wall",
+        }, kind="wall")
+        tid = wall["tile_id"]
+        actor_id = self.actor["actor_id"]
+        peer = self.engine.import_actor(name="邻居", space_id=self.space_id, x=5, y=3)["actor_id"]
+        self.assertIn(peer, self.engine.visible_peer_ids(actor_id, spatial_filter=True))
+        self.engine.paint_tiles(self.space_id, [{"x": 5, "y": 4, "tile_id": tid}])
+        self.assertNotIn(peer, self.engine.visible_peer_ids(actor_id, spatial_filter=True))
+        snap = self.engine.snapshot_for_ui(self.space_id)
+        self.assertFalse(self.engine._is_floor_walkable_locked(snap["space"], 5, 4))
+
+        self.engine.undo_build(self.space_id)
+        self.assertIn(peer, self.engine.visible_peer_ids(actor_id, spatial_filter=True))
+        self.engine.redo_build(self.space_id)
+        clock = self.engine.place_from_blueprint("default_wall_clock", self.space_id, 5, 4)
+        with self.assertRaisesRegex(ValueError, "自定义地板不存在"):
+            self.engine.save_floor_tile(wall)
+
+        self.engine.save_terrain_tile({**wall, "name": "苔砖墙"}, kind="wall")
+        self.engine.save_floor_tile({**floor, "name": "蓝灰地板"})
+        reloaded = WorldEngine(code_dir=WORLD_DIR, data_root=self.data_root)
+        snap = reloaded.snapshot_for_ui(self.space_id)
+        tile = reloaded.get_cell_tile(snap["space"], 5, 4)
+        self.assertEqual((tile["tile_id"], tile["name"]), (tid, "苔砖墙"))
+        self.assertTrue(tile["is_wall"])
+        self.assertEqual(tile["source_tile_id"], "brick_wall")
+        self.assertEqual(tile["texture"], "brick")
+        self.assertEqual(tile["sprite"]["frames"]["default"], sprite["frames"]["default"])
+        self.assertIn(clock["entity_id"], {entity["entity_id"] for entity in snap["entities"]})
+        self.assertIn("蓝灰地板", {tile["name"] for tile in snap["tile_catalog"]})
 
     def test_custom_skin_roundtrip_16x24_and_23x32(self) -> None:
         actor_id = next(iter(self.engine._world["actors"]))

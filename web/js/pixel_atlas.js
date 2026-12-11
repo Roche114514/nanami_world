@@ -18,7 +18,7 @@
 
   function notifyReady() {
     for (const fn of state.listeners) {
-      try { fn(); } catch (_) {}
+      try { fn(); } catch (error) { console.warn("[pixel_atlas] Atlas ready callback failed", error); }
     }
   }
 
@@ -65,7 +65,7 @@
     if (typeof fn !== "function") return;
     state.listeners.add(fn);
     if (state.ready) {
-      try { fn(); } catch (_) {}
+      try { fn(); } catch (error) { console.warn("[pixel_atlas] Atlas ready callback failed", error); }
     }
   }
 
@@ -87,8 +87,9 @@
       spriteLane ||= phase.createLane();
       const { frame } = await spriteLane.run({ type: "sprite", layers: pixels, weatherCode, stageIndex }, [pixels.data.buffer]);
       canvas = phase.frameCanvas(frame);
-    } catch {
-      // Keep the original atlas art if the worker or image is unavailable.
+    } catch (error) {
+      if (activeSpriteJob !== job) return;
+      console.warn("[pixel_atlas] Sprite phase bake failed for " + key, error);
     }
     if (activeSpriteJob !== job) return;
     activeSpriteJob = null;
@@ -122,6 +123,13 @@
     spriteQueue.clear();
     activeSpriteJob = null;
     spriteLane?.release();
+  }
+
+  function retryWeatherJobs() {
+    releaseWeatherJobs();
+    for (const [key, canvas] of weatheredSprites) {
+      if (!canvas) weatheredSprites.delete(key);
+    }
   }
 
   function getSprite(atlasName, spriteName) {
@@ -343,6 +351,7 @@
     getSprite,
     getWeatheredSprite,
     releaseWeatherJobs,
+    retryWeatherJobs,
     drawSprite,
     draw9Slice,
     renderIconCanvas,

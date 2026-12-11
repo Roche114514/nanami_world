@@ -77,7 +77,7 @@ class BuildEntry:
     spaces: set[str]
     changes: list[Change]
 
-    def applicable(self, world: dict[str, Any], *, undo: bool) -> bool:
+    def applicable(self, world: dict[str, Any], *, undo: bool, tile_catalog: dict[str, Any] = TILE_CATALOG) -> bool:
         """Reject stale edits and deltas that would strand runtime occupants."""
         overrides = {change.path: change.before if undo else change.after for change in self.changes}
         disappearing_spaces: set[str] = set()
@@ -158,7 +158,7 @@ class BuildEntry:
                 old_tile = space["tiles"].get(cell, "wood_wall" if y < space["wall_rows"] else "wood_floor")
                 wall_rows = upcoming(("spaces", sid, "wall_rows"))
                 new_tile = upcoming(("spaces", sid, "tiles", cell), "wood_wall" if y < wall_rows else "wood_floor")
-                if TILE_CATALOG[old_tile]["walkable"] and not TILE_CATALOG[new_tile]["walkable"]:
+                if tile_catalog[old_tile]["walkable"] and not tile_catalog[new_tile]["walkable"]:
                     return False
 
         for eid in candidates | (set(world["entities"]) if resized else set()):

@@ -511,8 +511,11 @@
 
   .forge-row { display: flex; gap: 6px; }
   .forge-row input { flex: 1 1 auto; min-width: 0; }
+  .forge-type { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+  .forge-type select { flex: 1; min-width: 0; }
 
   .bp-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  #tab-assets .bp-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr)); }
   .bp-card {
     border: 2px solid var(--border); background: var(--panel-2); padding: 6px;
     cursor: pointer; display: flex; gap: 7px; align-items: center; position: relative;
@@ -523,7 +526,8 @@
   .bp-info { min-width: 0; flex: 1 1 auto; }
   .bp-name { font-size: 12px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .bp-sub { font-size: 10px; color: var(--muted); font-family: var(--px-font); }
-  .bp-edit-mini { position: absolute; right: 3px; top: 3px; font-size: 10px; padding: 1px 4px; opacity: 0.75; }
+  #tab-assets .bp-name { white-space: normal; overflow-wrap: anywhere; }
+  .bp-edit-mini { flex: 0 0 auto; min-width: 26px; }
 
   .tile-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
   .tile-btn {
@@ -1336,6 +1340,7 @@
           <div class="sec-box">
             <div class="sec-title"><span>地面与墙体方块</span><span id="active-tile-label"></span></div>
             <div class="tile-grid" id="tile-grid"></div>
+            <button type="button" class="px-btn hidden" id="btn-edit-terrain">编辑所选地形</button>
           </div>
 
           <div class="sec-box">
@@ -1389,12 +1394,12 @@
 
         <div class="bsub-pane hidden" id="bsub-forge">
           <div class="sec-box">
-            <div class="sec-title"><span>以文生像素造物</span><span>0 显存</span></div>
+            <div class="forge-type"><label for="forge-kind">造物类型</label><select class="px-sel" id="forge-kind"><option value="item">物品</option><option value="floor">地板</option><option value="wall">墙体</option></select></div>
             <div class="forge-row">
-              <input class="px-inp" id="forge-input" placeholder="如：桌角一杯冒着热气的抹茶" maxlength="180">
-              <button class="px-btn primary" id="btn-forge">生成</button>
+              <input class="px-inp" id="forge-input" aria-label="造物描述" maxlength="180">
+              <button class="px-btn primary" id="btn-forge">AI 生成</button>
             </div>
-            <button type="button" class="px-btn" id="btn-new-pixel-bp" style="width:100%;margin-top:6px;border-color:var(--accent);color:var(--accent);">像素画布手绘造物</button>
+            <button type="button" class="px-btn" id="btn-new-pixel-bp" style="width:100%;margin-top:6px;border-color:var(--accent);color:var(--accent);">打开像素画布或上传</button>
           </div>
 
           <div class="sec-box">
@@ -1529,17 +1534,18 @@
 </div>
 <div id="toast" class="toast"></div>
 
-<script src="js/phase_weather.js"></script>
-<script src="js/vendor/xprite_phase_webgl.min.js"></script>
-<script src="js/pixel_atlas.js"></script>
-<script src="js/terrain_autotile.js"></script>
-<script src="js/title_stage.js"></script>
-<script src="js/menu_boxes.js"></script>
+<script src="js/phase_weather.js?v=0.7.8"></script>
+<script src="js/vendor/xprite_phase_webgl.min.js?v=0.7.8"></script>
+<script src="js/pixel_atlas.js?v=0.7.8"></script>
+<script src="js/terrain_autotile.js?v=0.7.8"></script>
+<script src="js/title_stage.js?v=0.7.8"></script>
+<script src="js/menu_boxes.js?v=0.7.8"></script>
 <script>
 const PLUGIN = "community.nanami.world";
 const PAGE = "world_canvas";
 const TILE = 48; // 16px * 3x 清晰整数像素倍率
 
+const TERRAIN_TILE_NAMES = { floor: "地板", wall: "墙体" };
 const state = {
   token: "",
   snap: null,
@@ -1616,6 +1622,9 @@ const state = {
   zoom: 1.0,
   autoFit: true,
   tileMap: new Map(),
+  terrainTileCanvas: new WeakMap(),
+  terrainTilesKey: "",
+  terrainTileRevision: 0,
   selectedBlueprintId: "",
   selectedEntityId: "",
   highlightPos: null,
@@ -2292,8 +2301,9 @@ const AmbientFX = (() => {
 
   function capture(assets, grid, x, y, px, py, cliffHeight, southStair) {
     const tile = grid[y][x];
-    const water = tile.tid === "water";
-    if (grassTypes.has(tile.tid) && !tile.meta.is_wall) (assets.grass[y] ||= []).push({ x, y, px, py });
+    const material = tile.meta.source_tile_id || tile.tid;
+    const water = material === "water";
+    if (grassTypes.has(material) && !tile.meta.is_wall) (assets.grass[y] ||= []).push({ x, y, px, py });
     if (!water && !cliffHeight) return;
     // Subtract foreground cells painted later in this column, including elevated platforms.
     let parts = [[py, py + TILE + cliffHeight]];
@@ -3558,6 +3568,7 @@ function setEyeMode(on) {
 }
 
 function enterWorld(spaceId) {
+  retryPhaseWeather();
   if (state.cameraMode !== "free" && state.uiMode !== "roam") {
     setCameraMode("free", { userInitiated: true, silent: true });
   }
@@ -3603,6 +3614,7 @@ function applySnapshot(snap, terminal, chatHistory) {
   const spaceChanged = state.snap?.active_space_id !== snap.active_space_id;
   if (spaceChanged) {
     releaseTownPhase();
+    retryPhaseWeather();
     clearCanvasDrag();
     state.hoverCell = null;
     dismissRoamPopover();
@@ -3655,6 +3667,11 @@ function applySnapshot(snap, terminal, chatHistory) {
     state.windowSpaceId = snap.space.space_id;
   }
   state.tileMap = new Map((snap.tile_catalog || []).map((t) => [t.tile_id, t]));
+  const terrainTilesKey = JSON.stringify((snap.tile_catalog || []).filter((tile) => tile.sprite));
+  if (terrainTilesKey !== state.terrainTilesKey) {
+    state.terrainTilesKey = terrainTilesKey;
+    state.terrainTileRevision++;
+  }
   clampRoamPosAwayFromBlocked();
   const sizePill = el("space-size-pill");
   if (sizePill && snap.space) sizePill.textContent = snap.space.width + "×" + snap.space.height;
@@ -3713,6 +3730,27 @@ function resolveTileMeta(space, x, y) {
 }
 
 function drawCellTile(ctx, rawTid, x, y, wallRows, px, py, pal, tileSize) {
+  const tile = state.tileMap.get(rawTid);
+  if (tile?.sprite) {
+    const size = tileSize || TILE;
+    ctx.fillStyle = tile.is_wall ? pal.room.wall_base : pal.room.floor_a;
+    ctx.fillRect(px, py, size, size);
+    const sprite = tile.sprite;
+    let texture = state.terrainTileCanvas.get(tile);
+    if (!texture && sprite.mode === "image") {
+      const image = loadCachedImage(sprite.image_data_url);
+      if (image?.complete && image.naturalWidth > 0) texture = image;
+    } else if (!texture) {
+      texture = document.createElement("canvas");
+      texture.width = texture.height = 16;
+      drawPixelGrid(texture.getContext("2d"), sprite.frames.default, 16, 16, sprite.slot_colors, pal, 0, 0, 16, 16, sprite.palette);
+    }
+    if (texture) {
+      state.terrainTileCanvas.set(tile, texture);
+      ctx.drawImage(texture, px, py, size, size);
+    }
+    return;
+  }
   if (window.TerrainRenderer && window.TerrainRenderer.drawRichCellTile(ctx, rawTid, x, y, wallRows, px, py, pal, tileSize, state.tileMap)) {
     return;
   }
@@ -3742,7 +3780,11 @@ function drawCellTile(ctx, rawTid, x, y, wallRows, px, py, pal, tileSize) {
     return;
   }
 
-  ctx.fillStyle = (x + y) % 2 === 0 ? meta.main : (meta.is_wall ? meta.main : meta.alt);
+  if (tid === "wood_floor") {
+    ctx.fillStyle = (x + y) % 2 === 0 ? pal.room.floor_a : pal.room.floor_b;
+  } else {
+    ctx.fillStyle = (x + y) % 2 === 0 || meta.is_wall ? meta.main : meta.alt;
+  }
   ctx.fillRect(px, py, S, S);
 
   const tex = meta.texture || "planks";
@@ -3885,7 +3927,13 @@ function loadCachedImage(dataUrl) {
   if (!dataUrl) return null;
   if (state.imageCache.has(dataUrl)) return state.imageCache.get(dataUrl);
   const img = new Image();
-  img.onload = () => renderViewport();
+  img.onload = () => {
+    if (Array.from(state.tileMap.values()).some((tile) => tile.sprite?.image_data_url === dataUrl)) {
+      state.terrainTileRevision++;
+      renderTilePalette();
+    }
+    renderViewport();
+  };
   img.src = dataUrl;
   state.imageCache.set(dataUrl, img);
   return img;
@@ -5361,7 +5409,7 @@ function reliefTile(space, x, y) {
 function stairBetween(space, tile, neighbor, orientation) {
   if (!tile?.meta.walkable || !neighbor?.meta.walkable || Math.abs(tile.level - neighbor.level) !== 1) return "";
   const source = [tile, neighbor].find(({ stair }) => stair === orientation || stair === "both");
-  return source ? stairStyleFor(space, source.x + "," + source.y, source.tid) : "";
+  return source ? stairStyleFor(space, source.x + "," + source.y, source.meta.source_tile_id || source.tid) : "";
 }
 
 function drawProjectedTerrain(ctx, space, palette, ambientArt, layers) {
@@ -5377,6 +5425,8 @@ function drawProjectedTerrain(ctx, space, palette, ambientArt, layers) {
       const tile = grid[y][x];
       if (!tile) continue;
       const { tid, custom, level, stair } = tile;
+      const material = tile.meta.source_tile_id || tid;
+      const water = material === "water";
       const key = x + "," + y;
       const px = x * tileSize, py = y * tileSize - level * lift;
       const north = grid[y - 1]?.[x], south = grid[y + 1]?.[x];
@@ -5384,7 +5434,7 @@ function drawProjectedTerrain(ctx, space, palette, ambientArt, layers) {
       const drop = level - (south?.level || 0);
       const hasFace = drop > 0;
       const faceHeight = hasFace ? drop * lift : (y + 1 < space.height && !south ? 2 * unit : 0);
-      const cliffStyle = cliffStyleFor(space, key, tid);
+      const cliffStyle = cliffStyleFor(space, key, material);
       const southStair = stairBetween(space, tile, south, "ns");
       if (ambientArt) AmbientFX.capture(ambientArt, grid, x, y, px, py, cliffStyle === "waterfall" ? faceHeight : 0, southStair);
       if (faceHeight) {
@@ -5401,7 +5451,6 @@ function drawProjectedTerrain(ctx, space, palette, ambientArt, layers) {
         }
       }
       if (layers) {
-        const water = tid === "water";
         ctx = water ? layers.water : layers.ground;
         // Preserve the visible surface of each row where projected relief overlaps.
         (water ? layers.ground : layers.water).clearRect(px, py, tileSize, tileSize);
@@ -5412,10 +5461,12 @@ function drawProjectedTerrain(ctx, space, palette, ambientArt, layers) {
         window.TerrainRenderer.drawAutotileBlend(ctx, space, grid, x, y, px, py, tileSize);
       }
 
-      if (tid === "water" || PAVED_TOP_TILES.has(tid)) {
-        const water = tid === "water";
-        const edged = (other) => water ? other && other.tid !== "water"
-          : other?.custom && other.tid !== tid && !PAVED_TOP_TILES.has(other.tid);
+      if (water || PAVED_TOP_TILES.has(material)) {
+        const edged = (other) => {
+          if (!other) return false;
+          const adjacent = other.meta.source_tile_id || other.tid;
+          return water ? adjacent !== "water" : other.custom && adjacent !== material && !PAVED_TOP_TILES.has(adjacent);
+        };
         const edge = Math.max(1, Math.round((water ? 3 : 2) * tileSize / 48));
         ctx.fillStyle = water ? "rgba(218,246,255,.55)" : "rgba(24,20,28,.18)";
         if (edged(north)) ctx.fillRect(px, py, tileSize, edge);
@@ -5439,7 +5490,7 @@ function drawProjectedTerrain(ctx, space, palette, ambientArt, layers) {
         if (east && level > east.level) ctx.fillRect(px + tileSize - edge, py, edge, tileSize);
         if (hasFace) ctx.fillRect(px, py + tileSize - edge, tileSize, edge);
       }
-      const stairStyle = stairStyleFor(space, key, tid);
+      const stairStyle = stairStyleFor(space, key, material);
       if (window.TerrainRenderer && typeof window.TerrainRenderer.drawEnhancedStairTop === "function") {
         window.TerrainRenderer.drawEnhancedStairTop(ctx, grid, x, y, px, py, stairStyle, tileSize);
       } else {
@@ -5808,7 +5859,7 @@ function exportTownPhaseLayers(space, palette, lighting, topPad) {
   return window.PhaseWeather.readLayers(inputs);
 }
 
-let townPhase, townPhaseLane, townPhaseSpace, townPhaseDegraded, spritePhaseKey, phaseRedraw;
+let townPhase, townPhaseLane, townPhaseSpace, townPhaseInputs, townPhaseDegraded, spritePhaseKey, phaseRedraw;
 
 window.requestPhaseViewportRedraw = function () {
   if (phaseRedraw || state.view !== "world") return;
@@ -5829,12 +5880,19 @@ function clearTownPhaseFrame() {
 
 function releaseTownPhase() {
   clearTownPhaseFrame();
-  townPhaseSpace = townPhaseDegraded = spritePhaseKey = null;
+  townPhaseSpace = townPhaseInputs = townPhaseDegraded = spritePhaseKey = null;
   window.PixelAtlas?.releaseWeatherJobs();
   window.PhaseWeather?.setStatus("town", "idle");
 }
 
-function syncTownPhase(space, palette, lighting, topPad, geometryKey, bakeKey, wCode, stageIndex, mode) {
+function retryPhaseWeather() {
+  townPhaseDegraded = false;
+  window.PhaseWeather?.resetWorkerAvailability();
+  window.PixelAtlas?.retryWeatherJobs();
+  window.TitleStage?.resetPhaseFailure();
+}
+
+function syncTownPhase(space, palette, lighting, topPad, geometryKey, bakeKey, weather, stageIndex, mode) {
   const phase = window.PhaseWeather;
   if (!phase || space.space_kind !== "town" || state.view !== "world") {
     releaseTownPhase();
@@ -5843,6 +5901,12 @@ function syncTownPhase(space, palette, lighting, topPad, geometryKey, bakeKey, w
   if (townPhaseSpace !== space.space_id) {
     releaseTownPhase();
     townPhaseSpace = space.space_id;
+  }
+  const wCode = weather.current || "clear";
+  const inputs = [mode, wCode, weather.mode, weather.transition_seq, weather.changed_sim_min, weather.intensity].join("|");
+  if (townPhaseInputs !== inputs) {
+    townPhaseInputs = inputs;
+    townPhaseDegraded = false;
   }
   const spriteKey = mode === "full" && stageIndex != null ? `${wCode}|${stageIndex}` : null;
   if (spritePhaseKey !== spriteKey) {
@@ -5900,8 +5964,9 @@ async function loadTownPhaseFrame(job, request) {
     job.fadeStart ??= performance.now();
     job.busy = false;
     phase.setStatus("town", "full");
-  } catch {
+  } catch (error) {
     if (townPhase !== job) return;
+    console.warn("[phase_weather] Town phase frame failed for " + townPhaseSpace, error);
     townPhaseDegraded = true;
     clearTownPhaseFrame();
     phase.setStatus("town", phase.workerUnavailable() ? "standard" : "sprites");
@@ -5966,7 +6031,7 @@ function renderViewport() {
     JSON.stringify(space.cliff_styles), JSON.stringify(space.stair_styles),
     JSON.stringify(buildingsList),
   ].join("|");
-  const appearanceKey = [pal.palette_id, period, wCode, visualPrefs?.enableRichTiles,
+  const appearanceKey = [pal.palette_id, period, wCode, state.terrainTileRevision, visualPrefs?.enableRichTiles,
     visualPrefs?.enableShadows, window.PixelAtlas?.isReady()].join("|");
   const cacheKey = previous?.geometryKey === geometryKey && previous.appearanceKey === appearanceKey
     ? previous.key : geometryKey + "|" + appearanceKey;
@@ -6009,7 +6074,7 @@ function renderViewport() {
           const winCellX = Math.max(1, Math.min(cols - 3, Math.floor(cols / 2) - 1));
           const winTileA = resolveTileMeta(space, winCellX, 0);
           const winTileB = resolveTileMeta(space, winCellX + 1, 0);
-          if (winTileA.meta.is_wall && winTileB.meta.is_wall) {
+          if (winTileA.meta.is_wall && winTileB.meta.is_wall && !winTileA.meta.sprite && !winTileB.meta.sprite) {
             drawIndoorWindowPane(octx, winCellX * TILE, TILE * 2, period, wCode, pal);
             AmbientFX.addWindow(ambientArt, winCellX, 2);
           }
@@ -6091,7 +6156,7 @@ function renderViewport() {
   }
   const art = state.terrainCache.ambientArt;
   Object.assign(state.terrainCache, { space, geometryKey, appearanceKey });
-  syncTownPhase(space, pal, lighting, topPad, geometryKey, cacheKey, wCode, stageIndex, phaseMode);
+  syncTownPhase(space, pal, lighting, topPad, geometryKey, cacheKey, wData, stageIndex, phaseMode);
   ctx.fillStyle = "#0e0c14";
   ctx.fillRect(0, 0, W, canvasH);
   ctx.save();
@@ -7208,14 +7273,35 @@ function makeThumbCanvas(bp, palette, frame = null) {
   return c;
 }
 
-function makeTileThumb(tile, pal) {
+function makeTileThumb(tile, pal, size = 20) {
   const c = document.createElement("canvas");
-  c.width = 20;
-  c.height = 20;
+  c.width = c.height = size;
   const ctx = c.getContext("2d");
   ctx.imageSmoothingEnabled = false;
-  drawCellTile(ctx, tile.tile_id, 0, 0, 0, 0, 0, pal, 20);
+  drawCellTile(ctx, tile.tile_id, 0, 0, 0, 0, 0, pal, size);
   return c;
+}
+
+function openTerrainTileEditor(tile) {
+  if (!tile || tile.tile_id === "void") return;
+  const kind = tile.is_wall ? "wall" : "floor";
+  if (tile.sprite) {
+    openBlueprintModal(tile, false, { kind });
+    return;
+  }
+  const canvas = makeTileThumb(tile, state.snap.palette, 16);
+  const pixels = canvas.getContext("2d").getImageData(0, 0, 16, 16).data;
+  const grid = Array.from({ length: 16 }, (_, y) => Array.from({ length: 16 }, (_, x) => {
+    const index = (y * 16 + x) * 4;
+    if (!pixels[index + 3]) return null;
+    return "#" + Array.from(pixels.subarray(index, index + 3), (ch) => ch.toString(16).padStart(2, "0")).join("");
+  }));
+  const { frames, palette } = psEncodeFramesFromHex({ default: grid }, 16, 16);
+  openBlueprintModal({
+    name: tile.name.slice(0, 8) + "（副本）",
+    source_tile_id: tile.tile_id,
+    sprite: { mode: "pixel_grid", w: 16, h: 16, frames, palette },
+  }, false, { kind });
 }
 
 function renderTilePalette() {
@@ -7225,6 +7311,10 @@ function renderTilePalette() {
   const tiles = (snap.tile_catalog || []).filter((t) => t.tile_id !== "void" && t.category !== "void");
   const curMeta = state.tileMap.get(state.selectedTileId);
   el("active-tile-label").textContent = curMeta ? curMeta.name : state.selectedTileId;
+  const edit = el("btn-edit-terrain");
+  const editable = curMeta && curMeta.tile_id !== "void";
+  edit.classList.toggle("hidden", !editable);
+  if (editable) edit.textContent = curMeta.is_wall ? "编辑所选墙体" : "编辑所选地板";
   grid.innerHTML = "";
   for (const t of tiles) {
     const btn = document.createElement("button");
@@ -7279,9 +7369,11 @@ function renderAssetsPanel() {
     card.appendChild(info);
 
     const editBtn = document.createElement("button");
+    editBtn.type = "button";
     editBtn.className = "px-btn bp-edit-mini";
     editBtn.textContent = "✎";
     editBtn.title = "编辑或画笔微调";
+    editBtn.setAttribute("aria-label", "编辑" + bp.name);
     editBtn.onclick = (ev) => { ev.stopPropagation(); openBlueprintModal(bp, false); };
     card.appendChild(editBtn);
 
@@ -9529,6 +9621,46 @@ function openNoteModal(ent) {
   ], true);
 }
 
+function descriptionRewriteField(prefix) {
+  return '<div class="field full"><label for="' + prefix + '-rewrite-prompt">AI 改写要求</label><div class="forge-row">'
+    + '<input class="px-inp" id="' + prefix + '-rewrite-prompt" maxlength="300">'
+    + '<button type="button" class="px-btn" id="' + prefix + '-rewrite">AI 改写描述</button></div></div>';
+}
+
+function bindDescriptionRewrite(prefix) {
+  const button = el(prefix + "-rewrite");
+  const prompt = el(prefix + "-rewrite-prompt");
+  const fields = ["name", "brief", "detail"];
+  const inputs = fields.map((key) => el(prefix + "-" + key));
+  const isOpen = () => button.isConnected && !el("modal-mask").classList.contains("hidden");
+  button.onclick = async () => {
+    const instruction = prompt.value.trim();
+    if (!instruction) {
+      prompt.focus();
+      return toast("请输入 AI 改写要求。", true);
+    }
+    const draft = Object.fromEntries(fields.map((key, i) => [key, inputs[i].value]));
+    button.disabled = true;
+    button.textContent = "改写中";
+    try {
+      const result = await runAction("rewrite_item_description", { ...draft, instruction }, false);
+      if (!isOpen()) return;
+      if (fields.some((key, i) => inputs[i].value !== draft[key])) return toast("表单内容已修改，请重新发起改写。", true);
+      inputs[1].value = result.brief;
+      inputs[2].value = result.detail;
+      toast("已填入改写后的描述，可继续修改或保存。");
+    } catch (error) {
+      if (isOpen()) toast(error.message, true);
+    } finally {
+      button.disabled = false;
+      button.textContent = "AI 改写描述";
+    }
+  };
+  prompt.onkeydown = (event) => {
+    if (event.key === "Enter" && !event.isComposing) button.click();
+  };
+}
+
 function openEntityEditModal(ent) {
   const isPortal = Boolean(ent.traits && ent.traits.portal);
   const container = ent.traits?.container;
@@ -9547,6 +9679,7 @@ function openEntityEditModal(ent) {
     + '<div class="field"><label>名称（2-12字）</label><input class="px-inp" id="ed-name" value="' + esc(ent.name) + '" maxlength="12"></div>'
     + '<div class="field"><label>一眼白描（<=25字）</label><input class="px-inp" id="ed-brief" value="' + esc(ent.brief) + '" maxlength="25"></div>'
     + '<div class="field full"><label>凑近细节（<=60字）</label><input class="px-inp" id="ed-detail" value="' + esc(ent.detail) + '" maxlength="60"></div>'
+    + descriptionRewriteField("ed")
     + (isPortal && !interior ? '<div class="field full"><label>门通往的空间</label><select class="px-sel" id="ed-portal"><option value="">（未连接）</option>' + spaceOpts + "</select></div>" : "")
     + (container ? '<div class="field full"><label for="ed-chest-owner">箱子使用权限</label>'
       + '<select class="px-sel" id="ed-chest-owner"><option value="">公共箱</option>' + ownerOptions(container.owner_actor_id) + "</select></div>" : "")
@@ -9584,6 +9717,7 @@ function openEntityEditModal(ent) {
         },
       },
     ], true);
+  bindDescriptionRewrite("ed");
 }
 
 /* ── 统一像素工坊（Pixel Studio：造物 + 角色皮肤通用） ── */
@@ -9662,6 +9796,12 @@ function psBlankHexGrid(w, h) {
 
 function psCloneHexGrid(grid) {
   return (grid || []).map((r) => r.slice());
+}
+
+function psIsFineCheckerboard(grid) {
+  const [first, second] = grid[0] || [];
+  return Boolean(first && second && first !== second && grid.length === 16
+    && grid.every((row, y) => row.length === 16 && row.every((color, x) => color === ((x + y) % 2 ? second : first))));
 }
 
 function psDecodeRowsToHex(rows, w, h, colorResolver) {
@@ -10489,6 +10629,9 @@ function mountPixelStudio(rootEl, config) {
 /* 造物与多色像素工坊弹层 */
 function openBlueprintModal(rawBp, isNewCompile, opts = {}) {
   const bp = JSON.parse(JSON.stringify(rawBp));
+  const terrainName = TERRAIN_TILE_NAMES[opts.kind];
+  const isTerrain = Boolean(terrainName);
+  const isCopy = isTerrain && bp.source_tile_id && !bp.tile_id;
   const traits = bp.traits || {};
   const sp = bp.sprite || { mode: "pixel_grid", w: 16, h: 16, frames: { default: [] }, slot_colors: {}, palette: {} };
   const frameNames = Object.keys(sp.frames || {});
@@ -10499,6 +10642,8 @@ function openBlueprintModal(rawBp, isNewCompile, opts = {}) {
   for (const [fn, rows] of Object.entries(sp.frames)) {
     decodedFrames[fn] = psDecodeRowsToHex(rows, initW, initH, (ch) => resolveSlotColor(ch, sp.slot_colors, state.snap.palette, sp.palette));
   }
+  const originalSprite = !isTerrain && bp.blueprint_id && !isNewCompile ? rawBp.sprite : null;
+  const originalGrid = originalSprite ? JSON.stringify(decodedFrames) : null;
 
   const traitChoices = [
     ["portable", "可拿起"],
@@ -10524,39 +10669,83 @@ function openBlueprintModal(rawBp, isNewCompile, opts = {}) {
 
   const body =
     '<div class="form-grid">'
-    + '<div class="field"><label>物品名称</label><input class="px-inp" id="bp-name" value="' + esc(bp.name) + '" maxlength="12"></div>'
-    + '<div class="field"><label>摆放区域</label><select class="px-sel" id="bp-place"><option value="any"' + (bp.placement === "any" ? " selected" : "") + '>地面或桌面</option><option value="floor"' + (bp.placement === "floor" ? " selected" : "") + '>仅地面</option><option value="wall"' + (bp.placement === "wall" ? " selected" : "") + '>墙面带(y=0)</option><option value="surface_only"' + (bp.placement === "surface_only" ? " selected" : "") + '>仅桌面</option></select></div>'
+    + '<div class="field' + (isTerrain ? ' full' : '') + '"><label for="bp-name">' + (terrainName || "物品") + '名称</label><input class="px-inp" id="bp-name" value="' + esc(bp.name) + '" maxlength="12"></div>'
+    + (isTerrain ? "" : '<div class="field"><label>摆放区域</label><select class="px-sel" id="bp-place"><option value="any"' + (bp.placement === "any" ? " selected" : "") + '>地面或桌面</option><option value="floor"' + (bp.placement === "floor" ? " selected" : "") + '>仅地面</option><option value="wall"' + (bp.placement === "wall" ? " selected" : "") + '>墙面带(y=0)</option><option value="surface_only"' + (bp.placement === "surface_only" ? " selected" : "") + '>仅桌面</option></select></div>'
     + '<div class="field full"><label>一眼白描（<=25字，喂进角色视野）</label><input class="px-inp" id="bp-brief" value="' + esc(bp.brief) + '" maxlength="25"></div>'
     + '<div class="field full"><label>凑近细节（<=60字）</label><input class="px-inp" id="bp-detail" value="' + esc(bp.detail) + '" maxlength="60"></div>'
+    + descriptionRewriteField("bp")
     + '<div class="field full"><label>能力组件（Traits）</label><div class="traits-checks">'
     + traitChoices.map(([k, lbl]) => '<label class="trait-chip"><input type="checkbox" class="bp-tr" value="' + k + '"' + (traits[k] ? " checked" : "") + "> " + lbl + "</label>").join("")
-    + "</div></div>"
+    + "</div></div>")
     + "</div>"
     + '<div class="sec-box">'
-    + '<div class="sec-title"><span>🎨 多色像素画布（支持多帧状态与丰富调色盘）</span><div style="display:flex;gap:6px;align-items:center;"><label class="px-btn" style="padding:2px 7px;font-size:10px;cursor:pointer;">🖼 覆盖静态PNG<input type="file" id="bp-img-file" accept="image/png,image/jpeg,image/webp" class="hidden"></label><button type="button" class="px-btn" id="bp-clear-img" style="padding:2px 7px;font-size:10px;">切回像素画布</button></div></div>'
-    + '<div id="bp-img-banner" class="hidden" style="padding:8px;border:1px solid var(--border);background:var(--panel-2);display:flex;align-items:center;gap:10px;margin-bottom:6px;"><img id="bp-img-pv" alt="" style="width:48px;height:48px;image-rendering:pixelated;border:1px solid var(--border);"><span style="font-size:11px;color:var(--accent-2);">当前使用外部静态 PNG 贴图（点击「切回像素画布」可改为手绘）</span></div>'
+    + '<div class="sec-title"><span>' + (isTerrain ? "16×16 " + terrainName + "贴图" : "多色像素画布") + '</span><div style="display:flex;gap:6px;align-items:center;"><button type="button" class="px-btn" id="bp-upload-img" style="padding:2px 7px;font-size:10px;">上传图片</button><input type="file" id="bp-img-file" accept="image/png,image/jpeg,image/webp" class="hidden"><button type="button" class="px-btn hidden" id="bp-clear-img" style="padding:2px 7px;font-size:10px;">切回像素画布</button></div></div>'
+    + '<div id="bp-img-banner" class="hidden" style="padding:8px;border:1px solid var(--border);background:var(--panel-2);display:flex;align-items:center;gap:10px;margin-bottom:6px;"><img id="bp-img-pv" alt="上传的贴图" style="width:48px;height:48px;image-rendering:pixelated;border:1px solid var(--border);"><span style="font-size:11px;color:var(--accent-2);">' + (isTerrain ? '图片已从中心裁为正方形并缩放到 16×16 像素' : '当前使用上传的静态贴图') + '</span></div>'
     + '<div id="bp-studio-root"></div>'
     + "</div>";
 
-  const modalTitle = opts.isNewHandDraw
+  const modalTitle = isCopy ? "复制内置" + terrainName : isTerrain ? (bp.tile_id ? "编辑" : isNewCompile ? "确认 AI 生成的" : "创建像素") + terrainName : opts.isNewHandDraw
     ? "🎨 像素画布手绘新造物"
     : (isNewCompile ? "确认「以文生像素」造物结果" : "编辑素材蓝图：" + bp.name);
 
   let studioApi = null;
+  let uploadPending = false;
 
   showModal(modalTitle, body, [
     ...(bp.builtin || !bp.blueprint_id ? [] : [{ label: "删除蓝图", cls: "danger", onClick: () => openConfirm("删除自定义蓝图「" + bp.name + "」？", () => runAction("delete_blueprint", { blueprint_id: bp.blueprint_id }).then(() => toast("已删除"))) }]),
     { label: "取消", onClick: closeModal },
     {
-      label: "保存至素材箱",
+      label: isCopy ? "复制为自定义" + terrainName : isTerrain ? "保存到" + terrainName + "方块" : "保存至素材箱",
       cls: "primary",
-      onClick: () => {
+      onClick: (btn) => {
         bp.name = el("bp-name").value.trim() || bp.name;
+        if (uploadPending) return toast("正在读取图片，请稍候。", true);
+
+        let savedSprite = sp;
+        if (sp.mode === "image") {
+          if (originalSprite?.mode === "image" && sp.image_path === originalSprite.image_path
+              && sp.image_data_url === originalSprite.image_data_url) savedSprite = originalSprite;
+        } else {
+          if (!studioApi) return toast("像素画布未加载，请重新打开造物弹窗", true);
+          const cur = studioApi.getState();
+          if (originalSprite?.mode === sp.mode && cur.w === initW && cur.h === initH && JSON.stringify(cur.frames) === originalGrid) {
+            savedSprite = originalSprite;
+          } else {
+            const encoded = psEncodeFramesFromHex(cur.frames, cur.w, cur.h);
+            const hasAnyPixel = Object.values(encoded.frames).some((rows) => rows.some((r) => /[^.]/.test(r)));
+            if (!hasAnyPixel) return toast("画布还是空的，请先绘制至少一个像素或导入静态 PNG", true);
+            savedSprite = { ...sp, mode: "pixel_grid", w: cur.w, h: cur.h,
+              frames: encoded.frames, palette: encoded.palette, preserve_layout: true };
+            if (!isTerrain) {
+              const matchSz = sizeOptions.find((o) => o.w === cur.w && o.h === cur.h);
+              if (matchSz && matchSz.fp) bp.footprint = matchSz.fp.slice();
+            }
+            if (encoded.quantizedCount > 0) toast("颜色超过 62 色，已自动合并 " + encoded.quantizedCount + " 种相近色");
+          }
+        }
+        bp.sprite = savedSprite;
+        const spaceId = state.snap.active_space_id;
+        if (isTerrain) {
+          btn.disabled = true;
+          runAction("save_" + opts.kind + "_tile", { tile: bp, space_id: spaceId }).then(({ tile }) => {
+            closeModal();
+            state.selectedTileId = tile.tile_id;
+            setBuilderSub("tiles");
+            setBuilderTool("paint_tile");
+            renderTilePalette();
+            toast("已保存「" + tile.name + "」，可直接铺设");
+          }).catch((e) => {
+            btn.disabled = false;
+            toast(e.message, true);
+          });
+          return;
+        }
         bp.brief = el("bp-brief").value.trim() || bp.name;
         bp.detail = el("bp-detail").value.trim() || bp.brief;
         bp.placement = el("bp-place").value;
         const checked = new Set(Array.from(document.querySelectorAll(".bp-tr:checked")).map((c) => c.value));
-        const nextTraits = {};
+        const nextTraits = { ...traits };
+        for (const [key] of traitChoices) if (!checked.has(key)) delete nextTraits[key];
         if (checked.has("portable")) nextTraits.portable = traits.portable || { weight: "light" };
         if (checked.has("surface")) nextTraits.surface = traits.surface || { capacity: 4 };
         if (checked.has("container")) nextTraits.container = traits.container || { capacity: 6, key_tag: "", is_open: false, is_locked: false };
@@ -10567,94 +10756,110 @@ function openBlueprintModal(rawBp, isNewCompile, opts = {}) {
         if (checked.has("activity")) nextTraits.activity = traits.activity || { domain: "hobby", progress_unit: "次", progress: 0, battery: null, battery_cost: 10 };
         if (checked.has("inscribable")) nextTraits.inscribable = traits.inscribable || { writable_by_ai: true, max_entries: 12, entries: [] };
         bp.traits = nextTraits;
-
-        if (sp.mode !== "image" && studioApi) {
-          const cur = studioApi.getState();
-          const encoded = psEncodeFramesFromHex(cur.frames, cur.w, cur.h);
-          const hasAnyPixel = Object.values(encoded.frames).some((rows) => rows.some((r) => /[^.]/.test(r)));
-          if (!hasAnyPixel) {
-            return toast("画布还是空的，请先绘制至少一个像素或导入静态 PNG", true);
-          }
-          sp.mode = "pixel_grid";
-          sp.w = cur.w;
-          sp.h = cur.h;
-          sp.frames = encoded.frames;
-          sp.palette = encoded.palette;
-          sp.preserve_layout = true;
-          const matchSz = sizeOptions.find((o) => o.w === cur.w && o.h === cur.h);
-          if (matchSz && matchSz.fp) bp.footprint = matchSz.fp.slice();
-          if (encoded.quantizedCount > 0) toast("颜色超过 62 色，已自动合并 " + encoded.quantizedCount + " 种相近色");
+        if (isNewCompile || bp.builtin) {
+          bp.blueprint_id = "";
+          bp.builtin = false;
         }
-        bp.sprite = sp;
-        if (bp.builtin) bp.blueprint_id = "";
-        runAction("save_blueprint", { blueprint: bp }).then((res) => {
+        btn.disabled = true;
+        runAction("save_blueprint", { blueprint: bp, space_id: spaceId }).then((res) => {
           closeModal();
           if (res.blueprint) state.selectedBlueprintId = res.blueprint.blueprint_id;
+          if (state.tool !== "select") setBuilderTool("select");
           el("btn-cancel-brush").classList.remove("hidden");
           el("place-hint").textContent = "点击画布放入「" + bp.name + "」";
           renderAssetsPanel();
           toast("已存入「我的自定义蓝图」");
-        }).catch((e) => toast(e.message, true));
+        }).catch((e) => {
+          btn.disabled = false;
+          toast(e.message, true);
+        });
       },
     },
   ], "wide");
 
-  studioApi = mountPixelStudio(el("bp-studio-root"), {
+  if (!isTerrain) bindDescriptionRewrite("bp");
+  const studioRoot = el("bp-studio-root");
+  studioApi = mountPixelStudio(studioRoot, {
     w: initW,
     h: initH,
     frames: decodedFrames,
     frameOrder: Object.keys(decodedFrames),
     defaultPaletteKey: "pico32",
-    allowFrameCrud: true,
-    allowResize: sizeOptions,
-    onChange: () => syncBpPreview(),
+    allowFrameCrud: !isTerrain,
+    allowResize: isTerrain ? null : sizeOptions,
+    onChange: syncBpPreview,
   });
   state.modalCleanup = () => { if (studioApi) studioApi.destroy(); };
 
-  const extraSlot = el("bp-studio-root").querySelector(".ps-extra-slot");
-  extraSlot.innerHTML =
+  const previews = document.createElement("div");
+  previews.innerHTML =
     '<div class="ps-preview-card">'
     + '<div class="ps-preview-item"><canvas id="bp-pv-1x" width="32" height="32" style="width:32px;height:32px;border:1px solid var(--border);"></canvas><span>1× 缩略图</span></div>'
-    + '<div class="ps-preview-item"><canvas id="bp-pv-2x" width="64" height="64" style="width:64px;height:64px;border:1px solid var(--border);"></canvas><span>世界地面效果</span></div>'
-    + "</div>";
+    + '<div class="ps-preview-item"><canvas id="bp-pv-2x" width="64" height="64" style="width:64px;height:64px;border:1px solid var(--border);"></canvas><span>' + (isTerrain ? '2×2 铺设预览' : '世界地面效果') + '</span></div>'
+    + "</div>"
+    + (opts.kind === "floor" ? '<button type="button" class="px-btn hidden" id="bp-enlarge-checkerboard">放大棋盘格</button>' : "");
+  const extraSlot = studioRoot.querySelector(".ps-extra-slot");
+  const enlargeCheckerboard = previews.querySelector("#bp-enlarge-checkerboard");
+  if (enlargeCheckerboard) {
+    enlargeCheckerboard.onclick = () => {
+      const cur = studioApi.getState();
+      const grid = cur.frames[cur.activeFrame];
+      if (!psIsFineCheckerboard(grid)) return;
+      const [first, second] = grid[0];
+      studioApi.setActiveFrameData(Array.from({ length: 16 }, (_, y) =>
+        Array.from({ length: 16 }, (_, x) => (x < 8) === (y < 8) ? first : second)));
+    };
+  }
 
-  const syncBpPreview = () => {
-    if (!studioApi) return;
-    const cur = studioApi.getState();
+  function syncBpPreview(api) {
+    const cur = api.getState();
     const g = cur.frames[cur.activeFrame] || [];
-    const drawOn = (cid, size) => {
+    const drawOn = (cid, size, repeats = 1) => {
       const c = el(cid);
       if (!c) return;
       const ctx = c.getContext("2d");
       ctx.imageSmoothingEnabled = false;
-      ctx.fillStyle = (state.snap && state.snap.palette && state.snap.palette.room && state.snap.palette.room.floor_a) || "#8b5e3c";
+      const room = state.snap?.palette?.room;
+      ctx.fillStyle = opts.kind === "wall" ? room?.wall_base || "#5c4233" : room?.floor_a || "#8b5e3c";
       ctx.fillRect(0, 0, size, size);
-      if (sp.mode === "image" && sp.image_data_url) {
-        const img = loadCachedImage(sp.image_data_url);
-        if (img && img.complete && img.naturalWidth > 0) ctx.drawImage(img, 0, 0, size, size);
-        return;
-      }
-      const cw = size / cur.w, ch = size / cur.h;
-      for (let y = 0; y < cur.h; y++) {
-        for (let x = 0; x < cur.w; x++) {
-          const col = g[y] && g[y][x];
-          if (!col) continue;
-          ctx.fillStyle = col;
-          ctx.fillRect(Math.floor(x * cw), Math.floor(y * ch), Math.ceil(cw), Math.ceil(ch));
+      const unit = size / repeats;
+      const cw = unit / cur.w, ch = unit / cur.h;
+      const img = sp.mode === "image" ? el("bp-img-pv") : null;
+      for (let row = 0; row < repeats; row++) {
+        for (let col = 0; col < repeats; col++) {
+          const dx = col * unit, dy = row * unit;
+          if (img) {
+            if (img.complete && img.naturalWidth > 0) ctx.drawImage(img, dx, dy, unit, unit);
+            continue;
+          }
+          for (let y = 0; y < cur.h; y++) {
+            for (let x = 0; x < cur.w; x++) {
+              const color = g[y]?.[x];
+              if (!color) continue;
+              ctx.fillStyle = color;
+              ctx.fillRect(dx + Math.floor(x * cw), dy + Math.floor(y * ch), Math.ceil(cw), Math.ceil(ch));
+            }
+          }
         }
       }
     };
     drawOn("bp-pv-1x", 32);
-    drawOn("bp-pv-2x", 64);
-  };
+    drawOn("bp-pv-2x", 64, isTerrain ? 2 : 1);
+    const enlarge = el("bp-enlarge-checkerboard");
+    if (enlarge) enlarge.classList.toggle("hidden", sp.mode === "image" || !psIsFineCheckerboard(g));
+  }
 
   const syncImgMode = () => {
     const isImg = sp.mode === "image" && Boolean(sp.image_data_url);
     el("bp-img-banner").classList.toggle("hidden", !isImg);
+    el("bp-clear-img").classList.toggle("hidden", !isImg);
     if (isImg) el("bp-img-pv").src = sp.image_data_url;
-    el("bp-studio-root").classList.toggle("hidden", isImg);
-    syncBpPreview();
+    studioRoot.classList.toggle("hidden", isImg);
+    if (isImg) studioRoot.after(previews);
+    else extraSlot.appendChild(previews);
+    syncBpPreview(studioApi);
   };
+  el("bp-img-pv").addEventListener("load", () => syncBpPreview(studioApi));
   syncImgMode();
 
   el("bp-clear-img").addEventListener("click", () => {
@@ -10663,9 +10868,42 @@ function openBlueprintModal(rawBp, isNewCompile, opts = {}) {
     sp.image_data_url = "";
     syncImgMode();
   });
-  el("bp-img-file").addEventListener("change", (ev) => {
-    const file = ev.target.files && ev.target.files[0];
+  const uploadButton = el("bp-upload-img");
+  uploadButton.onclick = () => el("bp-img-file").click();
+  el("bp-img-file").addEventListener("change", async (ev) => {
+    const input = ev.target;
+    const file = input.files?.[0];
     if (!file) return;
+    input.value = "";
+    if (isTerrain) {
+      uploadPending = true;
+      uploadButton.disabled = true;
+      try {
+        const bitmap = await createImageBitmap(file);
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = 16;
+        const ctx = canvas.getContext("2d");
+        ctx.imageSmoothingEnabled = false;
+        const size = Math.min(bitmap.width, bitmap.height);
+        try {
+          ctx.drawImage(bitmap, (bitmap.width - size) / 2, (bitmap.height - size) / 2, size, size, 0, 0, 16, 16);
+        } finally {
+          bitmap.close();
+        }
+        if (el("bp-studio-root") !== studioRoot || el("modal-mask").classList.contains("hidden")) return;
+        sp.mode = "image";
+        sp.image_data_url = canvas.toDataURL("image/png");
+        syncImgMode();
+      } catch {
+        if (el("bp-studio-root") === studioRoot && !el("modal-mask").classList.contains("hidden")) {
+          toast("无法读取图片，请选择 PNG、JPG 或 WebP。", true);
+        }
+      } finally {
+        uploadPending = false;
+        uploadButton.disabled = false;
+      }
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => {
       runAction("upload_sprite", { image_data: String(reader.result || "") }).then((res) => {
@@ -10906,7 +11144,7 @@ function openPaletteModal() {
     + '<div class="field full"><label>切换预设 / 已存调色板</label><select class="px-sel" id="pal-preset">' + presetOpts + "</select></div>"
     + '<div class="field"><label>新调色板名称</label><input class="px-inp" id="pal-name" value="' + esc(cur.name) + '" maxlength="20"></div>'
     + '<div class="field"><label>墙面底色 / 装饰边</label><div style="display:flex;gap:6px;"><input type="color" id="pal-wall" value="' + esc(cur.room.wall_base) + '"><input type="color" id="pal-trim" value="' + esc(cur.room.wall_trim) + '"></div></div>'
-    + '<div class="field"><label>地板双色 (A / B)</label><div style="display:flex;gap:6px;"><input type="color" id="pal-fa" value="' + esc(cur.room.floor_a) + '"><input type="color" id="pal-fb" value="' + esc(cur.room.floor_b) + '"></div></div>'
+    + '<div class="field"><label>暖木地板双色 (A / B)</label><div style="display:flex;gap:6px;"><input type="color" id="pal-fa" value="' + esc(cur.room.floor_a) + '"><input type="color" id="pal-fb" value="' + esc(cur.room.floor_b) + '"></div></div>'
     + '<div class="field"><label>默认描边 / 木主色</label><div style="display:flex;gap:6px;"><input type="color" id="pal-out" value="' + esc(cur.sprite_base.outline) + '"><input type="color" id="pal-wood" value="' + esc(cur.sprite_base.wood_main) + '"></div></div>'
     + '<div class="field"><label>文字终端 背景 / 文字 / 高亮</label><div style="display:flex;gap:6px;"><input type="color" id="pal-tbg" value="' + esc(cur.terminal.bg) + '"><input type="color" id="pal-tfg" value="' + esc(cur.terminal.fg) + '"><input type="color" id="pal-tacc" value="' + esc(cur.terminal.accent) + '"></div></div>'
     + '<div class="field full"><label>快速导入 Hex 色板（逗号或空格分隔 4-6 个色码：墙,地板A,地板B,主色,终端背景）</label><div style="display:flex;gap:6px;"><input class="px-inp" id="pal-lospec" style="flex:1;" placeholder="#4a3b32,#8b5e3c,#7d5333,#9e6b43,#111418"><button class="px-btn" id="pal-apply-hex">填入</button></div></div>'
@@ -10922,6 +11160,7 @@ function openPaletteModal() {
         cls: "primary",
         onClick: () => {
           cur.palette_id = "";
+          cur.builtin = false;
           cur.name = el("pal-name").value.trim() || "自定义色板";
           cur.room.wall_base = el("pal-wall").value;
           cur.room.wall_trim = el("pal-trim").value;
@@ -13421,6 +13660,7 @@ async function pollLive(generation) {
       delay = 600;
       return;
     }
+    if (Number.isFinite(live.simulation_minutes)) state.snap.simulation_minutes = live.simulation_minutes;
     if (live.night_skip && Number(live.night_skip.seq || 0) > (state.lastNightSkipSeq | 0)) {
       state.lastNightSkipSeq = Number(live.night_skip.seq);
       if (live.night_skip.message) toast(live.night_skip.message);
@@ -13846,6 +14086,7 @@ function openWeatherModal() {
   document.querySelectorAll('[data-wmode]').forEach((b) => {
     b.onclick = () => {
       const mode = b.dataset.wmode || "auto";
+      retryPhaseWeather();
       runAction("set_world_weather", { space_id: snap.space.space_id, mode })
         .then(() => { closeModal(); toast("天气已切换"); })
         .catch((e) => toast(e.message, true));
@@ -13862,6 +14103,7 @@ function openWeatherModal() {
 }
 
   el("btn-world-menu").onclick = openWorldMenuModal;
+  el("btn-edit-terrain").onclick = () => openTerrainTileEditor(state.tileMap.get(state.selectedTileId));
   if (el("btn-weather-pill")) el("btn-weather-pill").onclick = openWeatherModal;
   if (el("btn-toggle-drawer")) el("btn-toggle-drawer").onclick = () => toggleDrawer();
   if (el("btn-close-side")) {
@@ -13994,6 +14236,7 @@ function openWeatherModal() {
     focusGameStage();
   };
   el("btn-refresh").onclick = () => {
+    retryPhaseWeather();
     const sid = (state.view === "world" && state.windowSpaceId) || (state.snap ? state.snap.active_space_id : "");
     runAction("get_world_snapshot", { space_id: sid }).catch((e) => toast(e.message, true));
   };
@@ -14034,23 +14277,32 @@ function openWeatherModal() {
 
   const triggerForge = () => {
     const prompt = el("forge-input").value.trim();
-    if (!prompt) return toast("先输入一句物品描述", true);
+    const kind = el("forge-kind").value;
+    const terrainName = TERRAIN_TILE_NAMES[kind];
+    if (!prompt) return toast(terrainName ? "先输入一句" + terrainName + "图案描述" : "先输入一句物品描述", true);
     const btn = el("btn-forge");
+    if (btn.disabled) return;
     btn.disabled = true;
-    btn.textContent = "编译中";
-    runAction("compile_text_blueprint", { prompt_text: prompt, width: 16, height: 16 })
+    btn.textContent = "生成中";
+    runAction(terrainName ? "compile_" + kind + "_tile" : "compile_text_blueprint", { prompt_text: prompt, width: 16, height: 16 })
       .then((res) => {
         el("forge-input").value = "";
-        openBlueprintModal(res.blueprint, true);
+        if (terrainName) openBlueprintModal(res.tile, true, { kind });
+        else openBlueprintModal(res.blueprint, true);
         if (res.note) toast(res.note);
       })
       .catch((e) => toast(e.message, true))
-      .finally(() => { btn.disabled = false; btn.textContent = "生成"; });
+      .finally(() => { btn.disabled = false; btn.textContent = "AI 生成"; });
   };
   el("btn-forge").onclick = triggerForge;
   el("forge-input").addEventListener("keydown", (ev) => { if (ev.key === "Enter") triggerForge(); });
   if (el("btn-new-pixel-bp")) {
     el("btn-new-pixel-bp").onclick = () => {
+      const kind = el("forge-kind").value;
+      if (TERRAIN_TILE_NAMES[kind]) {
+        openBlueprintModal({ name: "自定义" + TERRAIN_TILE_NAMES[kind] }, false, { kind });
+        return;
+      }
       openBlueprintModal({
         blueprint_id: "",
         name: "手绘像素物件",
@@ -14523,7 +14775,7 @@ function openWeatherModal() {
       p.move_seq = (p.move_seq | 0) + Math.abs(gx - oldGx) + Math.abs(gy - oldGy);
       refreshLocalRoamPrompt(p);
       const tmeta = resolveTileMeta(state.snap.space, gx, gy);
-      SoundFX.footstep((tmeta && tmeta.tid) || "wood_floor");
+      SoundFX.footstep(tmeta?.meta.source_tile_id || tmeta?.tid || "wood_floor");
       AmbientFX.footprint(state.snap, gx, gy, ROAM_POS.dir, performance.now());
       if (state.dockOpen && state.snap.active_actor_id && state.snap.active_actor_id !== state.playerId) {
         const targetAct = state.snap.actors.find((a) => a.actor_id === state.snap.active_actor_id);

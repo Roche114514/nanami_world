@@ -8,7 +8,6 @@ from typing import Any
 from . import episodic_memory, persona_bridge, schedule
 from .cognitive_engine import cognitive_summary
 from .engine import WorldEngine, compute_lighting
-from .schema import TILE_CATALOG
 
 _LOOK_WINDOW_SEC = 180.0
 
@@ -220,11 +219,8 @@ def project_terminal_data(
     raw_tiles = space.get("tiles") or {}
     terrain_names: list[str] = []
     if isinstance(raw_tiles, dict) and raw_tiles:
-        seen_tids: set[str] = set()
-        for tid in raw_tiles.values():
-            if tid in TILE_CATALOG and tid != "void" and tid not in seen_tids:
-                seen_tids.add(tid)
-                terrain_names.append(str(TILE_CATALOG[tid]["name"]))
+        tile_names = {tile["tile_id"]: tile["name"] for tile in snap["tile_catalog"] if tile["tile_id"] != "void"}
+        terrain_names = [tile_names[tid] for tid in dict.fromkeys(raw_tiles.values()) if tid in tile_names]
 
     w_view = snap.get("weather") or engine.get_weather(sid)
     w_desc = str(w_view.get("description") or "").strip()

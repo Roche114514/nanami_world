@@ -17,7 +17,8 @@ from plugins.nanami_world import PLUGIN_ID, PLUGIN_VERSION, world_page
 from plugins.nanami_world.engine import WorldEngine
 from plugins.nanami_world.heartbeat import WorldHeartbeat
 from plugins.nanami_world.live_simulation import LiveActor
-from plugins.nanami_world.settings import WorldSettings
+from plugins.nanami_world.plugin import NanamiWorldPlugin
+from plugins.nanami_world.settings import SETTINGS_FILENAME, SettingsStore, WorldSettings
 from plugins.nanami_world.world_chat import WorldChatService
 from sdk.register import PluginCapabilityRegistry
 
@@ -166,6 +167,52 @@ class LiveSimulationTests(unittest.TestCase):
             unchanged = frame(request)
             self.assertNotIn("chat_history", unchanged)
             self.assertNotIn("changes", unchanged)
+
+    def test_clock_only_live_frames_keep_world_delta_version(self) -> None:
+        root = Path(self.settings.persona_data_dir).parent / "plugin-host"
+        plugin = NanamiWorldPlugin()
+        SettingsStore(root / "plugins" / PLUGIN_ID / SETTINGS_FILENAME).update({
+            "heartbeat_enabled": False, "heartbeat_use_llm": False, "persona_data_dir": self.settings.persona_data_dir,
+        })
+        registry = PluginCapabilityRegistry()
+        registry.set_settings_ui_plugin_context(PLUGIN_ID, PLUGIN_VERSION)
+        plugin.initialize(registry, WORLD_CODE, SimpleNamespace(project_data_dir=root))
+        self.addCleanup(plugin.shutdown)
+        engine = plugin._engine
+        actor = engine.import_actor(name="Scout")["actor_id"]
+        town = engine.create_default_town(move_actor_id=actor)["town_space_id"]
+        engine.set_realm_initial_hour(town, 12)
+        live = plugin._heartbeat.live
+        live._actors[actor] = LiveActor("window", engine.live_actor_frame(actor), float("inf"), 0)
+        canvas = next(page for page in registry.frontend_config_contributions if page.page_id == "world_canvas")
+        actions = {action.id: action.run for action in canvas.actions}
+        weather = actions["set_world_weather"]({"space_id": town, "mode": "snow", "intensity": 1})
+        self.assertTrue(weather["ok"], weather)
+        self.assertEqual(weather["snapshot"]["weather"]["current"], "snow")
+        request = {"actor_id": actor, "client": "window", "space_id": town}
+        first = actions["get_live_frame"](request)
+        minutes = first["live"]["simulation_minutes"]
+        self.assertEqual(first["changes"]["simulation_minutes"], minutes)
+        request.update(after=first["live"]["revision"], world_version=first["live"]["world_version"])
+
+        for elapsed in (15, 30, 45):
+            engine.tick_physics(advance_minutes=15, consolidate_memory=False)
+            frame = actions["get_live_frame"](request)
+            self.assertEqual(frame["live"]["simulation_minutes"], minutes + elapsed)
+            self.assertEqual(frame["live"]["world_version"], request["world_version"])
+            self.assertNotIn("actor", frame["live"])
+            self.assertNotIn("changes", frame)
+
+        # Changing a weather preset's intensity still invalidates the weather payload.
+        actions["set_world_weather"]({"space_id": town, "mode": "snow", "intensity": 0.5})
+        frame = actions["get_live_frame"](request)
+        self.assertEqual(frame["live"]["simulation_minutes"], minutes + 45)
+        self.assertEqual(frame["changes"]["weather"]["intensity"], 0.5)
+
+        plugin._on_init_chat(SimpleNamespace(character_names=["Scout"]))
+        with_chat = actions["get_live_frame"](request)
+        self.assertEqual(with_chat["live"]["actor_id"], actor)
+        self.assertGreaterEqual(with_chat["live"]["simulation_minutes"], minutes + 45)
 
     def test_chat_presence_requires_a_nearby_player_in_roam_and_rejects_observer(self) -> None:
         registry = PluginCapabilityRegistry()

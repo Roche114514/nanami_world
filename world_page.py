@@ -408,7 +408,27 @@ def register_pages(
         if not isinstance(raw_bp, Mapping):
             raise ValueError("blueprint 必须是对象。")
         bp = engine.save_blueprint(raw_bp)
-        return _snap_ok({"blueprint": bp})
+        return _snap_ok({"blueprint": bp}, space_id=str(v.get("space_id") or "").strip())
+
+    def _act_compile_terrain_tile(v: dict[str, Any], kind: str) -> dict[str, Any]:
+        tile = text_compiler.compile_terrain_tile_from_text(
+            str(v.get("prompt_text") or ""), kind=kind, use_llm=settings_store.get().auto_compile_llm,
+        )
+        return {"ok": True, "tile": tile}
+
+    def _act_rewrite_item_description(v: dict[str, Any]) -> dict[str, Any]:
+        description = text_compiler.rewrite_item_description(
+            name=str(v.get("name") or ""), brief=str(v.get("brief") or ""), detail=str(v.get("detail") or ""),
+            instruction=str(v.get("instruction") or ""), use_llm=settings_store.get().auto_compile_llm,
+        )
+        return {"ok": True, **description}
+
+    def _act_save_terrain_tile(v: dict[str, Any], kind: str) -> dict[str, Any]:
+        raw = v.get("tile")
+        if not isinstance(raw, Mapping):
+            raise ValueError("请选择要保存的地形贴图。")
+        tile = engine.save_terrain_tile(raw, kind=kind)
+        return _snap_ok({"tile": tile}, space_id=str(v.get("space_id") or "").strip())
 
     def _act_delete_blueprint(v: dict[str, Any]) -> dict[str, Any]:
         deleted = engine.delete_blueprint(str(v.get("blueprint_id") or ""))
@@ -1082,7 +1102,7 @@ def register_pages(
         version = "|".join([
             *(f"{row['actor_id']}:{row['world_revision']}" for row in [live, *live["peers"]]
               if row["space_id"] == view_sid),
-            f"w:{cur_w.get('transition_seq', 0)}",
+            f"w:{cur_w['transition_seq']}:{cur_w['mode']}:{cur_w['changed_sim_min']}:{cur_w['intensity']}",
             f"p:{cur_lt.get('period', '')}:{'1' if cur_lt.get('is_dark') else '0'}",
             f"ns:{(night_skip or {}).get('seq', 0)}",
         ])
@@ -1090,6 +1110,9 @@ def register_pages(
         out = {"ok": True, "live": live, **extra}
         if view_sid == req_sid and version != v.get("world_version"):
             out["changes"] = engine.live_space_changes(view_sid)
+        # Clock-only updates should not invalidate the entity delta version.
+        changes = out.get("changes")
+        live["simulation_minutes"] = changes["simulation_minutes"] if changes else engine.get_simulation_minutes()
         if world_chat is not None:
             history = world_chat.get_history_if_changed(aid, sid, str(v.get("history_after", "")))
             if history is not None:
@@ -1635,7 +1658,12 @@ def register_pages(
         ("update_entity_spec", "更新物品规范", _act_update_entity_spec),
         ("entity_ui_interact", "物品交互", _act_entity_ui_interact),
         ("compile_text_blueprint", "文字编译物品", _act_compile_text_bp),
+        ("rewrite_item_description", "AI 改写物品描述", _act_rewrite_item_description),
         ("save_blueprint", "保存素材蓝图", _act_save_blueprint),
+        ("compile_floor_tile", "文字生成地板贴图", lambda v: _act_compile_terrain_tile(v, "floor")),
+        ("save_floor_tile", "保存自定义地板", lambda v: _act_save_terrain_tile(v, "floor")),
+        ("compile_wall_tile", "文字生成墙体贴图", lambda v: _act_compile_terrain_tile(v, "wall")),
+        ("save_wall_tile", "保存自定义墙体", lambda v: _act_save_terrain_tile(v, "wall")),
         ("delete_blueprint", "删除自定义蓝图", _act_delete_blueprint),
         ("upload_sprite", "上传静态贴图", _act_upload_sprite),
         ("import_actor", "导入角色", _act_import_actor),

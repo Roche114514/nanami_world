@@ -744,7 +744,54 @@ def normalize_blueprint(raw: Mapping[str, Any], *, builtin: bool = False) -> dic
     }
 
 
-def normalize_space_tiles(raw: Any, width: int, height: int) -> dict[str, str]:
+TERRAIN_TILE_NAMES = {"floor": "地板", "wall": "墙体"}
+
+
+def normalize_terrain_tile(raw: Mapping[str, Any], tile_id: str = "", *, kind: str) -> dict[str, Any]:
+    label = TERRAIN_TILE_NAMES[kind]
+    is_wall = kind == "wall"
+    source_tile_id = str(raw.get("source_tile_id") or "").strip()
+    source_tile = TILE_CATALOG.get(source_tile_id)
+    if source_tile_id and (not source_tile or source_tile["is_wall"] != is_wall or source_tile_id == "void"):
+        raise ValueError(f"请选择同类型的内置{label}方块作为复制来源。")
+    source = raw.get("sprite")
+    if not isinstance(source, Mapping):
+        raise ValueError(f"请先绘制或上传{label}贴图。")
+    main = _hex_color(raw.get("main"), "#5c4233" if is_wall else "#8b5e3c")
+    if source.get("mode") == "image":
+        image = str(source.get("image_data_url") or "")
+        if not image.startswith("data:image/png;base64,"):
+            raise ValueError(f"{label}贴图须为 PNG 像素图。")
+        sprite = {"mode": "image", "w": 16, "h": 16, "image_data_url": image}
+    else:
+        frames = source.get("frames")
+        sprite = normalize_sprite({
+            "w": 16, "h": 16, "preserve_layout": True,
+            "frames": {"default": frames.get("default")} if isinstance(frames, Mapping) else {},
+            "palette": source.get("palette"), "slot_colors": source.get("slot_colors"),
+        })
+        palette = sprite["palette"]
+        rows = sprite["frames"]["default"]
+        if palette:
+            rows = ["".join(ch if ch in palette else "." for ch in row) for row in rows]
+            sprite["frames"]["default"] = rows
+        pixels = "".join(rows).replace(".", "")
+        if not pixels:
+            raise ValueError(f"请在{label}画布上绘制至少一个像素。")
+        primary = max(dict.fromkeys(pixels), key=pixels.count)
+        main = palette.get(primary, sprite["slot_colors"].get(primary, DEFAULT_SLOT_COLORS.get(primary, main)))
+    return {
+        "tile_id": tile_id, "name": clip_text(raw.get("name"), MAX_NAME_CHARS, f"自定义{label}"),
+        "category": kind, "walkable": source_tile["walkable"] if source_tile else not is_wall,
+        "is_wall": is_wall, "texture": source_tile["texture"] if source_tile else f"custom_{kind}",
+        "main": main, "alt": main, "accent": main, "sprite": sprite,
+        **({"source_tile_id": source_tile_id} if source_tile else {}),
+    }
+
+
+def normalize_space_tiles(
+    raw: Any, width: int, height: int, *, tile_catalog: Mapping[str, Any] = TILE_CATALOG,
+) -> dict[str, str]:
     if not isinstance(raw, Mapping):
         return {}
     out: dict[str, str] = {}
@@ -757,7 +804,7 @@ def normalize_space_tiles(raw: Any, width: int, height: int) -> dict[str, str]:
         if not (0 <= x < width and 0 <= y < height):
             continue
         tid = str(raw_tid or "").strip()
-        if tid in TILE_CATALOG:
+        if tid in tile_catalog:
             out[f"{x},{y}"] = tid
     return out
 
@@ -923,7 +970,7 @@ def normalize_buildings(raw: Any, width: int, height: int) -> list[dict[str, Any
     return out
 
 
-def normalize_space(raw: Mapping[str, Any]) -> dict[str, Any]:
+def normalize_space(raw: Mapping[str, Any], *, tile_catalog: Mapping[str, Any] = TILE_CATALOG) -> dict[str, Any]:
     name = clip_text(raw.get("name"), 16, "默认房间")
     sid = str(raw.get("space_id") or "").strip() or slugify(name, prefix="space")
     width = clamp_int(raw.get("width"), MIN_SPACE_WIDTH, MAX_SPACE_WIDTH, 12)
@@ -960,7 +1007,7 @@ def normalize_space(raw: Mapping[str, Any]) -> dict[str, Any]:
         "clock_offset_minutes": clock_off,
         "opaque_minds": bool(raw.get("opaque_minds", False)),
         "isolated_persona": bool(raw.get("isolated_persona", False)),
-        "tiles": normalize_space_tiles(raw.get("tiles"), width, height),
+        "tiles": normalize_space_tiles(raw.get("tiles"), width, height, tile_catalog=tile_catalog),
         "elevations": normalize_space_elevations(raw.get("elevations"), width, height),
         "stairs": normalize_space_stairs(raw.get("stairs"), width, height),
         "cliff_styles": normalize_space_cliff_styles(raw.get("cliff_styles"), width, height),

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 PLUGIN_ID = "community.nanami.world"
-PLUGIN_VERSION = "0.7.5"
+PLUGIN_VERSION = "0.7.8"
 PLUGIN_NAME = "七海千秋 · 文字世界"
 PLUGIN_AUTHOR = "Roche114514"
 PLUGIN_DESCRIPTION = (

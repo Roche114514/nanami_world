@@ -177,6 +177,7 @@
     pop.querySelectorAll("[data-tbg-weather]").forEach((b) => {
       b.onclick = () => {
         ts.saveStagePrefs({ weather: b.dataset.tbgWeather });
+        global.retryPhaseWeather?.();
         syncTitleEnvBadge();
         renderTitleBgPopover();
         if (MENU.activePanel === "settings") renderSettingsPane();
@@ -419,6 +420,7 @@
   }
 
   function applyVisualPrefsToRuntime(prefs) {
+    global.retryPhaseWeather?.();
     // 1. 同步全局 CSS 像素倍率变量（严格整数倍）
     document.documentElement.style.setProperty("--px-scale", String(prefs.pixelScale || 3));
     // 2. 同步局内画布缩放与离屏地形缓存刷新
@@ -701,6 +703,7 @@
       btn.onclick = () => {
         if (!global.TitleStage) return;
         global.TitleStage.saveStagePrefs({ weather: btn.dataset.weather });
+        global.retryPhaseWeather?.();
         host.querySelectorAll("." + prefix + "-weather-btn").forEach((b) => b.classList.toggle("active", b.dataset.weather === btn.dataset.weather));
         syncTitleEnvBadge();
         renderTitleBgPopover();
@@ -893,6 +896,7 @@
     bindBtn("btn-mm-corner-popout", () => { if (typeof global.openStandaloneWorld === "function") global.openStandaloneWorld(""); });
     bindBtn("btn-mm-corner-refresh", () => {
       if (typeof global.runAction === "function") {
+        global.retryPhaseWeather?.();
         global.runAction("get_world_snapshot", {})
           .then(() => { if (typeof global.toast === "function") global.toast("已刷新世界数据"); })
           .catch((e) => { if (typeof global.toast === "function") global.toast(e.message, true); });

@@ -26,10 +26,14 @@ from .schema import (
     DEFAULT_ACTOR_PIXELS_16X24,
     DEFAULT_ACTOR_SLOT_COLORS,
     DEFAULT_SLOT_COLORS,
+    MAX_BRIEF_CHARS,
+    MAX_DETAIL_CHARS,
+    MAX_NAME_CHARS,
     MAX_SPACE_HEIGHT,
     MAX_SPACE_WIDTH,
     MIN_SPACE_HEIGHT,
     MIN_SPACE_WIDTH,
+    TERRAIN_TILE_NAMES,
     TILE_CATALOG,
     clamp_int,
     clip_text,
@@ -38,6 +42,7 @@ from .schema import (
     normalize_blueprint,
     normalize_pixel_grid,
     normalize_slot_colors,
+    normalize_terrain_tile,
 )
 
 logger = logging.getLogger(__name__)
@@ -529,6 +534,83 @@ def compile_item_from_text(
         "used_llm": False,
         "note": "未调用大模型（已离线/未配置或超时），已按描述关键词生成规范蓝图与基础像素框，可直接在弹层微调。",
     }
+
+
+def compile_floor_tile_from_text(prompt_text: str, *, use_llm: bool = True) -> dict[str, Any]:
+    return compile_terrain_tile_from_text(prompt_text, kind="floor", use_llm=use_llm)
+
+
+def rewrite_item_description(
+    *, name: str, brief: str, detail: str, instruction: str, use_llm: bool = True,
+) -> dict[str, str]:
+    instruction = clip_text(instruction, 300)
+    if not instruction:
+        raise ValueError("请输入希望 AI 怎样修改描述。")
+    if not use_llm:
+        raise ValueError("当前设置关闭了 AI 造物，无法改写描述。")
+
+    fields = {"brief": MAX_BRIEF_CHARS, "detail": MAX_DETAIL_CHARS}
+    draft = {"brief": clip_text(brief, MAX_BRIEF_CHARS), "detail": clip_text(detail, MAX_DETAIL_CHARS)}
+    parsed = _ask_llm_json(
+        f"按照用户要求修改游戏物品的客观描述。只返回 JSON 对象，brief 是远看白描，最多 {MAX_BRIEF_CHARS} 字。"
+        f"detail 是凑近观察的细节，最多 {MAX_DETAIL_CHARS} 字。保留用户未要求更改的事实。"
+        "如果只要求修改一个字段，另一个字段原样返回。",
+        json.dumps({"name": clip_text(name, MAX_NAME_CHARS), **draft, "instruction": instruction}, ensure_ascii=False),
+        max_tokens=350,
+    )
+    result = {
+        key: clip_text(parsed[key], limit)
+        for key, limit in fields.items()
+        if parsed and isinstance(parsed.get(key), str) and parsed[key].strip()
+    }
+    if not result:
+        raise ValueError("AI 暂时未返回描述，请检查模型配置或重试。")
+    return {**draft, **result}
+
+
+def compile_terrain_tile_from_text(prompt_text: str, *, kind: str, use_llm: bool = True) -> dict[str, Any]:
+    label = TERRAIN_TILE_NAMES[kind]
+    prompt = clip_text(prompt_text, 180, "")
+    if not prompt:
+        raise ValueError(f"请输入一段{label}图案描述。")
+    if not use_llm:
+        raise ValueError(f"当前设置关闭了 AI 像素生成，可以手绘或上传{label}贴图。")
+
+    subject = "俯视像素地板" if kind == "floor" else "正视角像素墙体，画出墙面材质或纹样"
+    floor_scale = (
+        "整张 16×16 贴图占地图中的一格。普通棋盘格默认排成 2×2 块，每个色块占 8×8 像素。"
+        "如用户明确指定花纹大小，按用户的尺寸生成。" if kind == "floor" else ""
+    )
+    parsed = _ask_llm_json(
+        f'绘制游戏中的{subject}。只输出一个 JSON 对象，字段为 name、palette、rows。'
+        f'name 是不超过 12 字的{label}名称。palette 从 A–Z 中选用至少 2 个单字符，值为 #RRGGBB。'
+        'rows 必须恰好 16 行，每行恰好 16 个来自 palette 的字符。填满整张贴图，'
+        '让上下左右重复铺设时纹样自然衔接。不要添加物件、透视、投影或透明像素。' + floor_scale,
+        prompt, max_tokens=900,
+    )
+    if not parsed:
+        raise ValueError(f"AI 暂时未生成{label}，请检查模型配置或重试。")
+    rows = parsed.get("rows")
+    if not isinstance(rows, list) or len(rows) != 16 or any(not isinstance(row, str) or len(row) != 16 for row in rows):
+        raise ValueError(f"AI 返回的{label}尺寸有误，请重新生成。")
+    if kind == "floor" and not re.search(
+        r"逐像素|像素级|细密|密集|微型|小格|[\d一二三四五六七八九十两]+\s*(?:像素|px|格|块|[x×*]\s*\d)",
+        prompt, re.IGNORECASE,
+    ):
+        first, second = rows[0][:2]
+        if first != second and all(row == (first + second if y % 2 == 0 else second + first) * 8 for y, row in enumerate(rows)):
+            rows = [first * 8 + second * 8] * 8 + [second * 8 + first * 8] * 8
+    try:
+        tile = normalize_terrain_tile({
+            "name": parsed.get("name"),
+            "sprite": {"palette": parsed.get("palette"), "frames": {"default": rows}},
+        }, kind=kind)
+    except ValueError as exc:
+        raise ValueError(f"AI 返回的{label}颜色不完整，请重新生成。") from exc
+    palette = tile["sprite"]["palette"]
+    if any(ch not in palette for row in rows for ch in row):
+        raise ValueError(f"AI 返回的{label}颜色不完整，请重新生成。")
+    return tile
 
 
 _APPEARANCE_SYSTEM_PROMPT = """你是弹丸论破风格 8-bit 像素 Q 版小人的顶级像素画师。请结合角色设定、网络资料与（若有）官方原作立绘附图，还原角色最具辨识度的发型、头饰、服装与配色，只输出一个合法 JSON 对象（不要 markdown 围栏）：
