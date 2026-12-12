@@ -111,7 +111,7 @@
   function syncSelectedActorToStage(forceArrival) {
     if (!global.TitleStage || !global.state || !global.state.snap) return;
     if (MENU.activePanel !== "characters") return;
-    const actors = global.state.snap.actors || [];
+    const actors = global.getCmManagedActors(global.state.snap).list;
     const curId = global.state.cmActorId || "";
     const act = actors.find((a) => a.actor_id === curId) || actors.find((a) => !a.is_player) || actors[0];
     if (!act) return;
@@ -187,7 +187,7 @@
 
   function notifySnapshotUpdated(snap) {
     if (!snap) return;
-    const currentActors = (snap.actors || []).filter((a) => a && a.actor_id && a.actor_status !== "missing");
+    const currentActors = global.getCmManagedActors(snap).list.filter(a => a.actor_status !== "missing");
     const nextIds = new Set(currentActors.map((a) => a.actor_id));
 
     let newlyAdded = null;
@@ -471,6 +471,14 @@
     const soundOn = global.state ? Boolean(global.state.soundEnabled) : true;
     const rainOn = global.state ? Boolean(global.state.rainSoundEnabled) : true;
     const menuBgmOn = global.state ? Boolean(global.state.menuBgmEnabled) : true;
+    const townAudio = global.TownAudio?.settings();
+    const audioRange = (name,label,value) => {
+      const pct=Math.round(value*100);
+      return '<div class="rpg-set-row"><label class="rpg-set-lbl" for="'+prefix+'-rng-'+name+'">'+label+'</label>'+
+        '<div style="display:flex;align-items:center;gap:8px;"><input type="range" min="0" max="100" step="1" id="'+prefix+
+        '-rng-'+name+'" value="'+pct+'" style="width:120px"><span class="px-num" style="min-width:36px" id="'+prefix+
+        '-val-'+name+'">'+pct+'%</span></div></div>';
+    };
     const menuBgmPct = Math.round((global.state && Number.isFinite(Number(global.state.menuBgmVolume)) ? Number(global.state.menuBgmVolume) : 0.45) * 100);
     const stagePrefs = global.TitleStage ? global.TitleStage.getStagePrefs() : { scene: "academy", period: "auto", weather: "auto" };
     const snap = global.state && global.state.snap;
@@ -564,8 +572,13 @@
       + '        <span class="px-num" id="' + prefix + '-val-menu-bgm" style="min-width:34px;text-align:right;font-size:11px;">' + menuBgmPct + '%</span>'
       + '      </div>'
       + '    </div>'
+      + (townAudio?'<div class="rpg-set-row"><div class="rpg-set-lbl">经营模式配乐'+
+          (townAudio.playing?" · "+escapeHtml(townAudio.title):"")+'</div>'+
+          '<label class="rpg-check"><input type="checkbox" id="'+prefix+'-chk-town-bgm"'+(townAudio.enabled?" checked":"")+
+          '><span>开启</span></label></div>'+audioRange("town-bgm","经营配乐音量",townAudio.volume)+
+          audioRange("effects","游戏音效音量",townAudio.effects):"")
       + '    <div class="rpg-set-row">'
-      + '      <div class="rpg-set-lbl">8-bit 像素音效</div>'
+      + '      <div class="rpg-set-lbl">游戏音效与环境声</div>'
       + '      <label class="rpg-check"><input type="checkbox" id="' + prefix + '-chk-sound"' + (soundOn ? " checked" : "") + '><span>开启</span></label>'
       + '    </div>'
       + '    <div class="rpg-set-row">'
@@ -654,6 +667,26 @@
           global.MenuBGM.setVolume(pct / 100);
           if (menuBgmChk && global.state) menuBgmChk.checked = Boolean(global.state.menuBgmEnabled);
         }
+      };
+    }
+    if(townAudio){
+      const townChk=$(prefix+"-chk-town-bgm");
+      const townRng=$(prefix+"-rng-town-bgm");
+      const fxRng=$(prefix+"-rng-effects");
+      townChk.onchange=()=>{
+        global.TownAudio.set({enabled:townChk.checked});
+        const pct=Math.round(global.TownAudio.settings().volume*100);
+        townRng.value=String(pct);
+        $(prefix+"-val-town-bgm").textContent=pct+"%";
+      };
+      townRng.oninput=()=>{
+        global.TownAudio.set({volume:Number(townRng.value)/100});
+        townChk.checked=global.TownAudio.settings().enabled;
+        $(prefix+"-val-town-bgm").textContent=townRng.value+"%";
+      };
+      fxRng.oninput=()=>{
+        global.TownAudio.set({effects:Number(fxRng.value)/100});
+        $(prefix+"-val-effects").textContent=fxRng.value+"%";
       };
     }
     const soundChk = $(prefix + "-chk-sound");

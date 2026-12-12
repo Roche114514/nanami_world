@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
-PLUGIN_ID = "community.nanami.world"
-PLUGIN_VERSION = "0.7.8"
-PLUGIN_NAME = "七海千秋 · 文字世界"
-PLUGIN_AUTHOR = "Roche114514"
-PLUGIN_DESCRIPTION = (
-    "面向 Shinsekai 的像素风自定义文字世界插件：支持以文生像素物件、严格物质守恒、"
-    "智能物件规范、离散坐标网格、自定义调色板、宿主角色导入落格与离线心跳，"
-    "并可与人格模型无耦合联动。"
-)
+from .metadata import PLUGIN_AUTHOR, PLUGIN_DESCRIPTION, PLUGIN_ID, PLUGIN_NAME, PLUGIN_VERSION
+
+
+def plugin_logger(name: str):
+    """Attach the plugin identity in Shinsekai and support offline tools."""
+    try:
+        from sdk.logging import get_logger
+    except ImportError:
+        import logging
+        return logging.getLogger(name)
+    return get_logger(name, plugin_id=PLUGIN_ID)

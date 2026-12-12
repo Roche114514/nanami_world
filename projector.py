@@ -83,9 +83,11 @@ def project_terminal_data(
     memory_cue: str = "",
     include_memories: bool = True,
     player_conversation: bool = False,
+    ui_snapshot: dict[str, Any] | None = None,
+    visible: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """编译角色此刻眼中的纯文字世界与格网反查索引。"""
-    snap = engine.snapshot_for_ui()
+    snap = ui_snapshot if ui_snapshot is not None else engine.snapshot_for_ui()
     actor = next((a for a in snap["actors"] if a["actor_id"] == actor_id), None)
     if actor is None:
         return {"text": "（世界里还没有导入角色。）", "anchors": []}
@@ -94,9 +96,14 @@ def project_terminal_data(
     if sid != snap["active_space_id"]:
         snap = engine.snapshot_for_ui(sid)
         actor = next((a for a in snap["actors"] if a["actor_id"] == actor_id), actor)
+        visible = None
 
     space = snap["space"]
-    lighting = compute_lighting(space, {e["entity_id"]: e for e in snap["entities"]}, time.time(), float(snap.get("clock_offset_minutes") or 0.0))
+    # A town window already calculated the lights at the simulation's time.
+    # A compact street reply can omit static lamp coordinates and sprites.
+    lighting = snap.get("lighting") if ui_snapshot is not None else None
+    if not lighting:
+        lighting = compute_lighting(space, {e["entity_id"]: e for e in snap["entities"]}, time.time(), float(snap.get("clock_offset_minutes") or 0.0))
     period_cn = {"dawn": "清晨", "day": "白天", "dusk": "傍晚", "night": "夜晚"}.get(lighting["period"], "白天")
     if space.get("space_kind") == "town":
         light_cn = (
@@ -107,7 +114,7 @@ def project_terminal_data(
     else:
         light_cn = "屋里暗着（没开灯）" if lighting["is_dark"] else ("台灯亮着" if lighting["has_lamp_on"] else "室内明亮")
 
-    vis = engine.visible_entities(actor_id)
+    vis = visible if visible is not None else engine.visible_entities(actor_id)
     now = time.time()
     looked_map = snap.get("looked_entities") or {}
 

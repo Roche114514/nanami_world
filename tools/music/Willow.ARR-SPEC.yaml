@@ -1,0 +1,323 @@
+meta:
+  title: Nanami Pixel - Willow Bend
+  key: C major
+  mode: major
+  tempo: 88
+  meter: 7/4
+  target_duration: 171.818
+  deliverable:
+  - midi
+  - flp
+  - mp3
+intent:
+  scene: 柳湾镇从清晨到入夜，河边的营地，步行穿过麦田与工坊，夜晚回到炉火边
+  audience: 经营模式长时间游玩，给读字、脚步和风留空间
+  character: 温暖，钢琴弱起、短尾，轻巧地向前走，保留七拍里错开的两句
+  avoid: 同时有两条歌唱旋律，铃铛铺底，鼓组滚奏，跟随游戏时钟切歌
+  reference_pair:
+  - Project_1 的三拍切片与七拍错位
+  - Afterglow v4 的合成主音与钢琴音色及混响路由
+material:
+  motif: E G C B A，四个八分接一个四分，落在 A 上停步。第二句把上跳变为级进，落在延长的 E。
+  motif_abc: E G c B A2
+  stated_in:
+  - A
+  - R
+  - B2
+  - A2
+  - R2
+  register: E4 至 E5 为中心，片段先在低音区出现，第 19 至 21 小节交给笛子，回归时变换起拍与句尾。
+form:
+- id: I
+  name: Intro
+  start_bar: 1
+  bars: 2
+  development: fragment
+  harmony:
+  - IVmaj9
+  - Imaj7/3
+  harmony_letters:
+  - Fmaj9
+  - Cmaj7/E
+- id: A
+  name: Verse
+  start_bar: 3
+  bars: 4
+  development: new
+  harmony:
+  - IVmaj9
+  - Imaj7
+  - IIm9
+  - Vsus4
+  - V
+  harmony_letters:
+  - Fmaj9
+  - Cmaj7
+  - Dm9
+  - Gsus4
+  - G
+- id: R
+  name: Instrumental
+  start_bar: 7
+  bars: 4
+  development: recap
+  harmony:
+  - VIm7
+  - IIIm7
+  - IVmaj7
+  - IVm6
+  - Iadd9
+  harmony_letters:
+  - Am7
+  - Em7
+  - Fmaj7
+  - Fm6
+  - Cadd9
+- id: B
+  name: Verse
+  start_bar: 11
+  bars: 4
+  development: new
+  harmony:
+  - IIm7
+  - V6
+  - I/3
+  - VI7
+  harmony_letters:
+  - Dm7
+  - G6
+  - C/E
+  - A7
+- id: B2
+  name: Verse
+  start_bar: 15
+  bars: 4
+  development: variation
+  harmony:
+  - IIm9
+  - V/7
+  - Imaj7
+  - III7
+  harmony_letters:
+  - Dm9
+  - G/B
+  - Cmaj7
+  - E7
+- id: D
+  name: Bridge
+  start_bar: 19
+  bars: 4
+  development: contrast
+  harmony:
+  - VIm7
+  - IIIm7
+  - II7
+  - Vsus4
+  - V
+  harmony_letters:
+  - Am7
+  - Em7
+  - D7
+  - Gsus4
+  - G
+- id: A2
+  name: Verse
+  start_bar: 23
+  bars: 4
+  development: variation
+  harmony:
+  - I/3
+  - IVmaj9
+  - IIm7
+  - Vsus4
+  - V
+  harmony_letters:
+  - C/E
+  - Fmaj9
+  - Dm7
+  - Gsus4
+  - G
+- id: R2
+  name: Instrumental
+  start_bar: 27
+  bars: 6
+  development: recap
+  harmony:
+  - VIm7
+  - IIIm7
+  - IVmaj7
+  - I/3
+  - IIm9
+  - Vsus4
+  - V
+  harmony_letters:
+  - Am7
+  - Em7
+  - Fmaj7
+  - C/E
+  - Dm9
+  - Gsus4
+  - G
+- id: O
+  name: Outro
+  start_bar: 33
+  bars: 4
+  development: fragment
+  harmony:
+  - I6
+  - IVmaj7
+  - IVm6
+  - Iadd9
+  - Imaj7/3
+  harmony_letters:
+  - C6
+  - Fmaj7
+  - Fm6
+  - Cadd9
+  - Cmaj7/E
+arrangement:
+  energy_curve:
+    I: 28
+    A: 55
+    R: 47
+    B: 52
+    B2: 41
+    D: 22
+    A2: 53
+    R2: 61
+    O: 25
+  arc: 开头第一问在第七小节扬起，第二段换向，河边撤鼓。主题再现时移到弱起，尾声落回 E。
+  subtraction_events:
+  - at:
+      section: R
+      bar_offset: 2
+    remove: 鼓组与低音
+  - at:
+      section: R
+      bar_offset: 3
+    remove: 弦乐
+  - at:
+      section: D
+      bar_offset: 0
+    remove: 鼓组与低音，换短笛与键盘
+  - at:
+      section: O
+      bar_offset: 0
+    remove: 底鼓、军鼓、低音
+  - at:
+      section: O
+      bar_offset: 2
+    remove: 弦乐
+  roster:
+  - id: Keys
+    entry: 1
+    exit: 36
+    midi:
+      program: 0
+      bank: 0
+      channel: 1
+  - id: Pixel
+    entry: 1
+    exit: 36
+    midi:
+      program: 80
+      bank: 0
+      channel: 2
+  - id: Hat
+    entry: 2
+    exit: 33
+    midi:
+      program: 0
+      bank: 0
+      channel: 10
+  - id: Kick
+    entry: 3
+    exit: 32
+    midi:
+      program: 0
+      bank: 0
+      channel: 10
+  - id: Snare
+    entry: 4
+    exit: 32
+    midi:
+      program: 0
+      bank: 0
+      channel: 10
+  - id: Bass
+    entry: 3
+    exit: 32
+    midi:
+      program: 38
+      bank: 0
+      channel: 3
+  - id: Celesta
+    entry: 2
+    exit: 35
+    midi:
+      program: 8
+      bank: 0
+      channel: 4
+  - id: Strings
+    entry: 5
+    exit: 34
+    midi:
+      program: 48
+      bank: 0
+      channel: 5
+  - id: Flute
+    midi:
+      program: 73
+      bank: 0
+      channel: 6
+    entry: 19
+    exit: 21
+hooks:
+  arrangement_hook:
+    what: 主音的第五个音往回收一步，三拍回答错开七拍重音，钢琴于第 3、5、7 小节提前半拍，句间偶有一次钢片琴回应
+groove:
+  push_pull:
+  - part: Pixel
+    offset_ms: 7
+    note: 首音略落在琴键后
+  - part: Snare
+    offset_ms: 14
+    note: 后拍留余地
+  quantize_policy: 按 96 PPQ 记录每个音的落点
+  fill_policy:
+    bars:
+    - 6
+    - 13
+    - 18
+    - 25
+    - 32
+    note: 用省去低鼓、移拍或多加一记很轻的后拍提示转折，避免滚奏。
+mix_intent:
+  width_map:
+    Pixel: 略左
+    Keys: 中央宽
+    Celesta: 右侧
+    Strings: 左侧
+    Bass: 中央
+  separation: 钢片琴严格在主音空句，弦乐只做低中频长音，鼓轻于主菜单
+render:
+  midi:
+    format: 1
+    ppq: 96
+    file: Willow.mid
+    instrument_map:
+      Pixel: 3x Osc
+      Keys: FL Keys
+      Bass: 808
+  project: Willow-Bend.flp
+  honors:
+    MIDI: 96 PPQ 保持音高、时值、落点和力度，GM 音色和声像指示仅供参考。
+    FLP: FL 原生音色/混响及滤波自动化为准。
+    MP3: 录入前一轮尾声，首尾保留混响。
+checks:
+  self_audit:
+  - 1-4：七拍，88 BPM，36 小节，共 171.818 秒。参照三拍错位与原主菜单乐器。
+  - 5-8：第 9、19、33 小节减法。19–21 小节由笛子独奏。
+  - 9-12：旋律错开，回归改变节拍与走向，借用小下属与属七过渡，按实际音符检查九个乐器的起止。
+  - 13、15–17：纯器乐，使用本地 FL 工程，无在线生成、歌词和演唱。
+  - 14、18–20：96 PPQ 记录各声部细微偏移，工程与分轨 MIDI 用相同音符，检查节拍、和声、单旋律交接与时长。

@@ -8,19 +8,15 @@
 
 from __future__ import annotations
 
-import logging
 import threading
 from pathlib import Path
 from typing import Any
 
 from sdk.plugin import PluginBase
 
+from . import plugin_logger
 from . import (
-    PLUGIN_AUTHOR,
-    PLUGIN_DESCRIPTION,
-    PLUGIN_ID,
-    PLUGIN_NAME,
-    PLUGIN_VERSION,
+    metadata,
     external_bridge,
     projector,
     text_compiler,
@@ -33,7 +29,7 @@ from .heartbeat import WorldHeartbeat
 from .settings import SETTINGS_FILENAME, SettingsStore
 from .world_chat import WorldChatService
 
-logger = logging.getLogger(__name__)
+logger = plugin_logger(__name__)
 
 _WORLD_MARKER = "【世界现实】"
 
@@ -72,23 +68,23 @@ class NanamiWorldPlugin(PluginBase):
 
     @property
     def plugin_id(self) -> str:
-        return PLUGIN_ID
+        return metadata.PLUGIN_ID
 
     @property
     def plugin_version(self) -> str:
-        return PLUGIN_VERSION
+        return metadata.PLUGIN_VERSION
 
     @property
     def plugin_name(self) -> str:
-        return PLUGIN_NAME
+        return metadata.PLUGIN_NAME
 
     @property
     def plugin_description(self) -> str:
-        return PLUGIN_DESCRIPTION
+        return metadata.PLUGIN_DESCRIPTION
 
     @property
     def plugin_author(self) -> str:
-        return PLUGIN_AUTHOR
+        return metadata.PLUGIN_AUTHOR
 
     @property
     def priority(self) -> int:
@@ -108,7 +104,7 @@ class NanamiWorldPlugin(PluginBase):
         raw_data_dir = Path(getattr(host, "project_data_dir", None) or "data")
         if not raw_data_dir.is_absolute():
             raw_data_dir = (project_root / raw_data_dir).resolve()
-        data_root = raw_data_dir / "plugins" / PLUGIN_ID
+        data_root = raw_data_dir / "plugins" / metadata.PLUGIN_ID
 
         self._code_dir = code_dir
         self._data_root = data_root
@@ -265,3 +261,5 @@ class NanamiWorldPlugin(PluginBase):
             self._bridge = None
         if self._heartbeat is not None:
             self._heartbeat.stop()
+        if self._engine is not None:
+            self._engine.stop_tycoon()

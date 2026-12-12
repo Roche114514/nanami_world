@@ -1006,6 +1006,8 @@ def subdivide_parcels_and_populate_outdoors(
     plaza_start: tuple[int, int],
     board_note: str,
     rng: random.Random,
+    keep_free: set[tuple[int, int]] | None = None,
+    wilderness: bool = False,
 ) -> dict[str, Any]:
     """切分院落与街块，放置围栏、树木、长椅、水井与沿路自适应街灯（取代固定中心四盏灯）。"""
     with engine._lock:
@@ -1044,6 +1046,7 @@ def subdivide_parcels_and_populate_outdoors(
                 stair_keepout.add((sx + ox, sy + oy))
 
     protected = bldg_cells | door_keepout | stair_keepout | road_cells | {plaza_start}
+    protected.update(keep_free or ())
 
     # 1) 建筑专属院落切分：差异化庭院铺装 + 半围合木栏/石垣 + 门侧主题小品
     yard_paint: list[dict[str, Any]] = []
@@ -1190,7 +1193,7 @@ def subdivide_parcels_and_populate_outdoors(
         tx, ty, pev = free_2x2[0]
 
         # 优先在最高台地（elev >= 1）打造 1 处古井或喷泉小广场
-        if not well_placed and pev >= 1:
+        if not wilderness and not well_placed and pev >= 1:
             hero_motif = "stone_well" if theme in ("snow_onsen", "sakura", "forest_academy") else "fountain_basin"
             hero_bp = synthesize_outdoor_blueprint(hero_motif, theme=theme)
             try:
@@ -1236,7 +1239,7 @@ def subdivide_parcels_and_populate_outdoors(
                                 ):
                                     patch_paint.append({"x": gx, "y": gy, "tile_id": lawn_tid})
                     # 树荫下顺手放一张街角长椅（非阻挡 restable）
-                    if len(free_2x2) > 1 and rng.random() < 0.55:
+                    if not wilderness and len(free_2x2) > 1 and rng.random() < 0.55:
                         bx2, by2, bev2 = free_2x2[1]
                         if (bx2, by2) not in protected and (bx2 + 1, by2) not in protected and bev2 == pev:
                             bench_bp = synthesize_outdoor_blueprint("park_bench", theme=theme)
@@ -1251,15 +1254,21 @@ def subdivide_parcels_and_populate_outdoors(
             except ValueError:
                 pass
 
+    if keep_free:
+        patch_paint = [cell for cell in patch_paint if (cell["x"], cell["y"]) not in keep_free]
     if patch_paint:
         engine.paint_tiles(town_space_id, cells=patch_paint)
+
+    if wilderness:
+        return dict(fences=placed_fences, trees=placed_trees, props=placed_props,
+                    street_lamps=0, lamp_positions=[])
 
     # 3) 小镇布告栏与指路牌：放在广场或主干道交汇处的路肩，不再伴生四角路灯阵
     px0, py0, px1, py1 = plaza_bounds
     board_candidates: list[tuple[int, int]] = []
     for yy in range(max(2, py0 - 1), min(th - 2, py1 + 2)):
         for xx in range(max(2, px0 - 1), min(tw - 2, px1 + 2)):
-            if (xx, yy) in bldg_cells or (xx, yy) in door_keepout or _is_stair(xx, yy):
+            if (xx, yy) in bldg_cells or (xx, yy) in door_keepout or _is_stair(xx, yy) or (xx, yy) in (keep_free or ()):
                 continue
             is_edge = xx in (px0, px1) or yy in (py0, py1)
             if is_edge:

@@ -83,6 +83,19 @@ function startRoam(x, y, { entities = [], posture = "standing", restingOn = null
   };
 }
 
+test("residents can share a district tile with the mayor without opening a wall", () => {
+  const run = startRoam(2, 5);
+  const snap = run.context.state.snap;
+  snap.actors.push({actor_id:"guest",space_id:"town",x:3,y:5});
+  assert.equal(run.context.isCellWalkableLocal(3,5),false);
+  snap.street_view = {};
+  assert.equal(run.context.isCellWalkableLocal(3,5),true);
+  snap.entities.push({entity_id:"wall",space_id:"town",x:4,y:5,z:0,solid:true,traits:{}});
+  assert.deepEqual(run.move(["d"],30),[3,5]);
+  assert.equal(run.context.isCellWalkableLocal(4,5),false);
+  assert.equal(run.context.isCellWalkableLocal(5,2),false);
+});
+
 test("a player can turn between offset stairs while overlapping the corner", () => {
   const roam = startRoam(2.37, 2.76);
   assert.deepEqual(roam.move(["d"], 5), [3, 3]);

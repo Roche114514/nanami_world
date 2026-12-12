@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import logging
 import threading
 import time
 from collections.abc import Callable
@@ -10,6 +9,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from . import plugin_logger
 from . import persona_bridge, text_compiler, weather
 from .schema import clamp_float, clip_text
 
@@ -18,7 +18,7 @@ if TYPE_CHECKING:
     from .engine import WorldEngine
     from .settings import WorldSettings
 
-logger = logging.getLogger(__name__)
+logger = plugin_logger(__name__)
 
 _LEASE_SECONDS = 15
 _STEP_SECONDS = 0.035
@@ -281,6 +281,8 @@ class LiveSimulation:
             actor.next_at = min(actor.next_at, now + 0.25) if actor.speed else actor.next_at
 
     def control(self, actor_id: str, owner: str, command: str, speed: int) -> dict[str, Any]:
+        if command != "stop" and self.engine.is_tycoon_actor(actor_id):
+            raise ValueError("经营世界请使用经营栏调速。")
         frame = self.engine.live_actor_frame(actor_id) if command == "start" else None
         now = time.monotonic()
         with self._lock:
@@ -829,6 +831,8 @@ class LiveSimulation:
             logger.warning("nanami_world: 无法记录关键对话的会合失败", exc_info=True)
 
     def _advance(self, aid: str, actor: LiveActor, settings: WorldSettings) -> None:
+        if self.engine.is_tycoon_actor(aid):
+            return
         now_m = time.monotonic()
         with self._lock:
             speed, pending, packet = actor.speed, actor.engagement, actor.packet
@@ -1134,6 +1138,8 @@ class LiveSimulation:
             self._outstanding -= 1
 
     def _request(self, aid: str, actor: LiveActor, brief: dict[str, Any]) -> None:
+        if self.engine.is_tycoon_actor(aid):
+            return
         now = time.monotonic()
         with self._lock:
             if actor.reflecting or now < actor.reflection_at or self._stop.is_set() or self._outstanding >= 4:
@@ -1174,6 +1180,8 @@ class LiveSimulation:
         )
 
     def _reflect(self, aid: str, actor: LiveActor, brief: dict[str, Any]) -> None:
+        if self.engine.is_tycoon_actor(aid):
+            return
         packet = None
         try:
             raw = text_compiler._ask_llm_json(

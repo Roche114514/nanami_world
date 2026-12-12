@@ -8,7 +8,6 @@ from __future__ import annotations
 import base64
 import html
 import json
-import logging
 import os
 import re
 import subprocess
@@ -21,6 +20,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Callable
 
+from . import plugin_logger
 from . import danganronpa_catalog, sprite_pack, venue_semantics, weather
 from .schema import (
     DEFAULT_ACTOR_PIXELS_16X24,
@@ -45,7 +45,7 @@ from .schema import (
     normalize_terrain_tile,
 )
 
-logger = logging.getLogger(__name__)
+logger = plugin_logger(__name__)
 
 _THINK_RE = re.compile(r"<think>[\s\S]*?</think>", re.IGNORECASE)
 _FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE | re.MULTILINE)

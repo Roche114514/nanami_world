@@ -6,7 +6,6 @@
 
 from __future__ import annotations
 
-import logging
 import random
 import time
 import zlib
@@ -14,6 +13,7 @@ from collections import deque
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
+from . import plugin_logger
 from . import text_compiler, venue_semantics, weather
 from .schema import (
     MAX_SPACE_HEIGHT,
@@ -30,7 +30,7 @@ from .schema import (
 
 from . import building_architect, interior_designer
 
-logger = logging.getLogger(__name__)
+logger = plugin_logger(__name__)
 
 VALID_MAP_MODES: tuple[str, ...] = ("room", "compound", "town")
 VALID_PARTITIONS: tuple[str, ...] = (

@@ -12,14 +12,12 @@ import base64
 import copy
 import hashlib
 import json
-import logging
 import os
 import re
 import sqlite3
 import threading
 import time
-import hashlib
-from collections import deque
+from collections import Counter, deque
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import datetime
@@ -28,6 +26,14 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+try:
+    import orjson
+except ImportError:  # Optional accelerator. The plugin also works with the standard library.
+    orjson = None
+
+from . import plugin_logger
+from .tycoon_engine import TycoonEngine, copy_with_terrain
+from .tycoon import state as tycoon_state
 from . import episodic_memory, persona_bridge, schedule, sprite_pack, venue_semantics, weather
 from .build_history import BuildEntry, BuildHistory, build_action, capture_build_state, diff_build_state
 from .schema import (
@@ -82,7 +88,7 @@ from .schema import (
     slugify,
 )
 
-logger = logging.getLogger(__name__)
+logger = plugin_logger(__name__)
 
 class _UnspecifiedReliefStyle(str):
     """An omitted brush material keeps the existing override."""
@@ -257,10 +263,24 @@ _VERB_ALIASES: dict[str, str] = {
 }
 
 
+def _compact_json_bytes(payload: Any) -> bytes:
+    if orjson is not None:
+        try:
+            return orjson.dumps(payload, option=orjson.OPT_APPEND_NEWLINE)
+        except TypeError:  # e.g. an existing save with very large integers
+            pass
+    return (json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+
+
 def _atomic_write_json(path: Path, payload: Any, *, indent: int | None = 2) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f"{path.name}.tmp")
-    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=indent) + "\n", encoding="utf-8")
+    if indent is None:
+        # Portal changes must still persist synchronously. Encode directly to
+        # UTF-8 bytes to avoid translating newlines in a multi-town world.
+        tmp.write_bytes(_compact_json_bytes(payload))
+    else:
+        tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=indent) + "\n", encoding="utf-8")
     os.replace(tmp, path)
 
 
@@ -400,7 +420,7 @@ def compute_lighting(space: Mapping[str, Any], entities: Mapping[str, Mapping[st
     }
 
 
-def _normalize_host_character_entry(entry: Mapping[str, Any]) -> dict[str, Any] | None:
+def _normalize_host_character_entry(entry: Mapping[str, Any], *, voice_index=None) -> dict[str, Any] | None:
     """规范化宿主角色条目，并过滤掉内置自设槽位（__self__）。"""
     name = str(entry.get("name") or "").strip()
     if not name:
@@ -415,11 +435,19 @@ def _normalize_host_character_entry(entry: Mapping[str, Any]) -> dict[str, Any] 
         str(entry.get("emotion_tags") or ""),
     )
     crop_raw = entry.get("portrait_crop") if isinstance(entry.get("portrait_crop"), Mapping) else {}
+    brief = str(entry.get("character_brief") or entry.get("brief") or "").strip()
+    setting = str(entry.get("character_setting") or entry.get("setting") or "").strip()
+    if voice_index is not None and name not in voice_index["seen"]:
+        from .tycoon.voice import excerpt, index_card
+        index_card(voice_index["cards"], name, brief, setting)
+        voice_index["seen"].add(name)
+        if voice_index.get("speech_for")==name:
+            setting = excerpt(setting)
     return {
         "name": name,
         "color": str(entry.get("color") or "#e8a2b8").strip(),
-        "brief": str(entry.get("character_brief") or entry.get("brief") or "").strip(),
-        "setting": str(entry.get("character_setting") or entry.get("setting") or "").strip()[:1600],
+        "brief": brief,
+        "setting": setting[:1600],
         "emotion_tags": str(entry.get("emotion_tags") or "").strip(),
         "portrait_crop": {
             "x": clamp_float(crop_raw.get("x"), 0.0, 1.0, 0.5),
@@ -438,7 +466,7 @@ def _open_readonly_sqlite(db_path: Path) -> sqlite3.Connection:
         return sqlite3.connect(str(db_path), timeout=1.5)
 
 
-def _load_host_characters_from_sqlite(db_path: Path) -> list[dict[str, Any]]:
+def _load_host_characters_from_sqlite(db_path: Path, *, voice_index=None) -> list[dict[str, Any]]:
     """只读读取宿主 data/shinsekai.db 中的 characters 表。"""
     if not db_path.is_file():
         return []
@@ -463,7 +491,7 @@ def _load_host_characters_from_sqlite(db_path: Path) -> list[dict[str, Any]]:
             merged.setdefault("name", row_name)
             merged.setdefault("sprite_prefix", row_prefix)
             merged.setdefault("is_builtin", bool(row_builtin))
-            normalized = _normalize_host_character_entry(merged)
+            normalized = _normalize_host_character_entry(merged, voice_index=voice_index)
             if normalized is None or normalized["name"] in seen:
                 continue
             seen.add(normalized["name"])
@@ -480,7 +508,7 @@ def _load_host_characters_from_sqlite(db_path: Path) -> list[dict[str, Any]]:
     return items
 
 
-class WorldEngine:
+class WorldEngine(TycoonEngine):
     """线程安全文字世界物理引擎与状态仓储。"""
 
     def __init__(
@@ -520,6 +548,7 @@ class WorldEngine:
         self._host_sprite_cache: dict[str, str] = {}
         self._world: dict[str, Any] = {}
         self._stamps: dict[str, dict[str, Any]] = {}
+        self._init_tycoon()
         self._load_all()
 
     @property
@@ -598,7 +627,27 @@ class WorldEngine:
 
             raw_world = _read_json_file(self._world_path, None)
             if isinstance(raw_world, Mapping) and isinstance(raw_world.get("spaces"), Mapping) and raw_world["spaces"]:
-                self._world = self._normalize_world_dict(raw_world)
+                try:
+                    migrated = tycoon_state.migrate_preview(raw_world)
+                    self._world = self._normalize_world_dict(migrated)
+                    tycoon_state.validate(self._world)
+                    for aid, actor in self._world["actors"].items():
+                        if actor.get("is_player"):
+                            self._unstick_mayor_locked(aid)
+                    if migrated is not raw_world:
+                        town_update = any(s.get("mode") == "town" and s.get("rules_version") in (2, 3)
+                                          for s in raw_world["tycoon_by_realm"].values())
+                        label = "town-residents" if town_update else "0.8.1"
+                        backup = self._world_path.with_name(f"world.pre-{label}-{uuid4().hex}.json")
+                        backup.write_bytes(self._world_path.read_bytes())
+                        self._save_world_locked()
+                except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError, OverflowError) as exc:
+                    self._read_only_error = f"存档只读，原文件已保留。请检查 world.json：{exc}"
+                    logger.error(self._read_only_error)
+                    self._world = self._default_world()
+            elif self._world_path.exists():
+                self._read_only_error = "无法读取 world.json，已禁止保存并保留原文件。"
+                self._world = self._default_world()
             else:
                 self._world = self._default_world()
                 self._save_world_locked()
@@ -620,6 +669,7 @@ class WorldEngine:
             "key_loans": {},
             "gift_offers": {},
             "weather_by_realm": {},
+            "tycoon_by_realm": {},
             "shop_restock_day_by_realm": {},
             "next_entity_num": 1,
             "spaces": {space["space_id"]: space},
@@ -784,6 +834,7 @@ class WorldEngine:
             "key_loans": dict(raw.get("key_loans") or {}),
             "gift_offers": dict(raw.get("gift_offers") or {}),
             "weather_by_realm": weather_by_realm,
+            "tycoon_by_realm": copy.deepcopy(raw.get("tycoon_by_realm", {})),
             "shop_restock_day_by_realm": shop_restock_day_by_realm,
             "next_entity_num": max(1, int(raw.get("next_entity_num") or 1)),
             "spaces": spaces,
@@ -854,6 +905,7 @@ class WorldEngine:
                 default_w=max(16, footprint[0] * 16),
                 default_h=max(16, footprint[1] * 16),
             ),
+            **tycoon_state.asset_fields(raw),
             "traces": traces,
         }
         self._refresh_legacy_door_sprite(entity)
@@ -887,6 +939,8 @@ class WorldEngine:
         sprite["frames"] = {key: list(full_frames["closed" if key == "default" else key]) for key in frames}
 
     def _save_world_locked(self) -> None:
+        if self._read_only_error:
+            raise ValueError(self._read_only_error)
         if self._defer_save_depth > 0:
             self._save_pending = True
             return
@@ -978,14 +1032,25 @@ class WorldEngine:
 
     def read_recent_events(self, limit: int = 40) -> list[dict[str, Any]]:
         with self._lock:
-            if not self._events_path.is_file():
-                return []
+            # Only decode complete records. A town may have years of history
+            # but a status refresh needs just the last few lines.
+            count = max(1, limit)
             try:
-                lines = self._events_path.read_text(encoding="utf-8").splitlines()
+                with self._events_path.open("rb") as stream:
+                    pos = stream.seek(0, os.SEEK_END)
+                    chunks, found = [], 0
+                    while pos and found <= count:
+                        size = min(16384, pos)
+                        pos -= size
+                        stream.seek(pos)
+                        block = stream.read(size)
+                        chunks.append(block)
+                        found += block.count(b"\n")
+                lines = b"".join(reversed(chunks)).splitlines()
             except OSError:
                 return []
             out: list[dict[str, Any]] = []
-            for raw in lines[-max(1, limit):]:
+            for raw in lines[-count:]:
                 raw = raw.strip()
                 if not raw:
                     continue
@@ -1087,15 +1152,21 @@ class WorldEngine:
             deduped.append(cand)
         return deduped
 
-    def list_host_characters(self) -> list[dict[str, Any]]:
-        """只读读取宿主角色库（优先 data/shinsekai.db，回退 data/config/characters.yaml）。"""
+    def list_host_characters(self, *, speech_for: str = "") -> list[dict[str, Any]]:
+        """只读读取宿主角色库。仅限本次授权的角色对话可按说话方式节选设定。"""
         data_dirs = self._candidate_host_data_dirs()
+
+        index = dict(cards=dict(self._town_voices or {}), seen=set(), speech_for=speech_for)
+
+        def finish(rows):
+            self._town_voices = {key: index["cards"][key] for key in index["seen"]}
+            return rows
 
         # 1. 新版宿主统一 SQLite 存储（data/shinsekai.db）
         for data_dir in data_dirs:
-            db_items = _load_host_characters_from_sqlite(data_dir / "shinsekai.db")
+            db_items = _load_host_characters_from_sqlite(data_dir / "shinsekai.db", voice_index=index)
             if db_items:
-                return db_items
+                return finish(db_items)
 
         # 2. 旧版 YAML 存储（data/config/characters.yaml）
         items: list[dict[str, Any]] = []
@@ -1119,14 +1190,14 @@ class WorldEngine:
                 for entry in parsed:
                     if not isinstance(entry, Mapping):
                         continue
-                    normalized = _normalize_host_character_entry(entry)
+                    normalized = _normalize_host_character_entry(entry, voice_index=index)
                     if normalized is None or normalized["name"] in seen:
                         continue
                     seen.add(normalized["name"])
                     items.append(normalized)
             if items:
-                return items
-        return items
+                return finish(items)
+        return finish(items)
 
     def get_host_self_persona(self) -> dict[str, str] | None:
         """只读读取宿主中内置自设（__self__）的简介与设定，供主控角色生成参考。"""
@@ -1445,7 +1516,7 @@ class WorldEngine:
     def _close_crossed_room_doors_locked(self, sid: str, cells: Sequence[tuple[int, int]] | None = None) -> list[str]:
         closed = []
         touched = set(cells) if cells is not None else None
-        for ent in self._world["entities"].values():
+        for ent in self._walk_entities_locked(sid, doors=True):
             if ent["space_id"] != sid or not self._is_interior_door(ent):
                 continue
             portal = ent["traits"]["portal"]
@@ -1553,7 +1624,7 @@ class WorldEngine:
         cell_set = {(int(x), int(y)) for x, y in cells}
         opened: list[dict[str, Any]] = []
         actor_id = str((actor or {}).get("actor_id") or "")
-        for ent in self._world["entities"].values():
+        for ent in self._walk_entities_locked(space_id, doors=True):
             if ent.get("space_id") != space_id or int(ent.get("z", 0)) != 0:
                 continue
             if not self._is_unlocked_interior_door_locked(ent, actor):
@@ -1575,7 +1646,7 @@ class WorldEngine:
         return opened
 
     def _has_open_door_at_locked(self, space_id: str, x: int, y: int) -> bool:
-        for ent in self._world["entities"].values():
+        for ent in self._walk_entities_locked(space_id, cell=(x, y)):
             if ent.get("space_id") != space_id or int(ent.get("z", 0)) != 0:
                 continue
             traits = ent.get("traits") or {}
@@ -1689,7 +1760,6 @@ class WorldEngine:
             spaces = self._world.get("spaces") or {}
             active_sid = str(self._world.get("active_space_id") or "")
             active_realm = self._realm_space_id_locked(active_sid) if active_sid in spaces else ""
-            sim_min = float(self._world.get("simulation_minutes") or 0.0)
             out: list[dict[str, Any]] = []
             for sp_id, sp in spaces.items():
                 if self._realm_space_id_locked(sp_id) != sp_id:
@@ -1716,7 +1786,7 @@ class WorldEngine:
                     "is_active": sp_id == active_realm,
                     "isolated_persona": self._is_isolated_persona_realm_locked(sp_id),
                     "opaque_minds": self._is_opaque_realm_locked(sp_id),
-                    "minutes": round(sim_min, 2),
+                    "minutes": round(self._local_minutes_locked(sp_id), 2),
                     "space_count": len(realm_sids),
                     "building_count": len(buildings),
                     "actors": actors,
@@ -1727,6 +1797,8 @@ class WorldEngine:
     def _weather_state_locked(self, realm_id: str) -> dict[str, Any]:
         sim_min = float(self._world.get("simulation_minutes") or 0.0)
         w_map = self._world.setdefault("weather_by_realm", {})
+        if self._tycoon_locked(realm_id):
+            return self._tycoon_locked(realm_id)["weather"]
         raw = w_map.get(realm_id)
         if not isinstance(raw, Mapping):
             st = weather.default_weather_state(sim_min)
@@ -1755,6 +1827,11 @@ class WorldEngine:
         if not sid or sid not in self._world["spaces"]:
             return base
         realm = self._realm_space_id_locked(sid)
+        business = self._tycoon_locked(realm)
+        if business:
+            now = time.time()
+            midnight = datetime.fromtimestamp(now).replace(hour=0, minute=0, second=0, microsecond=0)
+            return (midnight.timestamp() - now) / 60 + business["clock"]["minute"] % 1440 + 0.001
         realm_off = float((self._world["spaces"].get(realm) or {}).get("clock_offset_minutes") or 0.0)
         return base + realm_off
 
@@ -1765,6 +1842,8 @@ class WorldEngine:
             if sid not in self._world["spaces"]:
                 raise ValueError(f"空间不存在：{sid}")
             realm = self._realm_space_id_locked(sid)
+            if self._tycoon_locked(realm):
+                raise ValueError("经营镇使用独立时钟。")
             global_off = float(self._world.get("clock_offset_minutes") or 0.0)
             base_dt = datetime.fromtimestamp(time.time() + global_off * 60.0)
             cur_h = base_dt.hour + base_dt.minute / 60.0 + base_dt.second / 3600.0
@@ -1850,6 +1929,8 @@ class WorldEngine:
             if clean_mode not in weather.VALID_WEATHER_MODES:
                 raise ValueError(f"不支持的天气模式：{mode}")
             realm = self._realm_space_id_locked(sid)
+            if self._tycoon_locked(realm):
+                raise ValueError("经营世界的天气随经营时间变化。")
             prev = self._weather_state_locked(realm)
             prev_code = prev["current"]
             sim_min = float(self._world.get("simulation_minutes") or 0.0)
@@ -2026,6 +2107,8 @@ class WorldEngine:
             if not actor:
                 raise ValueError(f"角色不存在：{actor_id}")
             realm = self._realm_space_id_locked(realm_space_id or actor["space_id"])
+            if actor_id in (self._tycoon_locked(realm) or {}).get("residents", {}):
+                raise ValueError("请在镇长办公室安排住处。")
             home = self._set_actor_home_locked(actor, realm, str(home_space_id or "").strip(),
                                                str(home_zone_id or "").strip(), str(home_bed_id or "").strip())
             self._save_world_locked()
@@ -2033,6 +2116,8 @@ class WorldEngine:
 
     def set_zone_residents(self, space_id: str, zone_id: str, actor_ids: Sequence[str]) -> None:
         with self.batch_mutations():
+            if (self._tycoon_locked(space_id) or {}).get("mode") == "town":
+                raise ValueError("请在镇长办公室安排住处。")
             space = self._world["spaces"][space_id]
             realm = self._realm_space_id_locked(space_id)
             if realm == space_id or not any(z["zone_id"] == zone_id for z in space["zones"]):
@@ -2072,6 +2157,11 @@ class WorldEngine:
                     best = dict(z)
         return best
 
+    def _town_passers_locked(self, sid: str, mover_id: str | None) -> bool:
+        """Only the mayor and residents share a cell, in mapped districts."""
+        return bool(mover_id and mover_id in self._world["actors"]
+                    and (self._tycoon_locked(sid) or {}).get("district_version") == 1)
+
     def _build_walk_masks_locked(
         self,
         space_id: str,
@@ -2080,10 +2170,10 @@ class WorldEngine:
         ignore_distant_actors_from: tuple[int, int] | None = None,
         pass_interior_doors: bool = False,
     ) -> tuple[set[tuple[int, int]], dict[tuple[int, int], str]]:
-        blocked: set[tuple[int, int]] = set()
+        blocked = set(self._mayor_blocks_locked(space_id, ignore_actor_id))
         open_doors: dict[tuple[int, int], str] = {}
         actor = self._world["actors"].get(ignore_actor_id)
-        for ent in self._world["entities"].values():
+        for ent in self._walk_entities_locked(space_id):
             if ent.get("space_id") != space_id or int(ent.get("z", 0)) != 0:
                 continue
             traits = ent.get("traits") or {}
@@ -2100,8 +2190,11 @@ class WorldEngine:
                 continue
             if self._is_entity_blocking_locked(ent):
                 blocked.update(cells)
+        share = self._town_passers_locked(space_id, ignore_actor_id)
         for aid, act in self._world["actors"].items():
             if aid == ignore_actor_id or act.get("space_id") != space_id:
+                continue
+            if share and bool(actor.get("is_player")) != bool(act.get("is_player")):
                 continue
             ax, ay = int(act.get("x", -1)), int(act.get("y", -1))
             if ignore_distant_actors_from is not None:
@@ -2156,10 +2249,12 @@ class WorldEngine:
         if allow_cells and (x, y) in allow_cells:
             return True
         sid = space["space_id"]
+        if (x,y) in self._mayor_blocks_locked(sid,ignore_actor_id):
+            return False
         has_open_door = self._has_open_door_at_locked(sid, x, y)
         if not has_open_door and not self.get_cell_tile(space, x, y).get("walkable", True):
             return False
-        for ent in self._world["entities"].values():
+        for ent in self._walk_entities_locked(sid, cell=(x, y)):
             if ent.get("space_id") != sid or int(ent.get("z", 0)) != 0:
                 continue
             if not self._is_entity_blocking_locked(ent):
@@ -2170,6 +2265,10 @@ class WorldEngine:
             if aid == ignore_actor_id or act.get("space_id") != sid:
                 continue
             if int(act.get("x", -1)) == x and int(act.get("y", -1)) == y:
+                if self._town_passers_locked(sid, ignore_actor_id):
+                    mover = self._world["actors"][ignore_actor_id]
+                    if bool(mover.get("is_player")) != bool(act.get("is_player")):
+                        continue
                 return False
         return True
 
@@ -2183,6 +2282,7 @@ class WorldEngine:
         ignore_actor_id: str | None = None,
         ignore_distant_actors_from: tuple[int, int] | None = None,
         pass_interior_doors: bool = False,
+        road_only: bool = False,
     ) -> list[tuple[int, int]] | None:
         space = self._world["spaces"].get(space_id)
         if not space or not goal_cells:
@@ -2206,6 +2306,8 @@ class WorldEngine:
                 nx, ny = cx + dx, cy + dy
                 nxt = (nx, ny)
                 if nxt in parents or not (0 <= nx < w and 0 <= ny < h):
+                    continue
+                if road_only and space["tiles"].get(f"{nx},{ny}") not in ("cobble", "stone_tile", "wood_floor"):
                     continue
                 if not self.can_step_elevation(space, cx, cy, nx, ny):
                     continue
@@ -2424,8 +2526,11 @@ class WorldEngine:
         floor_index: int = 1,
         floor_label: str = "",
         building_group_id: str = "",
+        town_floor: bool = False,
     ) -> dict[str, Any]:
         with self._lock:
+            if parent_space_id and self._tycoon_locked(parent_space_id) and self._town_build_parent != parent_space_id:
+                raise ValueError("经营镇暂不支持扩建。")
             clean_name = clip_text(name, 16, "新空间")
             explicit_sid = str(fixed_space_id or "").strip()
             if explicit_sid:
@@ -2450,6 +2555,7 @@ class WorldEngine:
                 "floor_index": floor_index,
                 "floor_label": floor_label,
                 "building_group_id": building_group_id,
+                "town_floor": town_floor,
                 "hub_location_id": str(hub_location_id or "").strip(),
                 "district": district,
                 "ambient_phrase": ambient_phrase or f"一间叫作「{clean_name}」的小空间。",
@@ -2498,6 +2604,8 @@ class WorldEngine:
             spaces = self._world["spaces"]
             if sid not in spaces:
                 raise ValueError(f"空间不存在：{sid}")
+            if self._tycoon_locked(sid) and sid not in self._world["tycoon_by_realm"]:
+                raise ValueError("咖啡馆和宿舍正在使用，请在世界列表管理整个经营镇。")
             descendants = self._descendant_space_ids_locked(sid)
             delete_ids = {sid, *descendants}
             remaining = [k for k in spaces.keys() if k not in delete_ids]
@@ -2519,7 +2627,7 @@ class WorldEngine:
                 or (aid in owned_actor_ids and isolated
                     and self._realm_space_id_locked(act["space_id"]) == sid)
                 or (act.get("is_player") and self._realm_space_id_locked(act["space_id"]) in delete_ids
-                    and self._is_isolated_persona_realm_locked(act["space_id"]))
+                    and (self._is_isolated_persona_realm_locked(act["space_id"]) or self._tycoon_locked(act["space_id"])))
             }
             held_ids: set[str] = set()
             for aid, act in list(self._world["actors"].items()):
@@ -2595,6 +2703,8 @@ class WorldEngine:
                 ]
 
             for dsid in delete_ids:
+                self._world["tycoon_by_realm"].pop(dsid, None)
+                self._tycoon_clocks.pop(dsid, None)
                 self._isolated_active_actors.pop(dsid, None)
                 self._world["puzzle_memories"].pop(dsid, None)
                 self._world.get("weather_by_realm", {}).pop(dsid, None)
@@ -2739,6 +2849,8 @@ class WorldEngine:
             yield
             return
         spaces = {space_id} | (extra_spaces or set())
+        if any(self._tycoon_locked(sid) for sid in spaces):
+            raise ValueError("请使用经营模式的地图工具或建筑管理面板进行建设。")
         before = capture_build_state(self._world, spaces)
         old_pending = self._save_pending
         old_sequence = self._world["next_seq"]
@@ -2793,6 +2905,8 @@ class WorldEngine:
     def _apply_build_history_locked(self, space_id: str, *, undo: bool) -> dict[str, Any]:
         sid = str(space_id or self._world["active_space_id"]).strip()
         entry = self._build_history.head(sid, undo=undo)
+        if self._tycoon_locked(sid):
+            raise ValueError("请在经营面板管理设备。")
         if entry is None or not entry.applicable(self._world, undo=undo, tile_catalog=self._tile_catalog):
             raise ValueError("当前空间没有可撤销的建造操作。" if undo else "当前空间没有可重做的建造操作。")
         active = self._world["active_space_id"]
@@ -4114,8 +4228,13 @@ class WorldEngine:
         old_sid = str(actor.get("space_id") or "room_default").strip() or "room_default"
         new_sid = str(new_space_id or old_sid).strip() or old_sid
         if old_sid != new_sid:
-            self._sync_actor_world_state_locked(actor, old_sid)
             same_realm = self._realm_space_id_locked(old_sid) == self._realm_space_id_locked(new_sid)
+            if not same_realm and (self._tycoon_locked(old_sid) or self._tycoon_locked(new_sid)):
+                if actor.get("is_player") or actor.get("is_native_npc") or any(
+                    self._carries_item(actor, item) for item in self._world["entities"].values()
+                ):
+                    raise ValueError("经营镇的主控、原住民和随身物品不可跨域转移。")
+            self._sync_actor_world_state_locked(actor, old_sid)
             actor["space_id"] = new_sid
             for item in self._world["entities"].values():
                 if self._carries_item(actor, item):
@@ -4321,6 +4440,8 @@ class WorldEngine:
             ):
                 aid = f"{aid[:39]}_{uuid4().hex[:8]}"
             realm_sid = self._realm_space_id_locked(space_id)
+            if (self._tycoon_locked(space_id) or {}).get("mode") == "town" and self._build_events is None:
+                raise ValueError("请在镇长办公室的人才招募中心分配岗位和住处。")
             prior = self._world["actors"].get(aid, {"actor_id": aid, "name": clean_name, "host_character": host_character})
             clean_home = str(home_space_id or "").strip()
             assignment = None
@@ -4765,6 +4886,16 @@ class WorldEngine:
                     return True
         return sprite_pack.get_cached_sprite(self._data_root, key) is not None
 
+    def _sync_town_profile_locked(self, actor):
+        if actor.get("is_native_npc") or actor.get("is_player"):
+            return
+        for town in self._world["tycoon_by_realm"].values():
+            for aid, person in town["residents"].items():
+                if person.get("source_actor_id") == actor["actor_id"]:
+                    resident = self._world["actors"][aid]
+                    for field in ("sprite", "appearance", "map_style"):
+                        resident[field] = copy.deepcopy(actor[field])
+
     def set_actor_appearance(
         self,
         actor_id: str,
@@ -4804,6 +4935,8 @@ class WorldEngine:
                         if sib_key == char_key:
                             sib["appearance"] = copy.deepcopy(actor["appearance"])
                             sib["map_style"] = actor["map_style"]
+                            self._sync_town_profile_locked(sib)
+                self._sync_town_profile_locked(actor)
             elif actor.get("is_player"):
                 self._world.setdefault("character_appearances", {})[PLAYER_APPEARANCE_KEY] = {
                     "appearance": copy.deepcopy(actor["appearance"]),
@@ -4919,6 +5052,10 @@ class WorldEngine:
             actors = self._world["actors"]
             if aid not in actors:
                 raise ValueError(f"角色不存在：{aid}")
+            if any(aid in s["residents"] or any(aid in (shop.get("candidate"), shop.get("helper"))
+                                                 for shop in s["businesses"].values())
+                   for s in self._world["tycoon_by_realm"].values()):
+                raise ValueError("请在所属经营镇管理店员。")
             if len(actors) <= 1:
                 raise ValueError("至少需要保留一名角色，无法移除最后一位角色。")
 
@@ -4927,6 +5064,10 @@ class WorldEngine:
             self._clear_actor_rest_locked(act)
             self._cleanup_removed_actor_locked(aid, drop_carried=True)
             removed = actors.pop(aid)
+            for town in self._world["tycoon_by_realm"].values():
+                for person in town["residents"].values():
+                    if person.get("source_actor_id") == aid:
+                        person.pop("source_actor_id")
             if self._world.get("active_actor_id") == aid:
                 self._world["active_actor_id"] = next(iter(actors.keys()))
             self._append_event_locked(
@@ -5215,7 +5356,7 @@ class WorldEngine:
         memory = actor["autonomy"].setdefault("cognition", {}).setdefault("episodic_memory", {})
         subject = subject or {}
         episodic_memory.record(
-            memory, self._world["simulation_minutes"], self._world["spaces"][actor["space_id"]], kind, summary,
+            memory, self._local_minutes_locked(actor["space_id"]), self._world["spaces"][actor["space_id"]], kind, summary,
             subject_id=subject.get("actor_id") or subject.get("entity_id") or subject.get("zone_id") or "",
             subject_name=subject.get("name") or "",
         )
@@ -5996,6 +6137,8 @@ class WorldEngine:
             ent = self._world["entities"].get(eid)
             if not ent:
                 raise ValueError(f"物品不存在：{eid}")
+            if ent.get("business_asset"):
+                raise ValueError("经营资产不能直接编辑。")
             if custom_name is not None:
                 ent["name"] = clip_text(custom_name, 12, ent["name"])
             if brief is not None:
@@ -6043,6 +6186,8 @@ class WorldEngine:
             if space_id not in self._world["spaces"]:
                 raise ValueError(f"空间不存在：{space_id}")
             realm = self._realm_space_id_locked(space_id)
+            if self._tycoon_locked(realm):
+                raise ValueError("经营镇不接受临时造物。")
             if container_entity_id:
                 container = self._world["entities"].get(container_entity_id)
                 if (not container or "container" not in container["traits"]
@@ -6697,7 +6842,7 @@ class WorldEngine:
                                   ("entity_id", "name", "space_id", "parent_id", "x", "y", "footprint")})
                                  if joint_entity else None),
                 "player_ids": {aid for aid, a in self._world["actors"].items() if a.get("is_player")},
-                "minutes": self._world["simulation_minutes"],
+                "minutes": self._local_minutes_locked(sid),
                 "visible": visible,
                 "visible_peer_ids": visible_peer_ids,
                 "destinations": destinations,
@@ -6802,7 +6947,7 @@ class WorldEngine:
                     space, world_entities, time.time(), self._realm_clock_offset_locked(space_id),
                 ),
                 "weather": self._weather_view_locked(space_id),
-                "simulation_minutes": float(self._world["simulation_minutes"]),
+                "simulation_minutes": float(self._local_minutes_locked(space_id)),
             }
             if entity_ids is not None:
                 present = {ent["entity_id"] for ent in entities}
@@ -6850,6 +6995,22 @@ class WorldEngine:
         through_actor = front_actor is not None and self._is_floor_walkable_locked(
             space, fx, fy, ignore_actor_id=front_actor,
         )
+        business = self._tycoon_locked(sid)
+        village = business and business.get("village")
+        def rank(cells, best, priority, z=0):
+            # Match the HUD. Side-by-side targets precede diagonal ones and
+            # an unused bed beats a neighbour's bed at the same distance.
+            if village and best[1]==1 and all(x!=px and y!=py for x,y in cells):
+                priority += 5
+            return (*best,priority,-z)
+
+        if village:
+            from .tycoon import roaming
+            if sid == self._realm_space_id_locked(sid):
+                for item in roaming.spots(self._world,business,sid):
+                    best = min(_score_pos(x,y) for x,y in roaming.footprint(item))
+                    if best[1] <= 1:
+                        ranked.append((rank(roaming.footprint(item),best,2),item))
         priority = (
             "read", "leave_rest", "rest", "consume", "interact",
             "turn_on", "turn_off", "open", "unlock", "close", "take", "look",
@@ -6871,14 +7032,18 @@ class WorldEngine:
                 continue
             if is_door:
                 z = int(ent.get("z", 0))
-                rank = (0, 1, 2, -z) if blocked_approach else (*best, 0, -z)
-                ranked.append((rank, {
+                score = (0, 1, 2, -z) if blocked_approach else rank(cells,best,0,z)
+                ranked.append((score, {
                     "kind": "portal",
                     "target_id": ent["entity_id"],
                     "name": ent["name"],
                     "label": f"推开「{ent['name']}」",
                     "blocked_approach": blocked_approach,
                 }))
+                continue
+            if village and (spot:=roaming.furniture(business,sid,ent)):
+                order = 4 if spot["use"] in ("private","occupied") else 1
+                ranked.append((rank(cells,best,order),spot))
                 continue
             verbs = dict(self.legal_verbs(ent, player))
             if portal is not None and not portal.get("is_open") and ("open" in verbs or "knock" in verbs):
@@ -6892,7 +7057,7 @@ class WorldEngine:
                 }))
                 continue
             action = next(key for key in priority if key in verbs)
-            ranked.append(((*best, 4 if action == "look" else 1, -int(ent.get("z", 0))), {
+            ranked.append((rank(cells,best,4 if action=="look" else 1,int(ent.get("z",0))), {
                 "kind": "entity",
                 "target_id": ent["entity_id"],
                 "name": ent["name"],
@@ -6900,6 +7065,8 @@ class WorldEngine:
                 "label": f"{verbs[action]}「{ent['name']}」",
             }))
         ranked.sort(key=lambda pair: pair[0])
+        if village:
+            return [item for _, item in ranked]
         actionable = [item for _, item in ranked if item.get("action") != "look"]
         if actionable or not ranked:
             return actionable
@@ -6918,7 +7085,7 @@ class WorldEngine:
             actors = self._world["actors"]
             legacy = actors.get(base_id) or {}
             legacy_realm = self._realm_space_id_locked(legacy.get("space_id", ""))
-            if self._is_isolated_persona_realm_locked(realm):
+            if self._is_isolated_persona_realm_locked(realm) or self._tycoon_locked(realm):
                 scoped_id = f"{base_id}_{hashlib.sha256(realm.encode()).hexdigest()[:16]}"
                 return scoped_id if scoped_id in actors or legacy_realm != realm else base_id
             sandbox_id = f"{base_id}_sandbox"
@@ -6956,6 +7123,12 @@ class WorldEngine:
             existing = self._world["actors"].get(pid)
             if existing is not None:
                 cur_sid = str(existing.get("space_id") or "")
+                # Switching from the observer view must not transport a working
+                # mayor (or carried goods) across a door.
+                if (space_id and cur_sid != target_sid and cur_sid in self._world["spaces"]
+                        and (self._tycoon_locked(target_sid) or {}).get("development")
+                        and self._realm_space_id_locked(cur_sid) == self._realm_space_id_locked(target_sid)):
+                    target_sid = cur_sid
                 if space_id and cur_sid != target_sid:
                     space = self._world["spaces"][target_sid]
                     tx, ty = self._find_open_floor_cell_locked(space, preferred_x=space["width"] // 2, preferred_y=space["height"] // 2, ignore_actor_id=pid)
@@ -7032,7 +7205,7 @@ class WorldEngine:
         with self._lock:
             actor = self._world["actors"][actor_id]
             items = self._pack_items_locked(actor_id)
-            if not actor.get("inventory_started"):
+            if not actor.get("inventory_started") and not self._tycoon_locked(actor["space_id"]):
                 actor["inventory_started"] = True
                 if not items:
                     snack = self._instantiate_blueprint_locked(
@@ -7294,6 +7467,8 @@ class WorldEngine:
                 chest["traits"]["container"]["owner_actor_id"] = owner_id
                 self._save_world_locked()
                 return f"已设置「{chest['name']}」的使用权限。"
+            if (item and item.get("business_asset")) or (operation == "claim" and self._tycoon_locked(sid)):
+                raise ValueError("经营物品请从柜台采购。")
             if operation == "claim":
                 blueprint = self.all_blueprints(include_ephemeral=False).get(blueprint_id)
                 if not actor.get("is_player") or not blueprint or not self._packable_locked({**blueprint, "entity_id": ""}):
@@ -7505,6 +7680,10 @@ class WorldEngine:
                     "name": prompt["name"],
                     "message": f"走近 {prompt['name']}，准备面对面说话。",
                 }
+            if prompt.get("use"):
+                if action and action!=prompt["use"]:
+                    return {**result,"kind":"action","message":"眼前的互动目标已变化。"}
+                return {**result,"kind":"town_touch","target":prompt}
             entity_id = prompt["target_id"]
             entity = self._world["entities"][entity_id]
             explicit = bool(action)
@@ -7569,13 +7748,15 @@ class WorldEngine:
     def plan_actor_route(
         self, actor_id: str, space_id: str, x: int, y: int, *, reach: int, stride: int,
         cardinal: bool = False, region: tuple[int, int, int, int] | None = None, avoid_actors: bool = False,
+        footprint: tuple[int, int] = (1, 1),
     ) -> list[tuple[int, int]]:
         with self._lock:
             actor = self._world["actors"].get(actor_id)
             if actor is None or actor["space_id"] != space_id:
                 return []
             goals = {
-                (x + dx, y + dy)
+                (x + i + dx, y + j + dy)
+                for i in range(footprint[0]) for j in range(footprint[1])
                 for dx in range(-reach, reach + 1)
                 for dy in range(-reach, reach + 1)
                 if not cardinal or abs(dx) + abs(dy) <= reach
@@ -7585,6 +7766,18 @@ class WorldEngine:
                 goals = {(gx, gy) for gx, gy in goals if left <= gx <= right and top <= gy <= bottom}
             distant = stride > 1 or max(abs(x - int(actor["x"])), abs(y - int(actor["y"]))) > 3
             ignore_from = (int(actor["x"]), int(actor["y"])) if distant and not avoid_actors else None
+            space = self._world["spaces"][space_id]
+            if (avoid_actors and space.get("valley_seed") is not None and
+                    space["tiles"].get(f"{actor['x']},{actor['y']}") in ("cobble", "stone_tile", "wood_floor")):
+                # Prefer the street network when both endpoints have road access.
+                # A crowd at a doorway must still permit a detour across open grass.
+                paved = {p for p in goals if space["tiles"].get(f"{p[0]},{p[1]}") in
+                         ("cobble", "stone_tile", "wood_floor")}
+                if paved:
+                    road_path = self._bfs_locked(space_id, (actor["x"], actor["y"]), paved,
+                                                 ignore_actor_id=actor_id, road_only=True)
+                    if road_path:
+                        return road_path[:stride + 1]
             path = self._bfs_locked(
                 space_id, (actor["x"], actor["y"]), goals, ignore_actor_id=actor_id,
                 ignore_distant_actors_from=ignore_from,
@@ -7598,6 +7791,7 @@ class WorldEngine:
 
     def advance_live_route(
         self, actor_id: str, space_id: str, move_seq: int, cell: tuple[int, int], *, persist: bool,
+        include_frame: bool = True,
     ) -> dict[str, Any] | None:
         with self._lock:
             actor = self._world["actors"].get(actor_id)
@@ -7610,6 +7804,8 @@ class WorldEngine:
             if not self._is_floor_walkable_locked(self._world["spaces"][space_id], *cell, ignore_actor_id=actor_id):
                 return None
             self._finish_move_locked(actor, [start, cell], record_event=persist)
+            if not include_frame:
+                return {"move_seq": actor["move_seq"]}
             return self.live_actor_frame(actor_id)
 
     def cognitive_act(
@@ -7732,6 +7928,7 @@ class WorldEngine:
                 raise ValueError(f"角色不存在：{actor_id}")
             norm = normalize_actor({"name": actor["name"], "sprite": sprite})["sprite"]
             actor["sprite"] = norm
+            self._sync_town_profile_locked(actor)
             self._save_world_locked()
             return copy.deepcopy(actor)
 
@@ -7759,11 +7956,11 @@ class WorldEngine:
                 for aid, act in actors.items():
                     if act.get("space_id") == sid:
                         return aid
-                if self._is_isolated_persona_realm_locked(sid):
+                if self._is_isolated_persona_realm_locked(sid) or self._tycoon_locked(sid):
                     return ""
                 actors = {
                     aid: act for aid, act in actors.items()
-                    if not self._is_isolated_persona_realm_locked(act["space_id"])
+                    if not self._is_isolated_persona_realm_locked(act["space_id"]) and not self._tycoon_locked(act["space_id"])
                 }
 
             if not actors:
@@ -7821,12 +8018,15 @@ class WorldEngine:
         delivery_mode: str = "silent",
         note_text: str = "",
         portal_target_space_id: str = "",
+        quarter_turns: int = 0,
     ) -> dict[str, Any]:
         with self._lock:
             bp = self._lookup_blueprint_locked(blueprint_id, space_id)
             if not bp:
                 raise ValueError(f"素材蓝图不存在：{blueprint_id}")
             sid = str(space_id or self._world["active_space_id"])
+            if quarter_turns % 2:
+                bp = {**bp, "footprint": bp["footprint"][::-1]}
             parent_id, px, py, pz = self._resolve_placement_locked(
                 sid,
                 int(x),
@@ -8032,6 +8232,8 @@ class WorldEngine:
             sid = str(space_id or self._world["active_space_id"])
             if sid not in self._world["spaces"]:
                 raise ValueError(f"空间不存在：{sid}")
+            if self._tycoon_locked(sid):
+                raise ValueError("经营镇不能清空或重复领取初始物品。")
             removed = [eid for eid, ent in self._world["entities"].items()
                        if ent.get("space_id") == sid and not ent["parent_id"].startswith(("inventory:", "actor:", "keyring:"))]
             affected = {sid} | self._inbound_portal_spaces_locked(sid)
@@ -8869,6 +9071,8 @@ class WorldEngine:
                 return f"这个世界里没有编号为「{eid}」的东西。"
             canon = _VERB_ALIASES.get(str(action or "").strip().lower()) or _VERB_ALIASES.get(str(action or "").strip(), "")
             traits = ent["traits"]
+            if ent.get("business_asset"):
+                return "请在经营面板处理设备和库存。"
             portal_door = "portal" in traits and "container" not in traits
             if portal_door and canon in ("open", "close") and self.chebyshev_distance(actor, ent) > 1:
                 return DOOR_OUT_OF_REACH
@@ -9271,7 +9475,8 @@ class WorldEngine:
         if not target_space:
             return False, f"「{ent['name']}」那边还没有接通别的空间。", {}
         source_sid = str(ent["space_id"])
-        if (self._is_isolated_persona_realm_locked(source_sid) or self._is_isolated_persona_realm_locked(target_sid)) and (
+        if (self._is_isolated_persona_realm_locked(source_sid) or self._is_isolated_persona_realm_locked(target_sid)
+                or self._tycoon_locked(source_sid) or self._tycoon_locked(target_sid)) and (
             self._realm_space_id_locked(source_sid) != self._realm_space_id_locked(target_sid)
         ):
             return False, "这扇门无法通往其他平行世界。", {}
@@ -9304,6 +9509,16 @@ class WorldEngine:
             actor["facing"] = "up"
         elif dest_kind == "town":
             actor["facing"] = "down"
+        source = self._world["spaces"][source_sid]
+        if source.get("town_floor") or target_space.get("town_floor"):
+            street, floor = (source, target_space) if dest_kind == "building" else (target_space, source)
+            building = next((b for b in street.get("buildings", ())
+                             if b["interior_space_id"] == floor["space_id"]), None)
+            if building:
+                directions = ({"north": "down", "south": "up", "east": "left", "west": "right"}
+                              if dest_kind == "building" else
+                              {"north": "up", "south": "down", "east": "right", "west": "left"})
+                actor["facing"] = directions[building["entrance_side"]]
         self._refresh_actor_expression_locked(actor)
         if not self._is_isolated_persona_realm_locked(target_sid):
             self._world["active_space_id"] = target_sid
@@ -9530,6 +9745,8 @@ class WorldEngine:
             tgt = self._world["entities"].get(sid_tgt)
             if not src or not tgt:
                 return "找不到你要一起使用的两件东西。"
+            if src.get("business_asset") or tgt.get("business_asset") or self._tycoon_locked(actor["space_id"]):
+                return "请通过咖啡馆配方加工。"
             vis_ids = {v["entity_id"] for v in self.visible_entities(actor_id)}
             if sid_src not in vis_ids or sid_tgt not in vis_ids:
                 return "这两件东西里至少有一件不在你视野里。"
@@ -9588,6 +9805,8 @@ class WorldEngine:
         return int(light["sim_day"]) if float(light["hour_float"]) >= 6.0 else int(light["sim_day"]) - 1
 
     def _restock_shops_locked(self, realm_sid: str, cur_now: float) -> list[str]:
+        if self._tycoon_locked(realm_sid):
+            return []
         realm_space = self._world["spaces"].get(realm_sid)
         buildings = self._realm_buildings_locked(realm_sid) if realm_space else None
         if not realm_space or not isinstance(buildings, list) or not buildings:
@@ -9764,6 +9983,8 @@ class WorldEngine:
                 ]
                 sim_now = float(self._world.get("simulation_minutes") or 0.0)
                 w_map = self._world.setdefault("weather_by_realm", {})
+                managed = {sid for sid in self._world["spaces"] if self._tycoon_locked(sid)}
+                root_realms = [sid for sid in root_realms if sid not in managed]
                 for r_sid in root_realms:
                     prev_w = self._weather_state_locked(r_sid)
                     prev_code = prev_w["current"]
@@ -9777,9 +9998,11 @@ class WorldEngine:
                 open_room_spaces = {ent["space_id"] for ent in self._world["entities"].values()
                                     if self._is_interior_door(ent) and ent["traits"]["portal"].get("is_open")
                                     and ent["traits"]["portal"].get("is_locked")}
-                for sid in open_room_spaces:
+                for sid in open_room_spaces - managed:
                     self._close_crossed_room_doors_locked(sid)
                 for eid, ent in self._world["entities"].items():
+                    if ent["space_id"] in managed:
+                        continue
                     th = (ent.get("traits") or {}).get("thermal")
                     if not th:
                         continue
@@ -9812,6 +10035,8 @@ class WorldEngine:
 
                 for act in self._world["actors"].values():
                     if act.get("is_player") or act.get("actor_status", "active") != "active":
+                        continue
+                    if act["space_id"] in managed:
                         continue
                     vit = act["vitals"]
                     rest_id = act.get("resting_on_id")
@@ -9886,6 +10111,8 @@ class WorldEngine:
             if not sid or sid not in self._world["spaces"]:
                 return None
             realm_sid = self._realm_space_id_locked(sid)
+            if self._tycoon_locked(realm_sid):
+                return None
             realm_space = self._world["spaces"].get(realm_sid)
             if not isinstance(realm_space, dict):
                 return None
@@ -10038,6 +10265,8 @@ class WorldEngine:
         return self.resolve_actor_id(space_id=space_id)
 
     def _entity_ui_payload_locked(self, entity: Mapping[str, Any], viewer: str) -> dict[str, Any] | None:
+        if entity.get("business_asset", {}).get("kind") == "commodity":
+            return None
         if entity.get("ephemeral_realm_id") and entity["z"] < 0:
             parent_id = entity["parent_id"]
             if parent_id.startswith("entity:"):
@@ -10054,33 +10283,84 @@ class WorldEngine:
         item["state_tags"] = self.entity_state_tags(item)
         return item
 
-    def snapshot_for_ui(self, space_id: str = "") -> dict[str, Any]:
+    def snapshot_for_ui(self, space_id: str = "", *, town_cache: Mapping[str, Any] | None = None) -> dict[str, Any]:
         with self._lock:
             sid = str(space_id or self._world.get("active_space_id") or "")
             if sid not in self._world["spaces"]:
                 sid = next(iter(self._world["spaces"]))
-            space = copy.deepcopy(self._world["spaces"][sid])
+            current = self._world["spaces"][sid]
+            space = copy_with_terrain(current, (current,))
+            business = self._tycoon_locked(sid)
+            realm_sid = self._realm_space_id_locked(sid)
+            # Payments and production change the ledger, not the floor plan.
+            # Compare actual map content, including new buildings, paving and
+            # edited rooms. Never use a window's cache hint as a viewer ID.
+            layout = ""
+            if business and business.get("district_version") == 1:
+                maps = [self._world["spaces"][key] for key in (realm_sid, *business["rooms"])]
+                layout = hashlib.sha256(_compact_json_bytes(maps)).hexdigest()
+            compact = bool(layout and isinstance(town_cache, Mapping) and
+                           town_cache.get("realm_id") == realm_sid and
+                           town_cache.get("layout") == layout and
+                           not self._is_isolated_persona_realm_locked(sid) and
+                           not (self._world.get("external_overlays") or {}).get(realm_sid))
+            street_only = compact and town_cache.get("street_only") is True
+            known_art = town_cache.get("actor_art") if street_only else None
+            reuse_street = compact and sid == realm_sid and town_cache.get("street") is True
             entities_in_space: list[dict[str, Any]] = []
             viewer = self._entity_ui_viewer_locked(sid)
             for ent in self._world["entities"].values():
                 if ent.get("space_id") != sid or ent["parent_id"].startswith(("inventory:", "keyring:")):
                     continue
+                if (reuse_street and ent["z"] == 0 and "outdoor" in ent.get("tags", ())
+                        and ent["parent_id"] == "space:"+sid and not ent.get("business_asset")):
+                    # Shared street scenery has fixed sprites. Refresh switches,
+                    # seats and inspection state, never reuse private contents.
+                    traits = ent["traits"]
+                    if traits.keys() <= {"switchable", "restable"}:
+                        entities_in_space.append({
+                            "street_ref": True, "entity_id": ent["entity_id"],
+                            "traits": copy.deepcopy(traits), "state_tags": self.entity_state_tags(ent),
+                            "detail": ("" if ent.get("ephemeral_realm_id") and viewer not in ent.get("examined_by", ())
+                                       else ent.get("detail", "")),
+                            "traces": copy.deepcopy(ent["traces"]),
+                        })
+                        continue
                 item = self._entity_ui_payload_locked(ent, viewer)
                 if item is not None:
                     entities_in_space.append(item)
 
-            realm_sid = self._realm_space_id_locked(sid)
             is_opaque = self._is_opaque_realm_locked(sid)
             actors_out: list[dict[str, Any]] = []
             home_maps = {}
             for act in self._world["actors"].values():
                 if act.get("actor_status", "active") == "missing":
                     continue
-                a = copy.deepcopy(act)
-                a["room_keys"] = self._room_keys_locked(act["actor_id"])
-                a["sprite"] = self._sprite_with_data_url(a["sprite"])
-                a["active_sprite"] = self._actor_active_sprite_payload(a)
-                if not a.get("is_player") and a.get("space_id") in self._world["spaces"]:
+                if compact and self._realm_space_id_locked(act["space_id"]) != realm_sid:
+                    continue
+                # Portals and walking frames should not transport the same full
+                # host-pack illustrations over and over. Only reuse visual data
+                # from this actor, on this layout and with this exact expression.
+                art_key = ""
+                if (layout and not is_opaque and act.get("space_id") in (realm_sid, *business["rooms"])
+                        and (act["sprite"].get("mode") == "host_pack" or
+                             (act.get("appearance") or {}).get("custom_frames"))):
+                    art_key = hashlib.sha256(_compact_json_bytes([
+                        act["actor_id"], act["sprite"], act.get("expression"), act.get("appearance")
+                    ])).hexdigest()
+                same_art = bool(art_key and isinstance(known_art, Mapping)
+                                and known_art.get(act["actor_id"]) == art_key)
+                a = copy.deepcopy({k: v for k, v in act.items() if k not in ("sprite", "appearance")}
+                                  if same_art else act)
+                a["room_keys"] = [] if street_only else self._room_keys_locked(act["actor_id"])
+                if same_art:
+                    a["art_ref"] = art_key
+                else:
+                    a["sprite"] = self._sprite_with_data_url(a["sprite"])
+                    a["active_sprite"] = self._actor_active_sprite_payload(a)
+                    if art_key and (a["active_sprite"]["data_url"] or a["sprite"].get("mode") != "host_pack"):
+                        a["art_rev"] = art_key
+                if not street_only and not a.get("is_player") and a.get("space_id") in self._world["spaces"]:
                     a_realm = self._realm_space_id_locked(a["space_id"])
                     if a_realm not in home_maps:
                         buildings = self._residence_buildings_locked(a_realm)
@@ -10096,7 +10376,7 @@ class WorldEngine:
                 actors_out.append(a)
 
             blueprints_out = []
-            for bp in self.all_blueprints(include_ephemeral=False).values():
+            for bp in (() if compact else self.all_blueprints(include_ephemeral=False).values()):
                 b = copy.deepcopy(bp)
                 b["sprite"] = self._sprite_with_data_url(b["sprite"])
                 blueprints_out.append(b)
@@ -10193,7 +10473,7 @@ class WorldEngine:
             if active_aid:
                 viewer_ids.add(active_aid)
             events_out: list[dict[str, Any]] = []
-            for ev in reversed(self.read_recent_events(40)):
+            for ev in reversed([] if street_only else self.read_recent_events(40)):
                 kind_ev = str(ev.get("kind") or "")
                 if kind_ev in (
                     "covert_directive_assigned",
@@ -10213,43 +10493,50 @@ class WorldEngine:
                     continue
                 events_out.append(ev)
 
+            scene = {}
+            if business and business.get("district_version") == 1:
+                from .tycoon.rooms import scene as street_scene
+                scene["street_view"] = street_scene(self._world, business, realm_sid, sid, reuse_outdoors=compact)
+                scene["street_view"]["layout"] = layout
+                if compact:
+                    scene["town_delta"] = True
+            entity_counts = Counter(ent.get("space_id") for ent in self._world["entities"].values())
+            child_counts = Counter(sp.get("parent_space_id") for sp in self._world["spaces"].values())
             return {
+                **scene,
                 "active_space_id": sid,
                 "active_actor_id": active_aid,
                 "player_actor_id": player_id if self._world["actors"].get(player_id) else "",
                 "realm_space_id": realm_sid,
+                "tycoon": self.tycoon_status(realm_sid) if business else None,
+                "read_only_error": self._read_only_error,
                 "opaque_minds": is_opaque,
                 "isolated_persona": self._is_isolated_persona_realm_locked(sid),
                 "external_overlay": copy.deepcopy((self._world.get("external_overlays") or {}).get(realm_sid)),
                 "clock_offset_minutes": float(self._world.get("clock_offset_minutes") or 0.0),
-                "simulation_minutes": float(self._world.get("simulation_minutes") or 0.0),
+                "simulation_minutes": business["clock"]["minute"] if business else float(self._world.get("simulation_minutes") or 0.0),
                 "looked_entities": dict(self._world.get("looked_entities") or {}),
                 "spaces": [
                     {
-                        **copy.deepcopy(sp),
+                        **({"space_id": sp["space_id"]} if compact else copy_with_terrain(sp, (sp,))),
+                        "tycoon_difficulty": self._world["tycoon_by_realm"].get(sp["space_id"], {}).get("difficulty", ""),
+                        "tycoon_mode": self._world["tycoon_by_realm"].get(sp["space_id"], {}).get("mode", ""),
                         "realm_space_id": self._realm_space_id_locked(sp["space_id"]),
-                        "entity_count": sum(
-                            1
-                            for ent in self._world["entities"].values()
-                            if ent.get("space_id") == sp.get("space_id")
-                        ),
+                        "entity_count": entity_counts[sp["space_id"]],
                         "actor_names": [
                             str(act.get("name") or act.get("actor_id") or "")
                             for act in self._world["actors"].values()
                             if act.get("space_id") == sp.get("space_id")
                             and act.get("actor_status", "active") != "missing"
                         ],
-                        "child_count": sum(
-                            1
-                            for sp2 in self._world["spaces"].values()
-                            if str(sp2.get("parent_space_id") or "").strip() == str(sp.get("space_id") or "")
-                        ),
+                        "child_count": child_counts[sp["space_id"]],
                     }
                     for sp in self._world["spaces"].values()
+                    if not compact or self._realm_space_id_locked(sp["space_id"]) == realm_sid
                 ],
                 "space": space,
                 "build_history": self._build_history_status_locked(sid),
-                "stamps": copy.deepcopy(list(self._stamps.values())),
+                "stamps": [] if compact else copy.deepcopy(list(self._stamps.values())),
                 "parent_space": parent_space_summary,
                 "child_spaces": child_spaces,
                 "building_floors": building_floors,
@@ -10265,6 +10552,6 @@ class WorldEngine:
                 "entities": entities_in_space,
                 "actors": actors_out,
                 "blueprints": blueprints_out,
-                "host_characters": self.list_host_characters(),
+                "host_characters": [] if compact else self.list_host_characters(),
                 "events": events_out,
             }

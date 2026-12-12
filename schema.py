@@ -168,6 +168,11 @@ TILE_CATALOG: dict[str, dict[str, Any]] = {
         "alt": "#326f91",
         "accent": "#7cc7e8",
     },
+    "wildwood": {
+        "tile_id": "wildwood", "name": "山谷密林", "category": "outdoor",
+        "walkable": False, "is_wall": False, "texture": "leaves",
+        "main": "#254e41", "alt": "#193d38", "accent": "#498147",
+    },
     "hedge": {
         "tile_id": "hedge",
         "name": "灌木篱笆",
@@ -954,6 +959,8 @@ def normalize_buildings(raw: Any, width: int, height: int) -> list[dict[str, Any
             "h": h,
             "door_x": door_x,
             "door_y": door_y,
+            **({"entrance_side": item["entrance_side"]} if item.get("entrance_side") in
+               ("north", "west", "east", "south") else {}),
             "roof_color": _hex_color(item.get("roof_color"), "#a85646"),
             "interior_space_id": str(item.get("interior_space_id") or "").strip(),
             "category": category,
@@ -973,8 +980,9 @@ def normalize_buildings(raw: Any, width: int, height: int) -> list[dict[str, Any
 def normalize_space(raw: Mapping[str, Any], *, tile_catalog: Mapping[str, Any] = TILE_CATALOG) -> dict[str, Any]:
     name = clip_text(raw.get("name"), 16, "默认房间")
     sid = str(raw.get("space_id") or "").strip() or slugify(name, prefix="space")
-    width = clamp_int(raw.get("width"), MIN_SPACE_WIDTH, MAX_SPACE_WIDTH, 12)
-    height = clamp_int(raw.get("height"), MIN_SPACE_HEIGHT, MAX_SPACE_HEIGHT, 9)
+    town_floor = raw.get("town_floor") is True and raw.get("space_kind") == "building"
+    width = clamp_int(raw.get("width"), 5 if town_floor else MIN_SPACE_WIDTH, MAX_SPACE_WIDTH, 12)
+    height = clamp_int(raw.get("height"), 5 if town_floor else MIN_SPACE_HEIGHT, MAX_SPACE_HEIGHT, 9)
     wall_rows = clamp_int(raw.get("wall_rows"), 0, max(1, height // 3), 1)
     light = str(raw.get("ambient_light") or "auto").strip().lower()
     if light not in VALID_LIGHT_MODES:
@@ -995,6 +1003,8 @@ def normalize_space(raw: Mapping[str, Any], *, tile_catalog: Mapping[str, Any] =
         "height": height,
         "wall_rows": wall_rows,
         "space_kind": space_kind,
+        **({"town_floor": True} if town_floor else {}),
+        **({"valley_seed": raw["valley_seed"]} if type(raw.get("valley_seed")) is int else {}),
         "parent_space_id": str(raw.get("parent_space_id") or "").strip(),
         "floor_index": clamp_int(raw.get("floor_index"), -2, 5, 1),
         "floor_label": clip_text(raw.get("floor_label"), 8, ""),

@@ -9,15 +9,15 @@
 from __future__ import annotations
 
 import copy
-import logging
 import threading
 from collections.abc import Callable, Mapping
 from typing import Any
 
+from . import plugin_logger
 from . import map_generator, persona_bridge, text_compiler
 from .schema import normalize_pixel_grid
 
-logger = logging.getLogger(__name__)
+logger = plugin_logger(__name__)
 
 BRIDGE_PROTOCOL_VERSION = 1
 
@@ -912,7 +912,7 @@ class WorldBridge:
                     realm_sid = self._engine.realm_space_id(eff_sid) if eff_sid else ""
                     raw_actors = self._engine.list_actors()
                     realm_space_ids = {sp["space_id"] for sp in snap.get("spaces", ()) if sp.get("realm_space_id") == realm_sid}
-                sim_min = float(world.get("simulation_minutes") or 0.0)
+                sim_min = float(self._engine._local_minutes_locked(eff_sid))
                 realm_entities = [
                     {
                         "entity_id": e["entity_id"],

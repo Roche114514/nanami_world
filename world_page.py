@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import logging
 import threading
 import time
 import uuid
@@ -10,10 +9,12 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Callable
 
+from . import plugin_logger
 from . import danganronpa_catalog, native_window, persona_bridge, projector, schedule, sprite_pack, text_compiler
 from .cognitive_engine import cognitive_summary
+from .tycoon.state import Rejected
 
-logger = logging.getLogger(__name__)
+logger = plugin_logger(__name__)
 
 CANVAS_PAGE_ID = "world_canvas"
 SETTINGS_PAGE_ID = "world_settings"
@@ -30,8 +31,10 @@ def _ok_with_snap(
     space_id: str = "",
     world_chat: Any = None,
     custom_persona_dir: str = "",
+    town_cache: Any = None,
 ) -> dict[str, Any]:
-    snap = engine.snapshot_for_ui(space_id)
+    snap = (engine.snapshot_for_ui(space_id, town_cache=town_cache)
+            if isinstance(town_cache, dict) else engine.snapshot_for_ui(space_id))
     eff_sid = str(snap.get("active_space_id") or space_id or "room_default").strip() or "room_default"
     realm_id = snap["realm_space_id"]
     isolated = snap["isolated_persona"]
@@ -46,6 +49,17 @@ def _ok_with_snap(
     aid = snap.get("active_actor_id") or ""
     if not any(actor["actor_id"] == aid for actor in snap["actors"]):
         aid = snap["active_actor_id"] = ""
+    if snap.get("town_delta") and town_cache.get("street_only") is True:
+        # An acknowledged street layout, no open inspector or conversation.
+        # Leave the physical scene and filtered actors authoritative. Do not
+        # interrogate the entire character library or generate a text scene
+        # to walk through a door. Fetch them when the player opens the dock.
+        for key in ("town_delta", "space", "tile_catalog", "palettes", "blueprints",
+                    "stamps", "host_characters", "events"):
+            snap.pop(key, None)
+        snap.update(active_cognition={}, actor_relations={}, active_schedule={}, active_l0={},
+                    key_loans=[], pending_key_loan=None, street_only=True)
+        return {"ok": True, "town_frame": snap, **(extra or {})}
     snap["active_cognition"] = {}
     snap["key_loans"] = engine.key_loans_for(aid) if aid else []
     snap["pending_key_loan"] = engine.pending_key_loan_response(aid) if aid else None
@@ -59,6 +73,7 @@ def _ok_with_snap(
     ]
     is_opaque = bool(snap.get("opaque_minds"))
     act = None
+    vis_l0 = None
     if aid:
         act = next((a for a in (snap.get("actors") or []) if a.get("actor_id") == aid), None)
         if act:
@@ -166,6 +181,9 @@ def _ok_with_snap(
             "text": f"【{act['name']}】内心想法与私人议程未公开（当前处于暗箱视角）。{status_txt}",
             "anchors": [],
         }
+    elif act and snap.get("street_view") and act["space_id"] == eff_sid:
+        # Reuse this actor's own filtered sight, never the street cutaway.
+        terminal = projector.project_terminal_data(engine, aid, ui_snapshot=snap, visible=vis_l0)
     else:
         terminal = projector.project_terminal_data(engine, aid, consume_diffs=False) if aid else {"text": "（尚未导入角色）", "anchors": []}
     chat_history = world_chat.get_history(aid, space_id=eff_sid) if (world_chat is not None and aid) else []
@@ -177,6 +195,12 @@ def _ok_with_snap(
     }
     if extra:
         out.update(extra)
+    if snap.pop("town_delta", False):
+        # The compact reply is opt-in and cannot be mistaken for a full
+        # snapshot by a window which just opened a different town.
+        out["town_frame"] = out.pop("snapshot")
+        for key in ("space", "tile_catalog", "palettes", "blueprints", "stamps", "host_characters"):
+            snap.pop(key, None)
     return out
 
 
@@ -211,7 +235,7 @@ def register_pages(
 
         return _runner
 
-    def _snap_ok(extra: dict[str, Any] | None = None, *, space_id: str = "") -> dict[str, Any]:
+    def _snap_ok(extra: dict[str, Any] | None = None, *, space_id: str = "", town_cache: Any = None) -> dict[str, Any]:
         cfg = settings_store.get()
         merged = dict(extra or {})
         merged.setdefault("pixellab_ready", bool(getattr(cfg, "pixellab_api_key", "").strip()))
@@ -221,6 +245,7 @@ def register_pages(
             space_id=space_id,
             world_chat=world_chat,
             custom_persona_dir=str(getattr(cfg, "persona_data_dir", "") or ""),
+            town_cache=town_cache,
         )
 
     _regen_lock = threading.Lock()
@@ -309,7 +334,7 @@ def register_pages(
             if initial["isolated_persona"]:
                 sid = next((sp["space_id"] for sp in initial["spaces"]
                             if not engine.is_isolated_persona_realm(sp["space_id"])), "")
-        out = _snap_ok(space_id=sid)
+        out = _snap_ok(space_id=sid, town_cache=v.get("town_cache"))
         if world_chat is not None and v.get("roaming"):
             out["player_greeting"] = world_chat.pending_player_greeting(sid)
         return out
@@ -513,6 +538,7 @@ def register_pages(
         actor = engine.import_actor(
             name=name,
             host_character=lookup_name,
+            persona_brief=(str(matched_host.get("brief") or "") if matched_host and not req_actor_id else ""),
             actor_id=req_actor_id,
             space_id=str(v.get("space_id") or ""),
             x=v.get("x"),
@@ -818,6 +844,9 @@ def register_pages(
         for a in actors_all:
             if a.get("is_player") or a.get("actor_status", "active") == "missing":
                 continue
+            local_realm = a.get("native_realm_id") or a.get("ephemeral_realm_id")
+            if local_realm and local_realm != realm_sid:
+                continue
             cname = str(a.get("host_character") or a.get("name") or "").strip()
             if not cname or cname in seen_names:
                 continue
@@ -960,6 +989,7 @@ def register_pages(
         return _snap_ok(
             {"portal_result": res, "feedback": res.get("feedback", "")},
             space_id=str(res.get("target_space_id") or ""),
+            town_cache=v.get("town_cache"),
         )
 
     def _act_move_actor(v: dict[str, Any]) -> dict[str, Any]:
@@ -1021,7 +1051,10 @@ def register_pages(
 
     def _act_switch_space(v: dict[str, Any]) -> dict[str, Any]:
         sp = engine.switch_space(str(v.get("space_id") or ""))
-        return _snap_ok({"space": sp}, space_id=sp["space_id"])
+        out = _snap_ok(space_id=sp["space_id"], town_cache=v.get("town_cache"))
+        if "snapshot" in out:
+            out["space"] = sp
+        return out
 
     def _act_delete_space(v: dict[str, Any]) -> dict[str, Any]:
         sid = str(v.get("space_id") or "")
@@ -1045,6 +1078,8 @@ def register_pages(
         return _snap_ok({"space": sp}, space_id=sp["space_id"])
 
     def _act_tick_world(v: dict[str, Any]) -> dict[str, Any]:
+        if engine.is_tycoon(v.get("space_id")):
+            return _err("请使用经营栏调速。")
         adv = v.get("advance_minutes")
         res = heartbeat.step(
             advance_minutes=None if adv is None else float(adv),
@@ -1055,6 +1090,8 @@ def register_pages(
         return _snap_ok({"tick_result": res})
 
     def _act_autonomous_step(v: dict[str, Any]) -> dict[str, Any]:
+        if engine.is_tycoon(v.get("space_id")) or engine.is_tycoon_actor(v.get("actor_id")):
+            return _err("经营世界的角色由经营时钟调度。")
         _ensure_default_host_actor()
         adv = float(v.get("advance_minutes") if v.get("advance_minutes") is not None else 10.0)
         res = heartbeat.step(
@@ -1362,6 +1399,8 @@ def register_pages(
             use_llm=use_llm,
             adapter_provider=adapter_prov,
         )
+        if v.get("terrain") == "valley":
+            compiled["town_spec"].update(layout_style="valley", width=64, height=48)
         town = engine.generate_town(
             compiled["town_spec"],
             town_id=str(v.get("town_id") or "").strip(),
@@ -1475,7 +1514,7 @@ def register_pages(
             raise ValueError("当前舞台仅供观剧或复盘。")
         player = engine.ensure_player_avatar(space_id=sid, name=name)
         return _snap_ok({"player": player, "inventory": engine.inventory_state(player["actor_id"])},
-                        space_id=str(player["space_id"]))
+                        space_id=str(player["space_id"]), town_cache=v.get("town_cache"))
 
     def _act_player_move(v: dict[str, Any]) -> dict[str, Any]:
         pid = str(v.get("player_id") or "player_avatar").strip() or "player_avatar"
@@ -1506,7 +1545,7 @@ def register_pages(
             heartbeat.live.hold_for_user_chat(res["target_actor_id"], 22.0)
         sid = str(res["space_id"])
         if res.get("kind") == "entered_space":
-            return _snap_ok({"interaction": res}, space_id=sid)
+            return _snap_ok({"interaction": res}, space_id=sid, town_cache=v.get("town_cache"))
         out = {"ok": True, "interaction": res, "player": engine.live_actor_frame(pid) or {}}
         if entity_ids := res.get("changed_entity_ids"):
             out["changes"] = engine.live_space_changes(sid, entity_ids=entity_ids)
@@ -1650,7 +1689,62 @@ def register_pages(
         updated = settings_store.update(patch)
         return {"ok": True, "settings": updated.to_dict()}
 
+    from .tycoon.dialogue import TownDialogue
+    town_dialogue = TownDialogue(engine, world_chat)
+
+    def _tycoon_create(v):
+        info = engine.create_tycoon(str(v.get("name") or ""), v.get("difficulty", "standard"),
+                                    v.get("seed", 42), v.get("mode", "cafe"),
+                                    start=v.get("start", "settlement"), companion=v.get("companion", ""),
+                                    living=v.get("living") is True, story=v.get("story") is not False)
+        return _snap_ok({"tycoon": info}, space_id=info["realm_id"] if info.get("mode") == "town" else info["shop"]["space_id"])
+
+    def _tycoon_status(v):
+        rid = str(v.get("realm_id") or "")
+        if v.get("client"):
+            info = engine.tycoon_session(rid, v["client"], v.get("leave") is True,
+                                          reading=v.get("reading") is True)
+        else:
+            info = engine.tycoon_status(rid)
+        return {"ok": True, "tycoon": info}
+
+    def _tycoon_report(v):
+        return {"ok": True, **engine.tycoon_report(str(v.get("realm_id") or ""), v.get("day"), v.get("offset", 0))}
+
+    def _tycoon_roster(v):
+        return {"ok": True, **engine.tycoon_roster(str(v.get("realm_id") or ""))}
+
+    def _tycoon_write(*operations):
+        def apply(v):
+            rid = str(v.get("realm_id") or "")
+            if v.get("operation") not in operations:
+                return _err("该入口不支持此操作。")
+            try:
+                receipt = engine.tycoon_command(v)
+            except Rejected as exc:
+                result = {**_err(str(exc)), "code": exc.code}
+                if exc.code == "stale_revision":
+                    result["tycoon"] = engine.tycoon_status(rid)
+                return result
+            return {"ok": True, "receipt": receipt, "tycoon": engine.tycoon_status(rid)}
+        return apply
+
     action_specs: list[tuple[str, str, Callable[[dict[str, Any]], dict[str, Any]]]] = [
+        ("tycoon_create", "新建经营小镇", _tycoon_create),
+        ("tycoon_town", "小镇建设与人事", _tycoon_write("defer", "resume", "construct", "expand",
+                                                  "assign", "transfer", "next_day", "settle", "recruit", "relocate",
+                                                  "buy_land", "pave", "move_lot", "renovate", "mayor", "duties", "wage", "production",
+                                                  "priority", "advance", "shipment", "profile", "outing", "programme",
+                                                  "village", "camp", "fireside", "policy", "talk", "answer", "assist", "tend", "handover", "release", "rest", "park", "rest_here", "use_spot")),
+        ("tycoon_roster", "人才招募与住房", _tycoon_roster),
+        ("tycoon_dialogue", "听居民说话", town_dialogue),
+        ("tycoon_status", "经营概览", _tycoon_status),
+        ("tycoon_report", "营业日流水", _tycoon_report),
+        ("tycoon_clock", "经营时间", _tycoon_write("speed", "skip_night")),
+        ("tycoon_business", "咖啡馆营业", _tycoon_write("open", "close", "purchase", "price", "sell")),
+        ("tycoon_build", "购置与升级咖啡机", _tycoon_write("buy_machine", "upgrade", "undo_machine", "redo_machine")),
+        ("tycoon_job", "制作拿铁", _tycoon_write("brew", "cancel_brew", "haul")),
+        ("tycoon_employment", "咖啡馆雇佣", _tycoon_write("hire", "temp", "helper")),
         ("get_world_snapshot", "刷新世界快照", _act_get_snapshot),
         ("place_from_blueprint", "放入物品", _act_place_from_bp),
         ("move_entity", "移动物品", _act_move_entity),

@@ -6,7 +6,11 @@ import logging
 import threading
 from typing import Any, Callable
 
-logger = logging.getLogger(__name__)
+if __package__:
+    from . import plugin_logger
+    logger = plugin_logger(__name__)
+else:
+    logger = logging.getLogger(__name__)
 
 TOOL_GROUP = "nanami_world"
 _TOOL_NAMES = ("world_act", "world_move", "world_write", "world_combine")

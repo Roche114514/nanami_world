@@ -1,0 +1,124 @@
+/* The mayor's desk. Keep the original bar in single-shop and early town saves. */
+#btn-town-bgm[hidden] { display:none !important; }
+#btn-town-bgm { font:bold 18px/1 Georgia,serif; color:#ffd587; }
+#btn-town-bgm[aria-pressed=false] { opacity:.72; text-decoration:line-through; }
+.town-play #cafe-bar {
+  gap:9px; min-height:50px; padding:5px 12px; box-sizing:border-box; flex-wrap:nowrap;
+  color:#fff2cf; background:#29483e; border-bottom:3px solid #1c302b;
+  box-shadow:inset 0 2px #62846a,inset 0 -2px #45644b;
+  font:14px/1.25 var(--px-font); font-variant-numeric:tabular-nums;
+}
+.town-play #cafe-bar canvas { image-rendering:pixelated; width:21px; height:21px; flex-shrink:0; }
+.town-play #cafe-bar .th-clock,.th-speeds,.town-play #cafe-bar nav,.th-money,.th-homes,
+.town-play #cf-counter,.town-play #cf-counter>span { display:flex; align-items:center; white-space:nowrap; }
+.town-play .th-clock { gap:5px; }
+.town-play #cafe-bar b { display:block; margin:0; color:#ffefbc; }
+.th-clock small,.th-money small { display:block; color:#bedfc7; font-size:12px; }
+.th-clock small { color:#fee2a4; }
+.town-play #cafe-bar[data-night="true"] [data-th-icon="sun"],
+.town-play #cafe-bar[data-night="false"] [data-th-icon="moon"] {display:none;}
+.town-play #cafe-bar nav { gap:4px; margin-left:auto; }
+.town-play #cafe-bar .px-btn {
+  display:flex; align-items:center; justify-content:center; gap:4px; font-size:13px; line-height:1; min-height:34px;
+  padding:4px 7px; color:#fff0cd; background:#365d52; border:2px solid #1e312c;
+  box-shadow:inset 0 2px #658874,inset 0 -2px #234239; text-shadow:0 1px #25241c;
+}
+.town-play #cafe-bar [data-op=panel] { background:#944d32; box-shadow:inset 0 2px #d49f68,inset 0 -2px #5d3125; }
+.town-play #cafe-bar nav .px-btn:hover,.town-play #cafe-bar .th-speeds .px-btn:hover { background:#4c7963; }
+.town-play #cafe-bar .th-speeds { gap:2px; font-variant-numeric:normal; }
+.town-play #cafe-bar .th-speeds .px-btn { min-width:30px; padding:3px 5px; min-height:28px; font-size:12px; }
+.town-play #cafe-bar .th-speeds .px-btn[aria-pressed=true] {
+  background:#ffc977; color:#55311d; text-shadow:none; box-shadow:inset 0 2px #ffe2a4,inset 0 -2px #c88a43; }
+.th-money,.th-homes { border:0; padding:1px 5px; background:none; color:#ffeabc; font:inherit; gap:5px; cursor:pointer; text-align:left; }
+.th-money:hover,.th-homes:hover { background:#365d52; }
+.town-play #cf-funds { color:#ffe091; }
+.town-play input[type=range] { accent-color:#f3bc6f; }
+.town-play #cf-counter { flex:1; min-width:20px; color:#ffe6b7; padding:4px; gap:12px;
+  overflow:hidden; text-overflow:ellipsis; justify-content:center; }
+.town-play #cf-counter:not(:has(span)) { display:block; text-align:center; }
+.town-play #cf-counter>span { gap:3px; }
+.town-play #cafe-bar #cf-counter canvas {width:18px;height:18px;}
+.town-play .topbar { background:linear-gradient(#503727,#38271d); box-shadow:inset 0 1px #ab784a; }
+.town-play #tg-task {
+  background:#f8e4b7; border-color:#452e28; box-shadow:inset 0 0 0 2px #ffefca,inset 0 0 0 4px #d29b61,0 4px #23171569;
+  color:#553826; font-size:14px;
+}
+.town-play #tg-task header { padding:3px 5px 3px 9px; background:#2d594e; border-bottom-color:#af773d; }
+.town-play #tg-task strong { color:#7f3b25; }
+.town-play #tg-task .px-btn:not(.primary) {
+  border:2px solid #84502f; color:#59331b; background:#f5cf91; text-shadow:none;
+  box-shadow:inset 0 2px #ffeac3,inset 0 -2px #cc9353;
+}
+.town-play #tg-task .px-btn:not(.primary):hover { background:#ffe3ae; }
+.town-play #tg-task .tg-steps span { background:#e4c593; color:#714826; border-color:#be8853; }
+.town-play #tg-task .tg-steps .done { color:#def0bd; background:#45694c; border-color:#2d482f; }
+.town-play #tg-task .tg-steps .here { color:#fffce3; background:#995239; border-color:#65331d; }
+.town-play #tg-task footer { padding-top:5px; border-top:1px dashed #bd9465; }
+.town-play #tg-task header button:focus-visible { outline:2px solid #fff; }
+.town-play[data-tags="2"] #tm-pins { visibility:hidden; }
+.town-play .tm-pin {
+  padding:4px 8px; font-size:12px; background:#3a3127f5; border-color:#2c241f;
+  box-shadow:inset 0 0 0 1px #cd9057,0 2px 0 #150b0561;
+}
+.town-play .tm-pin[data-tone=home],.town-play .tm-pin[data-tone=open] {
+  background:#23574b; box-shadow:inset 0 0 0 1px #9ab981,0 2px #1e3424aa; }
+.town-play .tm-pin[data-tone=alert] { background:#903e32; color:#ffe8b3; }
+.town-play .tm-pin[data-tone=busy] { background:#564067; box-shadow:inset 0 0 0 1px #d09fb5,0 2px #22183477; }
+.town-play .tm-pin:hover { filter:brightness(1.25); }
+.town-play .tm-pin::after,.town-play .tm-pin::before { pointer-events:none; content:""; position:absolute; }
+.town-play .th-smoke::after { left:95%; top:-4px; width:6px; height:5px; background:#fffce5bd;
+  box-shadow:4px -5px #fffce57a,1px -11px #fffce580; animation:th-puff 2.7s steps(9) infinite; }
+.town-play .th-neon { animation:th-arcade 2.6s ease-in-out infinite; }
+.town-play .th-flags::before { top:-13px; left:5%; width:90%; height:10px; border-top:1px solid #442d21;
+  background:repeating-linear-gradient(115deg,#f47362 0 7px,#ffdf75 7px 14px,#63be9f 14px 21px);
+  clip-path:polygon(0 0,100% 0,94% 100%,88% 0,82% 100%,76% 0,70% 100%,64% 0,58% 100%,52% 0,46% 100%,40% 0,34% 100%,28% 0,22% 100%,16% 0,10% 100%);
+}
+#th-marks { position:absolute; left:0; top:0; z-index:4; pointer-events:none; }
+.th-pop { position:absolute; white-space:nowrap; transform:translate(-50%,-100%); background:#402c22ed; border:2px solid #fac06c;
+  font:bold 15px var(--px-font); color:#ffdb83; padding:4px 10px; text-shadow:0 1px #1f1510; animation:th-rise 2.3s ease-out both; }
+.th-pop.love { color:#ffcecf; border-color:#fc9391; }
+.th-pop.lost { color:#ffb78f; border-color:#d46046; }
+#th-feed { position:absolute; top:58px; left:50%; max-width:min(360px,50%); transform:translateX(-50%); z-index:5;
+  background:#253f36f0; color:#fff2ce; pointer-events:none; padding:7px 14px; border:2px solid #bb9155; box-shadow:0 3px #2a1a1770;
+  font:14px/1.45 var(--px-font); white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
+@keyframes th-puff { 0%{ opacity:0; } 30% {opacity:1} 100% {opacity:0;transform:translate(8px,-23px)} }
+@keyframes th-arcade { 50% { box-shadow:inset 0 0 0 1px #70f0de,0 0 7px 2px #c590ea; } }
+@keyframes th-rise { 0% {opacity:0;transform:translate(-50%,0)} 12%,75%{opacity:1} 100%{opacity:0; transform:translate(-50%,-54px)} }
+@media(max-width:1370px) {
+  .town-play #cafe-bar { gap:6px; padding-inline:7px; font-size:13px; }
+  .town-play #cf-counter {gap:6px;}
+  .town-play #cafe-bar nav .px-btn { gap:3px; padding-inline:5px; }
+  .town-play #cafe-bar nav canvas { width:18px; height:18px; }
+}
+@media(max-width:1190px) {
+  .town-play #cafe-bar nav canvas,.town-play #cafe-bar .th-clock canvas {display:none;}
+  .town-play .th-money,.town-play .th-homes { padding:1px;gap:3px; }
+  .town-play #cafe-bar #cf-counter canvas {width:15px;height:15px;}
+}
+@media(max-width:1000px) {
+  .town-play #cafe-bar {font-size:12px; gap:4px; padding:4px 6px; min-height:43px; }
+  .town-play #cafe-bar .th-speeds .px-btn {min-width:25px;padding:3px;}
+  .town-play #cafe-bar nav {gap:2px;}
+  .town-play #cafe-bar nav .px-btn {font-size:12px; padding:3px 5px; min-height:29px;}
+  .town-play #cafe-bar #cf-counter canvas {display:none;}
+  .town-play #cafe-bar .th-homes { display:none; }
+  .town-play #tg-task { font-size:13px; }
+  .town-play #cf-counter {gap:5px;}
+}
+@media(max-width:830px) {
+  .town-play #cafe-bar nav .px-btn {padding:3px 4px;}
+  .town-play #cafe-bar .th-money canvas {display:none;}
+  .town-play #cafe-bar .th-clock small {max-width:100px;overflow:hidden;text-overflow:ellipsis;}
+  .town-play #cf-counter {font-size:11px;}
+  .town-play #tg-task { font-size:12px; }
+}
+@media(max-width:740px){
+  .town-play #cafe-bar {flex-wrap:wrap; justify-content:center;}
+  .town-play #cafe-bar nav {width:100%; justify-content:center;}
+  .town-play #cafe-bar nav .px-btn {flex:1;}
+  .town-play #cf-counter {min-width:100px;}
+  .town-play #cafe-bar .th-clock small {max-width:90px;}
+}
+@media(prefers-reduced-motion:reduce) {
+  .town-play .th-smoke::after,.town-play .th-neon,.th-pop {animation:none;}
+}

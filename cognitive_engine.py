@@ -2,18 +2,18 @@
 
 from __future__ import annotations
 
-import logging
 import math
 import time
 from collections import deque
 from collections.abc import Callable, Mapping
 from typing import Any
 
+from . import plugin_logger
 from . import episodic_memory, persona_bridge, schedule, text_compiler, venue_semantics, weather
 from .schema import AWAKE_REST_RECOVERY_TARGET, clip_text, infer_rest_mode, inscription_is_new
 
 
-logger = logging.getLogger(__name__)
+logger = plugin_logger(__name__)
 
 
 def _is_seat_entity(entity: Mapping[str, Any] | None) -> bool:
@@ -122,6 +122,8 @@ class CognitiveEngine:
     ) -> dict[str, Any]:
         actor, space, visible = scene["actor"], scene["space"], scene["visible"]
         sid, aid, now = actor["space_id"], actor["actor_id"], scene["minutes"]
+        if self.engine.is_tycoon_actor(aid):
+            return {"actor_id": aid, "actions": [], "summary": "由经营时钟调度。"}
         aut, vit = actor["autonomy"], actor["vitals"]
         state = aut.get("cognition") or {}
         awake_rest = False

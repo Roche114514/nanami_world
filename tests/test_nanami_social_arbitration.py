@@ -33,8 +33,11 @@ class SocialArbitrationTests(unittest.TestCase):
             self.engine, lambda: self.settings, project_root=self.root,
             chat_service_provider=lambda: self.chat,
         )
-        self.addCleanup(self.heartbeat.stop)
         self.live = self.heartbeat.live
+        # Cleanup runs in reverse. Stop submissions, drain outstanding writes, then remove the save.
+        for pool in (self.live._workers, self.live._maintenance, self.live._social):
+            self.addCleanup(pool.shutdown, wait=True, cancel_futures=True)
+        self.addCleanup(self.heartbeat.stop)
         self.chat = WorldChatService(
             self.engine, project_root=self.root, settings_provider=lambda: self.settings,
             action_scheduler=self.live.queue_action,

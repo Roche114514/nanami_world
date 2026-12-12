@@ -1,0 +1,11 @@
+{
+  "standard": {"cash": 20000, "maintenance": 5, "starter_machine": true},
+  "hardcore": {"cash": 1000, "maintenance": 12, "starter_machine": false},
+  "prices": {"coffee_beans": 4, "milk": 6},
+  "machine": 350,
+  "upgrade": 450,
+  "duration": 4,
+  "display_capacity": 12,
+  "wage": 60,
+  "rent": 20
+}

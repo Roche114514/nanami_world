@@ -927,6 +927,18 @@
     const isWarmGlow = period === "night" || period === "dusk";
     const isDaySun = period === "day" || period === "dawn";
 
+    // The valley reuses the same three light pools at each window and lamp.
+    const pool = (x, y, r, key, stops) => {
+      if (snap.tycoon?.village && global.WillowArt) {
+        const light = global.WillowArt.halo(key, r, 4, stops);
+        ctx.drawImage(light, x - light.width / 2, y - light.height / 2);
+        return;
+      }
+      const g = ctx.createRadialGradient(x, y, 4, x, y, r);
+      for (const [at, col] of stops) g.addColorStop(at, col);
+      ctx.fillStyle = g;
+      ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    };
     ctx.save();
     if (space.space_kind === "town") {
       // 室外黄昏/夜晚：路灯与建筑窗灯的暖黄外溢光晕
@@ -934,6 +946,7 @@
         ctx.globalCompositeOperation = "lighter";
         // 建筑窗灯光晕
         for (const b of (space.buildings || [])) {
+          if (snap.opened?.has(b.interior_space_id)) continue;
           const bx = Number(b.x || 0) * TILE;
           const by = tileTopYFn(space, Number(b.x || 0), Number(b.y || 0));
           const bw = Math.max(1, Number(b.w || 1)) * TILE;
@@ -944,12 +957,11 @@
             if ((wxCell - Number(b.x || 0)) % 2 !== 1) continue;
             const cx = wxCell * TILE + TILE / 2;
             const cy = by + roofH + Math.round((bh - roofH) * 0.65);
-            const g = ctx.createRadialGradient(cx, cy, 4, cx, cy, TILE * 1.15);
-            g.addColorStop(0, period === "night" ? "rgba(255, 206, 112, 0.34)" : "rgba(255, 198, 108, 0.20)");
-            g.addColorStop(0.55, period === "night" ? "rgba(255, 174, 82, 0.12)" : "rgba(255, 174, 82, 0.06)");
-            g.addColorStop(1, "rgba(255, 174, 82, 0)");
-            ctx.fillStyle = g;
-            ctx.fillRect(cx - TILE * 1.2, cy - TILE * 1.2, TILE * 2.4, TILE * 2.4);
+            pool(cx, cy, TILE * 1.15, "window-" + period, [
+              [0, period === "night" ? "rgba(255, 206, 112, 0.34)" : "rgba(255, 198, 108, 0.20)"],
+              [0.55, period === "night" ? "rgba(255, 174, 82, 0.12)" : "rgba(255, 174, 82, 0.06)"],
+              [1, "rgba(255, 174, 82, 0)"],
+            ]);
           }
         }
         // 路灯与石灯笼光池
@@ -964,12 +976,11 @@
           const cx = (ent.x + 0.5) * TILE;
           const cy = tileTopYFn(space, ent.x, ent.y) + TILE * 0.25;
           const r = TILE * 1.65;
-          const g = ctx.createRadialGradient(cx, cy, 4, cx, cy, r);
-          g.addColorStop(0, "rgba(255, 224, 138, 0.36)");
-          g.addColorStop(0.45, "rgba(255, 188, 96, 0.14)");
-          g.addColorStop(1, "rgba(255, 188, 96, 0)");
-          ctx.fillStyle = g;
-          ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+          pool(cx, cy, r, "lamp", [
+            [0, "rgba(255, 224, 138, 0.36)"],
+            [0.45, "rgba(255, 188, 96, 0.14)"],
+            [1, "rgba(255, 188, 96, 0)"],
+          ]);
         }
       }
     } else if (isDaySun) {

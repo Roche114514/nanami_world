@@ -8,19 +8,19 @@
 
 from __future__ import annotations
 
-import logging
 import random
 import time
 from collections import Counter, deque
 from typing import TYPE_CHECKING, Any, Mapping, Sequence
 
+from . import plugin_logger
 from . import building_architect, interior_designer, map_generator, outdoor_designer, venue_semantics, weather
 from .schema import TILE_CATALOG, clamp_int, clip_text, normalize_buildings, normalize_zones, slugify
 
 if TYPE_CHECKING:
     from .engine import WorldEngine
 
-logger = logging.getLogger(__name__)
+logger = plugin_logger(__name__)
 
 DEFAULT_TOWN_ID = "town_sakura"
 DEFAULT_TOWN_SPAWN: tuple[int, int] = (19, 15)
@@ -340,6 +340,7 @@ def build_building_subworld(
     ext_h: int = 4,
     door_x: int | None = None,
     door_y: int | None = None,
+    entrance_side: str = "south",
     roof_color: str = "#a85646",
     wall_tile: str = "brick_wall",
     road_tile: str = "cobble",
@@ -353,6 +354,7 @@ def build_building_subworld(
     interior_width: int = 12,
     interior_height: int = 9,
     interior_entry_x: int | None = None,
+    town_floor: bool = False,
     interior_palette: str = "warm_stardew",
     interior_ambient: str = "",
     interior_floor_tile: str = "wood_floor",
@@ -373,6 +375,8 @@ def build_building_subworld(
     dy = int(door_y if door_y is not None else ext_y + max(0, ext_h - 1))
     dx = max(0, min(tw - 1, dx))
     dy = max(0, min(th - 1, dy))
+    ox, oy = {"south": (0,1), "north": (0,-1), "west": (-1,0), "east": (1,0)}[entrance_side]
+    landing = (dx + ox, dy + oy)
 
     bid = str(building_id or "").strip() or slugify(clean_name, prefix="bldg")
     int_sid = str(interior_space_id or "").strip()
@@ -416,8 +420,8 @@ def build_building_subworld(
     # 1. 在城镇画布上铺设建筑外墙体、门洞踏步与连接步道
     shell_cells = _rect_cells(ext_x, ext_y, ext_w, ext_h, wall_tile)
     shell_cells.append({"x": dx, "y": dy, "tile_id": door_tile})
-    if dy + 1 < th:
-        shell_cells.append({"x": dx, "y": dy + 1, "tile_id": door_tile})
+    if not town_floor and 0 <= landing[0] < tw and 0 <= landing[1] < th:
+        shell_cells.append({"x": landing[0], "y": landing[1], "tile_id": door_tile})
     for wcell in walkway or ():
         if isinstance(wcell, Mapping) and "x" in wcell and "y" in wcell:
             shell_cells.append({
@@ -428,15 +432,24 @@ def build_building_subworld(
     engine.paint_tiles(town_space_id, shell_cells)
 
     # 2. 创建独立的室内子世界
-    iw = max(8, int(interior_width))
-    ih = max(6, int(interior_height))
-    exit_x = clamp_int(interior_entry_x, 1, iw - 2, iw // 2)
-    exit_y = ih - 1
+    if town_floor:
+        iw, ih = ext_w, ext_h
+        exit_x, exit_y = dx-ext_x, dy-ext_y
+        inside = (exit_x-ox, exit_y-oy)
+    else:
+        iw = max(8, int(interior_width))
+        ih = max(6, int(interior_height))
+        exit_x = clamp_int(interior_entry_x, 1, iw - 2, iw // 2)
+        exit_y = ih - 1
+        inside = (exit_x, exit_y-1)
     interior_sp = engine.create_space(
         name=clean_name,
         width=iw,
         height=ih,
-        wall_rows=1,
+        wall_rows=0 if town_floor else 1,
+        town_floor=town_floor,
+        building_group_id=int_sid if town_floor else "",
+        floor_label="1F" if town_floor else "",
         space_kind="building",
         parent_space_id=town_space_id,
         district=resolved_zone,
@@ -446,15 +459,14 @@ def build_building_subworld(
         switch_active=False,
     )
 
-    interior_tiles: list[dict[str, Any]] = []
-    interior_tiles.extend(_rect_cells(0, 0, iw, 1, interior_wall_tile))
-    interior_tiles.extend(_rect_cells(0, 1, iw, ih - 1, interior_floor_tile))
-    for sx in range(iw):
-        interior_tiles.append({
-            "x": sx,
-            "y": exit_y,
-            "tile_id": interior_floor_tile if sx == exit_x else interior_wall_tile,
-        })
+    # In a mapped floor the perimeter runs along tile edges. The bounds of
+    # the child space supply collision, including along a side or north wall.
+    interior_tiles = _rect_cells(0, 0, iw, ih, interior_floor_tile)
+    if not town_floor:
+        interior_tiles.extend(_rect_cells(0, 0, iw, 1, interior_wall_tile))
+        for sx in range(iw):
+            if sx != exit_x:
+                interior_tiles.append({"x": sx, "y": exit_y, "tile_id": interior_wall_tile})
     engine.paint_tiles(interior_sp["space_id"], interior_tiles)
 
     # 3. 双向绑定正门（街道 <-> 室内）
@@ -467,8 +479,8 @@ def build_building_subworld(
         traits={
             "portal": {
                 "target_space_id": interior_sp["space_id"],
-                "target_x": exit_x,
-                "target_y": max(1, exit_y - 1),
+                "target_x": inside[0],
+                "target_y": inside[1],
                 "is_open": False,
             }
         },
@@ -483,8 +495,8 @@ def build_building_subworld(
         traits={
             "portal": {
                 "target_space_id": town_space_id,
-                "target_x": dx,
-                "target_y": min(th - 1, dy + 1),
+                "target_x": max(0, min(tw - 1, landing[0])),
+                "target_y": max(0, min(th - 1, landing[1])),
                 "is_open": False,
             }
         },
@@ -539,6 +551,7 @@ def build_building_subworld(
             "h": ext_h,
             "door_x": dx,
             "door_y": dy,
+            "entrance_side": entrance_side,
             "roof_color": roof_color,
             "interior_space_id": interior_sp["space_id"],
             "category": resolved_cat,
@@ -1597,33 +1610,50 @@ def build_generated_town(
     theme_name = str(town_spec.get("theme") or "sakura").strip().lower() or "sakura"
 
     layout_style = str(town_spec.get("layout_style") or "winding_avenue").strip().lower()
-    tile_cells, reserved_lot_cells, pond_campfire_cell, spawn_hint, plaza_bounds = _paint_town_skeleton(
-        tw,
-        th,
-        layout_style=layout_style,
-        ground_tile=ground_tile,
-        road_tile=road_tile,
-        plaza_tile=plaza_tile,
-        border_tile=border_tile,
-        accent_tile=accent_tile,
-        has_water=has_water,
-        rng=rng,
-    )
-    tile_grid: list[list[str]] = [[ground_tile for _ in range(tw)] for _ in range(th)]
-    for c in tile_cells:
-        cx_t, cy_t = int(c["x"]), int(c["y"])
-        if 0 <= cx_t < tw and 0 <= cy_t < th:
-            tile_grid[cy_t][cx_t] = str(c["tile_id"])
+    large_valley = layout_style == "valley" and town_spec.get("district_version") == 1
+    if layout_style == "valley":
+        if large_valley:
+            from .tycoon import district as valley
+            terrain, elev_dict, stair_dict, starters = valley.generate(town_seed, town_spec.get("wilderness") is True,
+                                                                       town_spec.get("riverside") is True)
+            lamp_sites, spawn_hint = valley.LAMPS, valley.CENTRE
+        else:
+            from . import valley
+            terrain, elev_dict, stair_dict, starters = valley.generate(town_seed, town_spec.get("development") is True)
+            lamp_sites, spawn_hint = ((25, 26), (38, 26)), (31, 24)
+        tw, th = valley.WIDTH, valley.HEIGHT
+        tile_grid = [[terrain[x, y] for x in range(tw)] for y in range(th)]
+        plaza_bounds = valley.PLAZA
+        pond_campfire_cell = None
+        reserved_lot_cells = set()
+    else:
+        tile_cells, reserved_lot_cells, pond_campfire_cell, spawn_hint, plaza_bounds = _paint_town_skeleton(
+            tw,
+            th,
+            layout_style=layout_style,
+            ground_tile=ground_tile,
+            road_tile=road_tile,
+            plaza_tile=plaza_tile,
+            border_tile=border_tile,
+            accent_tile=accent_tile,
+            has_water=has_water,
+            rng=rng,
+        )
+        tile_grid: list[list[str]] = [[ground_tile for _ in range(tw)] for _ in range(th)]
+        for c in tile_cells:
+            cx_t, cy_t = int(c["x"]), int(c["y"])
+            if 0 <= cx_t < tw and 0 <= cy_t < th:
+                tile_grid[cy_t][cx_t] = str(c["tile_id"])
 
-    elev_dict, stair_dict = outdoor_designer.generate_town_elevation(
-        tw,
-        th,
-        layout_style=layout_style,
-        theme=theme_name,
-        tile_grid=tile_grid,
-        road_tiles={road_tile, plaza_tile, "wood_floor"} - {ground_tile},
-        rng=rng,
-    )
+        elev_dict, stair_dict = outdoor_designer.generate_town_elevation(
+            tw,
+            th,
+            layout_style=layout_style,
+            theme=theme_name,
+            tile_grid=tile_grid,
+            road_tiles={road_tile, plaza_tile, "wood_floor"} - {ground_tile},
+            rng=rng,
+        )
     final_tile_cells = [
         {"x": x, "y": y, "tile_id": tile_grid[y][x]}
         for y in range(th)
@@ -1694,6 +1724,8 @@ def build_generated_town(
         )
 
         engine.paint_tiles(resolved_tid, final_tile_cells)
+        if layout_style == "valley":
+            engine._world["spaces"][resolved_tid]["valley_seed"] = town_seed
         engine.set_space_terrain_relief(resolved_tid, elevations=elev_dict, stairs=stair_dict)
 
         bldgs_raw = list(town_spec.get("buildings") or ())
@@ -1703,6 +1735,10 @@ def build_generated_town(
             120,
             f"欢迎来到「{clean_name}」！",
         )
+
+        if large_valley and town_spec.get("riverside") is True and not bldgs_raw:
+            # The mayor's town installs its buildings after the street is generated.
+            board_note = f"欢迎来到「{clean_name}」！走近门口按 E 进出。按 Q 换目标，按 J 翻开镇长手帐。"
 
         if pond_campfire_cell is not None:
             cx_f, cy_f = pond_campfire_cell
@@ -1880,6 +1916,12 @@ def build_generated_town(
                 for x in range(1, tw - 1)
                 if _cell_tile_id(tsp_after_bldg, x, y) in road_like_set
             }
+        keep_free = set()
+        if layout_style == "valley" and not bldgs_raw:
+            keep_free = starters
+            for lx, ly in lamp_sites:
+                engine.place_from_blueprint("default_street_lamp", resolved_tid, lx, ly, delivery_mode="silent")
+                keep_free.update((x,y) for x in range(lx-1, lx+2) for y in range(ly-1, ly+2))
         outdoor_designer.subdivide_parcels_and_populate_outdoors(
             engine,
             resolved_tid,
@@ -1892,8 +1934,15 @@ def build_generated_town(
             plaza_bounds=plaza_bounds,
             plaza_start=plaza_start,
             board_note=board_note,
+            keep_free=keep_free,
+            wilderness=layout_style == "valley" and town_spec.get("wilderness") is True,
             rng=rng,
         )
+        if large_valley and town_spec.get("riverside") is True and not bldgs_raw:
+            trees = valley.grove if town_spec.get("wilderness") is True else valley.avenue
+            for tx, ty, motif in trees(town_seed):
+                bp = outdoor_designer.synthesize_outdoor_blueprint(motif,theme=theme_name)
+                engine.place_ephemeral_entity(resolved_tid, bp, x=tx, y=ty)
 
         # Layer 3: 初始化主题天气、切换当前场景、放入角色并运行连通校验
         eff_hour = initial_hour if initial_hour is not None else town_spec.get("initial_hour")

@@ -14,3 +14,17 @@ Thumbs.db
 *.log
 tmp/
 dist/
+data/
+logs/
+.env*
+HANDOFF.md
+web/queue.json*
+web/downloads.json*
+web/runtime.json
+# Obsolete renders from the old six-track score
+/web/assets/town/afternoon.mp3
+/web/assets/town/day.mp3
+/web/assets/town/dusk.mp3
+/web/assets/town/festival.mp3
+/web/assets/town/morning.mp3
+/web/assets/town/night.mp3

@@ -185,7 +185,7 @@
     const seen = new Set();
     const list = [];
     for (const a of (snap.actors || [])) {
-      if (!a || !a.actor_id || a.actor_status === "missing") continue;
+      if (!a || !a.actor_id || a.actor_status === "missing" || a.is_native_npc || a.ephemeral_realm_id) continue;
       if (seen.has(a.actor_id)) continue;
       seen.add(a.actor_id);
       list.push(a);

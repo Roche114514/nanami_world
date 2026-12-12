@@ -851,6 +851,9 @@
   }
 </style>
 <link rel="stylesheet" href="css/pixel_theme.css">
+<link rel="stylesheet" href="css/tycoon.css?v=0.8.1">
+<link rel="stylesheet" href="css/town_hud.css?v=0.8.1">
+<link rel="stylesheet" href="css/willow.css?v=0.8.1">
 </head>
 <body>
 <!-- 1. 主菜单全屏动态舞台 + 四大入口 + 右侧滑出暖木 Box -->
@@ -885,7 +888,7 @@
     </button>
   </div>
 
-  <!-- 中央主菜单木质标题牌 + 四大主按钮 -->
+  <!-- 中央主菜单木质标题牌与玩法入口 -->
   <div id="title-hero-overlay" class="title-hero-overlay">
     <div class="title-crest">
       <div class="title-crest-sub">NANAMI · PIXEL TEXT WORLD</div>
@@ -895,6 +898,10 @@
       <button type="button" class="mm-btn mm-primary" id="btn-mm-new-world">
         <canvas class="atlas-ico" data-atlas-icon="new_world" data-icon-scale="1" width="24" height="24"></canvas>
         <span class="mm-btn-title">新建世界</span>
+      </button>
+      <button type="button" class="mm-btn" id="btn-mm-town">
+        <canvas class="atlas-ico" data-atlas-icon="signpost" data-icon-scale="1" width="24" height="24"></canvas>
+        <span class="mm-btn-title">经营小镇</span><span class="tg-tag">镇长指引</span>
       </button>
       <button type="button" class="mm-btn" id="btn-mm-world-list">
         <canvas class="atlas-ico" data-atlas-icon="world_list" data-icon-scale="1" width="24" height="24"></canvas>
@@ -927,6 +934,15 @@
       <!-- Box 1: 新建世界 -->
       <div id="mpane-new_world" class="menu-box-pane hidden">
         <div class="nw-grid">
+          <div class="nw-card">
+            <div class="nw-card-head">
+              <canvas class="atlas-ico" data-atlas-icon="signpost" data-icon-scale="1" width="24" height="24"></canvas>
+              <span class="nw-card-title">经营小镇</span>
+              <span class="nw-card-tag">有新手指引</span>
+            </div>
+            <div class="nw-card-desc">当镇长，亲手采集、建设和接单。三种开局都有分步指引，也能直接接手营业中的小镇。</div>
+            <button type="button" class="px-btn primary" id="nw-cafe">新建小镇</button>
+          </div>
           <div class="nw-card">
             <div class="nw-card-head">
               <canvas class="atlas-ico" data-atlas-icon="signpost" data-icon-scale="1" width="24" height="24"></canvas>
@@ -1020,6 +1036,7 @@
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
             <button class="px-btn" id="btn-cm-expr" title="查看或切换该角色的表情立绘">心情立绘</button>
+            <button class="px-btn hidden" id="btn-cm-town">招募到小镇</button>
             <button class="px-btn danger" id="btn-cm-remove" title="从文字世界移除该角色">移除角色</button>
           </div>
         </div>
@@ -1122,6 +1139,7 @@
 
 <!-- 2. 独立世界窗口 -->
 <div id="world-window" class="app hidden">
+  <div id="cafe-bar" class="hidden"></div>
   <header class="topbar">
     <div class="tb-group">
       <button class="px-btn compact-btn" id="btn-go-hub" title="返回游戏主菜单"><canvas class="atlas-ico" data-atlas-icon="back" data-icon-scale="1" width="24" height="24" style="width:16px;height:16px;"></canvas><span id="btn-go-hub-lbl" class="px-num">主菜单</span></button>
@@ -1153,6 +1171,7 @@
       <span class="tb-sep"></span>
       <button class="px-btn compact-btn" id="btn-toggle-drawer" title="展开/收起右侧角色档案"><svg class="px-ico" viewBox="0 0 16 16" fill="currentColor"><path d="M2 3H14V13H2V3ZM4 5V11H8V5H4ZM10 5V11H12V5H10Z"/></svg><span>档案</span></button>
       <button class="px-btn icon-btn" id="btn-sound" title="开关 8-bit 音效"></button>
+      <button class="px-btn icon-btn" id="btn-town-bgm" type="button" title="经营配乐" hidden>♫</button>
       <button class="px-btn icon-btn" id="btn-stage-fullscreen" type="button" aria-pressed="false" title="全屏查看世界画布（Esc 退出）"><svg class="px-ico" viewBox="0 0 16 16" fill="currentColor"><path d="M2 2H6V4H4V6H2V2ZM10 2H14V6H12V4H10V2ZM2 10H4V12H6V14H2V10ZM12 10H14V14H10V12H12V10Z"/></svg></button>
       <button class="px-btn icon-btn" id="btn-world-popout" type="button" aria-label="独立窗口" title="在独立桌面窗口中打开（自定义尺寸/全屏）"><svg class="px-ico" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M2 3H7V5H4V12H11V9H13V14H2ZM9 2H14V7H12V5L7 10L6 9L11 4H9Z"/></svg></button>
       <button class="px-btn icon-btn" id="btn-ingame-settings" title="游戏设置（画面倍率、阴影光影、音效与 AI 规则）"><canvas class="atlas-ico" data-atlas-icon="settings" data-icon-scale="1" width="24" height="24" style="width:18px;height:18px;"></canvas></button>
@@ -1185,10 +1204,14 @@
         <div class="stage-viewport-frame">
           <div class="stage-wrap" id="stage-wrap" tabindex="-1">
             <canvas id="world-canvas" width="576" height="432"></canvas>
+            <div id="tm-pins" hidden></div>
+            <div id="th-marks" aria-hidden="true"></div>
             <div id="terminal-view" class="hidden"></div>
           </div>
           <canvas class="stage-curtain" id="stage-curtain" aria-hidden="true"></canvas>
           <div class="location-card" id="location-card" aria-live="polite"><strong></strong><span></span></div>
+          <aside id="tg-task" aria-label="镇长当前目标" hidden></aside>
+          <div id="th-feed" hidden role="status"></div>
 
           <!-- 顶部共享悬浮 HUD 行（左：空间/楼层/分区，右：镜头模式，绝不重叠） -->
           <div class="stage-hud-top" id="stage-hud-top">
@@ -1217,6 +1240,7 @@
             <button class="px-btn icon-btn" id="btn-focus-actor" title="镜头定位到当前角色"><svg class="px-ico sm" viewBox="0 0 16 16" fill="currentColor"><path d="M7 1H9V3H11V5H13V7H15V9H13V11H11V13H9V15H7V13H5V11H3V9H1V7H3V5H5V3H7V1ZM6 6V10H10V6H6Z"/></svg></button>
           </div>
 
+          <div id="vp-tools" hidden></div>
           <div class="roam-inventory hidden" id="roam-inventory">
             <div class="inventory-grid" id="player-hotbar" aria-label="快捷栏"></div>
             <div class="inventory-actions">
@@ -1534,12 +1558,30 @@
 </div>
 <div id="toast" class="toast"></div>
 
-<script src="js/phase_weather.js?v=0.7.8"></script>
-<script src="js/vendor/xprite_phase_webgl.min.js?v=0.7.8"></script>
-<script src="js/pixel_atlas.js?v=0.7.8"></script>
-<script src="js/terrain_autotile.js?v=0.7.8"></script>
-<script src="js/title_stage.js?v=0.7.8"></script>
-<script src="js/menu_boxes.js?v=0.7.8"></script>
+<script src="js/phase_weather.js?v=0.8.1"></script>
+<script src="js/vendor/xprite_phase_webgl.min.js?v=0.8.1"></script>
+<script src="js/pixel_atlas.js?v=0.8.1"></script>
+<script src="js/terrain_autotile.js?v=0.8.1"></script>
+<script src="js/title_stage.js?v=0.8.1"></script>
+<script src="js/menu_boxes.js?v=0.8.1"></script>
+<script src="js/valley_art.js?v=0.8.1"></script>
+<script src="js/tycoon/architecture.js?v=0.8.1"></script>
+<script src="js/tycoon/willow.js?v=0.8.1"></script>
+<script src="js/tycoon/rooms.js?v=0.8.1"></script>
+<script src="js/tycoon/decorate.js?v=0.8.1"></script>
+<script src="js/tycoon/planner.js?v=0.8.1"></script>
+<script src="js/tycoon/works.js?v=0.8.1"></script>
+<script src="js/tycoon/guide.js?v=0.8.1"></script>
+<script src="js/tycoon/council.js?v=0.8.1"></script>
+<script src="js/tycoon/profiles.js?v=0.8.1"></script>
+<script src="js/tycoon/journal.js?v=0.8.1"></script>
+<script src="js/tycoon/festival.js?v=0.8.1"></script>
+<script src="js/tycoon/hud.js?v=0.8.1"></script>
+<script src="js/tycoon/audio.js?v=0.8.1"></script>
+<script src="js/tycoon/town.js?v=0.8.1"></script>
+<script src="js/tycoon/cafe.js?v=0.8.1"></script>
+<script src="js/tycoon/ledger.js?v=0.8.1"></script>
+<script src="js/tycoon/life.js?v=0.8.1"></script>
 <script>
 const PLUGIN = "community.nanami.world";
 const PAGE = "world_canvas";
@@ -1684,7 +1726,7 @@ const SoundFX = (() => {
     261.63, 293.66, 392, 523.25, 440, 392, 329.63, 293.66];
 
   function ensure() {
-    if (!unlocked || !state.soundEnabled || document.hidden || suspendedPage) return null;
+    if (!unlocked || !state.soundEnabled || document.hidden || suspendedPage || window.TownAudio?.blocksEffects()) return null;
     if (!ctx) {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return null;
@@ -1700,7 +1742,7 @@ const SoundFX = (() => {
     clearTimeout(idleTimer);
     if (!audible) {
       audible = true;
-      master.gain.setTargetAtTime(1, ctx.currentTime, 0.045);
+      master.gain.setTargetAtTime(window.TownAudio?.effectsVolume()??1, ctx.currentTime, 0.045);
       if (ctx.state === "suspended") void ctx.resume().catch(() => {});
     }
     return ctx;
@@ -1825,6 +1867,23 @@ const SoundFX = (() => {
     const outdoor = space.space_kind === "town";
     const night = snap.lighting?.period === "night";
     const clear = code === "clear" || code === "sakura";
+    const room=snap.tycoon ? window.TownAudio?.where() : "";
+    pulse("kettle",room==="cafe" ? .3 : 0,2200,9.6,(dest,i)=>{
+      if(!i)return;
+      brush(1600,.55,.047,0,dest);
+      note(912,.17,"sine",.017,870,.45,dest);
+    });
+    pulse("cabinet",room==="arcade" ? .27 : 0,3200,7.4,(dest,i)=>{
+      if(!i)return;
+      const a=[392,523,659,587][i%4];
+      note(a,.12,"square",.011,a,0,dest);
+      note(a*1.5,.17,"triangle",.019,a*1.5,.14,dest);
+    });
+    pulse("cookware",room==="kitchen" ? .31 : 0,2400,5.3,(dest,i)=>{
+      if(!i)return;
+      brush(1830,.32,.033,0,dest);
+      note(455,.11,"sine",.019,266,.15,dest);
+    });
     channel("rain", code === "rain" && state.rainSoundEnabled ? (outdoor ? 0.012 : 0.005) : 0,
       "lowpass", outdoor ? 850 : 420, true);
     channel("wind", code === "snow" ? (outdoor ? 0.006 : 0.0012)
@@ -1852,6 +1911,17 @@ const SoundFX = (() => {
 
   return {
     unlock() { unlocked = true; ensure(); },
+    setVolume(value) {
+      if(master&&audible)master.gain.setTargetAtTime(value,ctx.currentTime,.055);
+    },
+    town(pattern){
+      if(!ensure())return false;
+      for(const [hz,duration,gain,delay,end,wave] of pattern) {
+        if(wave==="air")brush(hz,duration,gain,delay,master);
+        else note(hz,duration,wave,gain,end,delay,master);
+      }
+      return true;
+    },
     stopScene,
     silence,
     syncSpace,
@@ -1922,9 +1992,11 @@ const MenuBGM = (() => {
     ? '<svg class="px-ico" viewBox="0 0 16 16" fill="currentColor" style="width:18px;height:18px;"><path d="M6 2H14V11H12V4H8V12H5V10H6V2ZM3 10H8V14H3V10ZM10 9H14V13H10V9Z"/></svg>'
     : '<svg class="px-ico" viewBox="0 0 16 16" fill="currentColor" style="width:18px;height:18px;opacity:0.62;"><path d="M2 2H4V4H6V6H8V4H12V9H14V2H6V4H4V2H2ZM10 10H12V12H14V14H12V12H10V10ZM3 10H8V14H3V10ZM8 8H10V10H8V8Z"/></svg>';
 
+  let lastClaim="";
   function claimOwnership() {
     if (!channel) return;
-    try { channel.postMessage({ type: "claim", id: instanceId }); } catch {}
+    lastClaim=Date.now()+"-"+instanceId;
+    try { channel.postMessage({ type: "claim", id: instanceId, stamp:lastClaim }); } catch {}
   }
 
   function shouldPlay() {
@@ -2034,7 +2106,14 @@ const MenuBGM = (() => {
   if (channel) {
     channel.onmessage = (ev) => {
       const data = ev && ev.data;
-      if (!data || data.type !== "claim" || data.id === instanceId) return;
+      if (!data || data.id === instanceId) return;
+      if(data.type==="release") {
+        if(data.stamp===lastClaim)window.TownAudio?.resumeIfFocused();
+        return;
+      }
+      if (data.type !== "claim" || data.stamp&&data.stamp<lastClaim) return;
+      lastClaim=data.stamp||"";
+      window.TownAudio?.yieldToPeer();
       if ((audio && !audio.paused) || waitingGesture) {
         yielded = true;
         waitingGesture = false;
@@ -2079,7 +2158,15 @@ const MenuBGM = (() => {
     syncBtn,
     setEnabled,
     setVolume,
+    claimTown() {
+      yielded=false;
+      claimOwnership();
+    },
+    releaseTown() {
+      try { channel?.postMessage({type:"release",id:instanceId,stamp:lastClaim}); }catch{}
+    },
     yieldToStandalone() {
+      window.TownAudio?.yieldToPeer();
       yielded = true;
       launcherPending = false;
       waitingGesture = false;
@@ -2571,12 +2658,21 @@ const AmbientFX = (() => {
       const ly = tileTopY(space, ent.x, ent.y) + fh * TILE * .52;
       const radius = TILE * (fire ? 2.08 : 2.5);
       const pulse = fire ? .94 + .06 * Math.sin(now / 368 + ent.x) : 1;
-      const grad = ctx.createRadialGradient(lx, ly, 5, lx, ly, radius);
       const color = fire ? [255, 181, 109] : [255, 218, 148];
-      grad.addColorStop(0, rgba(color, strength * pulse * vis * (.10 + tint[3] * .58)));
-      grad.addColorStop(1, rgba(color, 0));
-      ctx.fillStyle = grad;
-      ctx.fillRect(lx - radius, ly - radius, radius * 2, radius * 2);
+      const brightness = strength * pulse * vis * (.10 + tint[3] * .58);
+      if (snap.tycoon?.village) {
+        const img = WillowArt.halo(fire ? "fire" : "ambient", radius, 5, [[0, rgba(color, 1)], [1, rgba(color, 0)]]);
+        ctx.save();
+        ctx.globalAlpha *= brightness;
+        ctx.drawImage(img, lx-img.width/2, ly-img.height/2);
+        ctx.restore();
+      } else {
+        const grad = ctx.createRadialGradient(lx, ly, 5, lx, ly, radius);
+        grad.addColorStop(0, rgba(color, brightness));
+        grad.addColorStop(1, rgba(color, 0));
+        ctx.fillStyle = grad;
+        ctx.fillRect(lx - radius, ly - radius, radius * 2, radius * 2);
+      }
       if (night && (fire || matches(ent, "street_lamp"))) {
         active = true;
         for (let i = 0; i < 3; i++) {
@@ -2745,7 +2841,7 @@ const PlayerFeedback = (() => {
 
 function syncWorldAudio() {
   const snap = state.snap, cache = state.terrainCache;
-  SoundFX.syncSpace(snap, cache.space?.space_id === snap?.space?.space_id
+  SoundFX.syncSpace(snap, cache?.space && cache.space.space_id === snap?.space?.space_id
     ? AmbientFX.listen(snap, cache.ambientArt, cache.visibility) || {} : {});
 }
 
@@ -2785,6 +2881,17 @@ async function runAction(actionId, values, apply = true) {
   if (actionId === "get_world_snapshot") {
     values = { ...values, strict_space: Boolean(isStoryWorld()), sandbox_only: state.view !== "world" };
   }
+  const townBase = state.view === "world" && state.snap?.street_view && !values?.full_snapshot &&
+    ["enter_portal", "player_interact", "switch_space", "player_spawn", "get_world_snapshot"].includes(actionId)
+    ? state.snap : null;
+  if (townBase) {
+    const cache = window.TownRooms?.cache(townBase);
+    if (cache && !state.drawerOpen && !state.dockOpen && !state.eyeMode &&
+        (actionId === "enter_portal" || actionId === "player_interact" ||
+         actionId === "switch_space" || actionId === "player_spawn" ||
+         actionId === "get_world_snapshot" && values?.street_only)) cache.street_only = true;
+    values = { ...values, town_cache: cache };
+  }
   const resp = await fetch(url, {
     method: "POST",
     credentials: "same-origin",
@@ -2799,11 +2906,22 @@ async function runAction(actionId, values, apply = true) {
   try { data = await resp.json(); } catch {}
   if (!resp.ok) throw new Error((data && (data.message || data.error)) || ("HTTP " + resp.status));
   const res = (data && data.result) || {};
+  if (res.town_frame) {
+    res.snapshot = window.TownRooms?.hydrate(townBase, res.town_frame);
+    if (!res.snapshot) {
+      // Never repeat an already committed interaction to fill a missing cache.
+      const fresh = await runAction("get_world_snapshot", {
+        space_id:res.town_frame.active_space_id, full_snapshot:true,
+      }, false);
+      Object.assign(res, fresh);
+    }
+    delete res.town_frame;
+  }
   if (res.snapshot && ((state.storyRealm && res.snapshot.realm_space_id !== state.storyRealm)
       || (state.expectStory && !res.snapshot.isolated_persona))) {
     throw new Error("该故事舞台已不可用，请返回故事局列表。");
   }
-  if (res.ok === false) throw new Error(res.error || "操作失败");
+  if (res.ok === false) throw Object.assign(new Error(res.error || "操作失败"), {serverRejected:true, tycoon:res.tycoon});
   if (apply && res.snapshot) {
     applySnapshot(res.snapshot, res.terminal, res.chat_history);
   }
@@ -2815,6 +2933,7 @@ function isStoryWorld() {
 }
 
 function allowedWorldMode(mode) {
+  if (state.snap?.tycoon && mode === "build") return false;
   return !isStoryWorld() || mode === (state.snap?.external_overlay?.view_only ? "play" : "roam");
 }
 
@@ -2824,6 +2943,7 @@ function storyLobbyUrl() {
 }
 
 function renderViewShell() {
+  window.CafeUI?.sync(state.snap);
   const inWorld = state.view === "world";
   if (!inWorld) releaseTownPhase();
   window.MenuBoxes?.updatePhaseWeatherHints?.();
@@ -2864,6 +2984,9 @@ function renderViewShell() {
   const isBuild = state.uiMode === "build";
   const showStatusDrawer = !isBuild && !story && Boolean(state.drawerOpen);
   const showSide = isBuild || showStatusDrawer;
+  if (showStatusDrawer && state.snap?.street_view && el("tab-status").classList.contains("hidden")) {
+    renderStatusPanel();
+  }
 
   if (typeof renderCameraControls === "function") renderCameraControls();
   el("build-bar").classList.toggle("hidden", !isBuild);
@@ -2953,6 +3076,7 @@ function updateRoamPromptUi() {
 function selectRoamPrompt(prompt) {
   if (state.uiMode !== "roam" || !prompt) return;
   state.playerPrompt = prompt;
+  if (state.snap?.street_view?.roam) state.roamChoice = prompt.target_id;
   updateRoamPromptUi();
   renderViewport();
 }
@@ -2972,6 +3096,7 @@ function handleRoamCandidateWheel(ev) {
 function isCellWalkableLocal(nx, ny, ignoreActorId = "", ignoreOccupants = false) {
   const sp = state.snap?.space;
   if (!sp || nx < 0 || nx >= sp.width || ny < 0 || ny >= sp.height) return false;
+  if (state.snap.street_view?.roam && TownRooms.map(state.snap)?.blockers.has(ny*sp.width+nx)) return false;
   let hasOpenDoor = false;
   for (const ent of state.snap.entities || []) {
     if (ent.space_id !== sp.space_id || Number(ent.z || 0) !== 0) continue;
@@ -2994,7 +3119,8 @@ function isCellWalkableLocal(nx, ny, ignoreActorId = "", ignoreOccupants = false
     }
   }
   if (!hasOpenDoor && resolveTileMeta(sp, nx, ny)?.meta?.walkable === false) return false;
-  return ignoreOccupants || !(state.snap.actors || []).some((act) => (
+  // Residents still appear in the interaction list. They don't stop the mayor's feet.
+  return ignoreOccupants || !!state.snap.street_view || !(state.snap.actors || []).some((act) => (
     act.space_id === sp.space_id && act.actor_id !== state.playerId && act.actor_id !== ignoreActorId && act.x === nx && act.y === ny
   ));
 }
@@ -3158,7 +3284,24 @@ function refreshLocalRoamPrompt(p = state.snap?.actors.find((a) => a.actor_id ==
   const [dx, dy] = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] }[pos.dir] || [0, 1];
   const fx = px + dx, fy = py + dy;
   const ranked = [];
+  const roam = state.snap.street_view?.roam;
   const consider = (front, dist, priority, z, prompt) => ranked.push({ front, dist, priority, z, prompt });
+  if (roam) {
+    // Q pins a target only for this tile and heading. Turning toward a
+    // different object should immediately move the highlight and E action.
+    const origin=[sp.space_id,px,py,pos.dir].join("/");
+    if (origin !== state.roamOrigin) {
+      state.roamOrigin=origin;
+      state.roamChoice="";
+    }
+    if (sp.space_id === state.snap.realm_space_id) for (const point of roam.spots) {
+      const dist = entityFootprintDistance(point,px,py);
+      if (dist>1) continue;
+      const front=entityFootprintDistance(point,fx,fy)===0;
+      const side=entityFootprintDistance(point,px,point.y)===0 || entityFootprintDistance(point,point.x,py)===0;
+      consider(front,side?dist:1.5,2,0,point);
+    }
+  }
   let frontActor = null;
   for (const actor of state.snap.actors || []) {
     if (actor.actor_id === state.playerId || actor.space_id !== sp.space_id || actor.actor_status === "missing") continue;
@@ -3186,12 +3329,20 @@ function refreshLocalRoamPrompt(p = state.snap?.actors.find((a) => a.actor_id ==
     const throughActor = dist > 1 && blockedApproach && isDoor && contains(fx + dx, fy + dy);
     if (dist > 1 && !throughActor) continue;
     const front = contains(fx, fy) || Boolean(throughActor);
+    const reach = roam && !front && !contains(px, ent.y) && !contains(ent.x, py) ? 1.5 : dist;
     if (isDoor) {
       const isStair = Array.isArray(ent.tags) && ent.tags.includes("stair");
-      consider(front, throughActor ? 1 : dist, throughActor ? 2 : 0, z, {
+      consider(front, throughActor ? 1 : reach, throughActor ? 2 : 0, z, {
         kind: "portal", target_id: ent.entity_id, name: ent.name,
-        label: (isStair ? "踏上「" : "推开「") + ent.name + "」",
+        label: state.snap.tycoon?.village ?
+          (sp.town_floor ? "出门" : "进入" + roamPortalDestination(ent).name) :
+          (isStair ? "踏上「" : "推开「") + ent.name + "」",
       });
+      continue;
+    }
+    const localAction = roam?.items[ent.entity_id];
+    if (localAction) {
+      consider(front,reach,localAction.use==="private"||localAction.use==="occupied"?4:1,z,localAction);
       continue;
     }
     const actions = roamEntityActions(ent, p, pos).filter((act) => !act.disabled);
@@ -3200,17 +3351,18 @@ function refreshLocalRoamPrompt(p = state.snap?.actors.find((a) => a.actor_id ==
     let label = action?.label || "凑近看";
     if (action?.verb === "read") label = "阅读";
     if (action?.verb === "close" && tr.container?.is_open) label = "查看箱内";
-    consider(front, front ? 1 : dist, doorAction ? 0 : (action ? 1 : 4), z, {
+    if (roam && (ent.blueprint_id==="default_plant" || tr.activity?.domain==="gardening") && action?.verb==="interact") label="照料";
+    consider(front, front ? 1 : reach, doorAction ? 0 : (action ? 1 : 4), z, {
       kind: "entity", target_id: ent.entity_id, name: ent.name, action: action?.verb || "look",
       label: label + "「" + ent.name + "」",
     });
   }
   ranked.sort((a, b) => Number(b.front) - Number(a.front) || a.dist - b.dist || a.priority - b.priority || b.z - a.z);
-  const actionable = ranked.filter(({ prompt }) => prompt.action !== "look");
+  const actionable = roam ? ranked : ranked.filter(({ prompt }) => prompt.action !== "look");
   if (!actionable.length && ranked.length) {
     actionable.push(ranked.reduce((nearest, item) => item.dist < nearest.dist ? item : nearest));
   }
-  const previous = state.playerPrompt;
+  const previous = roam ? state.playerPrompts?.find(p => p.target_id===state.roamChoice) : state.playerPrompt;
   state.playerPrompts = actionable.map(({ prompt }) => prompt);
   state.playerPrompt = state.playerPrompts.find((prompt) =>
     prompt.kind === previous?.kind && prompt.target_id === previous.target_id
@@ -3286,6 +3438,7 @@ function setUiMode(mode) {
   if (!allowedWorldMode(normalized) || (isStoryWorld() && !state.snap)) return;
   clearCanvasDrag();
   if (state.uiMode !== normalized) {
+    if (state.snap?.tycoon?.development) TownWorks.mode(normalized === "roam");
     uiModeSequence++;
     dismissRoamPopover();
     state.playerPrompt = null;
@@ -3295,6 +3448,10 @@ function setUiMode(mode) {
   state.uiMode = normalized;
   if (mode === "status") state.drawerOpen = true;
   if (state.uiMode === "roam") {
+    if (state.snap?.street_view && state.zoom < .75 && !state.snap.tycoon?.village) {
+      state.autoFit=false;
+      setZoom(1,{manual:false});
+    }
     focusGameStage();
     requestAnimationFrame(() => {
       if (state.view === "world" && state.uiMode === "roam" && el("modal-mask").classList.contains("hidden")) {
@@ -3304,9 +3461,10 @@ function setUiMode(mode) {
     state.dockOpen = false;
     state.drawerOpen = false;
     updateRoamPromptUi();
-    ensureRoamPlayerSpawn(state.snap?.active_space_id || state.windowSpaceId || "");
+    ensureRoamPlayerSpawn(state.snap?.tycoon?.development ? state.snap.space.space_id :
+      state.snap?.active_space_id || state.windowSpaceId || "");
   } else if (state.uiMode === "play") {
-    state.dockOpen = true;
+    state.dockOpen = !state.snap?.tycoon?.development;
   }
   if (state.uiMode !== "build") {
     state.selectedBlueprintId = "";
@@ -3335,6 +3493,9 @@ function setStatusSub(sub) {
 
 function toggleDrawer(force) {
   state.drawerOpen = typeof force === "boolean" ? force : !state.drawerOpen;
+  if (state.drawerOpen && state.snap?.street_only) {
+    runAction("get_world_snapshot", {space_id:state.windowSpaceId}).catch(err=>toast(err.message,true));
+  }
   renderViewShell();
   if (state.autoFit) requestAnimationFrame(() => fitCanvasToViewport({ onlyIfFits: false, silent: true }));
 }
@@ -3359,14 +3520,14 @@ function openStandaloneWorld(spaceId, options) {
   window.MenuBoxes.openNativeWindowDialog(standaloneWorldUrl(spaceId), options);
 }
 
-function setZoom(nextZoom, { manual = true } = {}) {
+function setZoom(nextZoom, { manual = true, redraw = true } = {}) {
   if (manual) state.autoFit = false;
   state.zoom = manual ? Math.max(0.5, Math.min(2.0, Math.round(nextZoom * 20) / 20)) : nextZoom;
   const zv = el("zoom-val");
   if (zv) zv.textContent = Math.round(state.zoom * 100) + "%";
   const fitBtn = el("btn-zoom-fit");
   if (fitBtn) fitBtn.classList.toggle("eye-on", Boolean(state.autoFit));
-  renderViewport();
+  if (redraw) renderViewport();
 }
 
 function fitCanvasToViewport({ onlyIfFits = false, silent = false } = {}) {
@@ -3378,7 +3539,17 @@ function fitCanvasToViewport({ onlyIfFits = false, silent = false } = {}) {
   const availH = wrap.clientHeight - 26;
   const rawW = Math.max(1, Number(space.width || 12) * TILE);
   const rawH = Math.max(1, Number(space.height || 9) * TILE + spaceTopPad(space));
-  if (onlyIfFits && space.space_kind === "town" && (rawW > availW * 1.4 || rawH > availH * 1.4)) {
+  if (space.town_floor && window.TownRooms?.map(state.snap)?.current) {
+    state.autoFit = false;
+    setZoom(Math.min(1.15, availW/(rawW+2*TILE), (availH-32)/(rawH+2*TILE)), { manual:false });
+    scrollToCell((space.width-1)/2,(space.height-1)/2,false);
+    return;
+  }
+  if (space.valley_seed != null && onlyIfFits) {
+    if (state.autoFit) ValleyPlan.view("life");
+    return;
+  }
+  if (onlyIfFits && space.space_kind === "town" && state.snap?.tycoon?.mode !== "town" && (rawW > availW * 1.4 || rawH > availH * 1.4)) {
     state.autoFit = false;
     setZoom(1.0, { manual: false });
     return;
@@ -3400,7 +3571,7 @@ function runDoorTransition(portalEntityId, options = {}) {
   const hasLocalPlayer = state.uiMode === "roam" && Boolean(
     (state.snap?.actors || []).some((a) => a.actor_id === state.playerId && a.space_id === state.windowSpaceId)
   );
-  const observeOnly = viewOnly || (isStoryWorld() && !hasLocalPlayer);
+  const observeOnly = viewOnly || ((isStoryWorld() || Boolean(state.snap?.street_view)) && !hasLocalPlayer);
   const actorId = observeOnly ? "" : (hasLocalPlayer ? state.playerId : (state.snap?.active_actor_id || ""));
   if (options.userInitiated !== false && state.cameraMode && state.cameraMode !== "free" && state.uiMode !== "roam") {
     if (typeof setCameraMode === "function") setCameraMode("free", { userInitiated: true, silent: false });
@@ -3578,7 +3749,7 @@ function enterWorld(spaceId) {
   state.windowSpaceId = spaceId;
   state.view = "world";
   renderViewShell();
-  runAction(isStoryWorld() ? "get_world_snapshot" : "switch_space", { space_id: spaceId }).then(() => {
+  return runAction(isStoryWorld() ? "get_world_snapshot" : "switch_space", { space_id: spaceId }).then(() => {
     if (state.view === "world" && state.uiMode === "roam" && !isStoryWorld()) {
       const p = (state.snap?.actors || []).find((a) => a.actor_id === state.playerId);
       if (!p || p.space_id !== state.snap?.active_space_id) {
@@ -3612,25 +3783,38 @@ function applySnapshot(snap, terminal, chatHistory) {
     state.lastNightSkipSeq = Number(snap.night_skip.seq);
   }
   const spaceChanged = state.snap?.active_space_id !== snap.active_space_id;
+  const sameStreet = snap.street_view && state.snap?.street_view && snap.realm_space_id === state.snap.realm_space_id;
+  const sameTiles = sameStreet && snap.tile_catalog === state.snap.tile_catalog;
   if (spaceChanged) {
-    releaseTownPhase();
-    retryPhaseWeather();
+    if (!sameStreet) {
+      releaseTownPhase();
+      retryPhaseWeather();
+    }
     clearCanvasDrag();
     state.hoverCell = null;
     dismissRoamPopover();
     state.playerPrompt = null;
     state.playerPrompts = [];
+    state.roamChoice = "";
   }
-  TransitionFX.change(state.snap, snap);
+  if (!sameStreet) TransitionFX.change(state.snap, snap);
   state.snap = snap;
+  if (snap.read_only_error) toast(snap.read_only_error, true);
+  if (snap.tycoon) state.playerId = snap.player_actor_id;
   if (spritePhaseKey && !window.PhaseWeather?.isWeathered(snap.weather?.current)) {
     clearTownPhaseFrame();
     spritePhaseKey = null;
     window.PixelAtlas?.releaseWeatherJobs();
     window.PhaseWeather?.setStatus("town", "idle");
   }
-  if (spaceChanged && state.view === "world") {
+  if (spaceChanged && state.view === "world" && !sameStreet) {
     requestAnimationFrame(() => fitCanvasToViewport({ onlyIfFits: true, silent: true }));
+  } else if (spaceChanged && sameStreet && snap.space.town_floor && state.uiMode === "play") {
+    requestAnimationFrame(() => {
+      if (state.snap?.active_space_id !== snap.active_space_id) return;
+      if (state.zoom < .55) fitCanvasToViewport({ silent:true });
+      else scrollToCell((snap.space.width-1)/2,(snap.space.height-1)/2);
+    });
   }
   if (state.view === "world") {
     if (snap.isolated_persona) {
@@ -3666,12 +3850,15 @@ function applySnapshot(snap, terminal, chatHistory) {
   if (state.view === "world" && snap && snap.space && snap.space.space_id) {
     state.windowSpaceId = snap.space.space_id;
   }
-  state.tileMap = new Map((snap.tile_catalog || []).map((t) => [t.tile_id, t]));
-  const terrainTilesKey = JSON.stringify((snap.tile_catalog || []).filter((tile) => tile.sprite));
-  if (terrainTilesKey !== state.terrainTilesKey) {
-    state.terrainTilesKey = terrainTilesKey;
-    state.terrainTileRevision++;
+  if (!sameTiles) {
+    state.tileMap = new Map((snap.tile_catalog || []).map((t) => [t.tile_id, t]));
+    const terrainTilesKey = JSON.stringify((snap.tile_catalog || []).filter((tile) => tile.sprite));
+    if (terrainTilesKey !== state.terrainTilesKey) {
+      state.terrainTilesKey = terrainTilesKey;
+      state.terrainTileRevision++;
+    }
   }
+  if (spaceChanged && sameStreet && snap.tycoon?.village) window.TownLife?.thresholdZoom(snap);
   clampRoamPosAwayFromBlocked();
   const sizePill = el("space-size-pill");
   if (sizePill && snap.space) sizePill.textContent = snap.space.width + "×" + snap.space.height;
@@ -3683,10 +3870,13 @@ function applySnapshot(snap, terminal, chatHistory) {
   if (window.MenuBoxes) window.MenuBoxes.notifySnapshotUpdated(snap);
   renderTopbar();
   renderTownNavBar();
-  renderTilePalette();
-  renderAssetsPanel();
-  renderStampPanel();
-  renderStatusPanel();
+  // Towns have their own planner. The sandbox builder is unavailable here.
+  if (!sameStreet || state.view !== "world") {
+    renderTilePalette();
+    renderAssetsPanel();
+    renderStampPanel();
+  }
+  if (!sameStreet || state.drawerOpen) renderStatusPanel();
   renderInspector();
   renderDialogueDock();
   refreshLocalRoamPrompt();
@@ -4910,7 +5100,10 @@ function pdStep(act, now) {
     st.seq = act.move_seq | 0;
   } else {
     const live = act.runtime_activity;
-    const baseSpd = (live && live.walk_speed && live.speed) ? (live.walk_speed * live.speed) : PD_SPEED;
+    const town = state.snap?.tycoon;
+    const resident = town?.mode === "town" && (town.residents[act.actor_id] || town.development?.player === act.actor_id);
+    const baseSpd = resident ? 3 * Math.max(1, town.clock.speed)
+      : (live && live.walk_speed && live.speed) ? (live.walk_speed * live.speed) : PD_SPEED;
     if (live && live.path?.length >= 2) {
       if (st.liveRoute !== live.route_id) {
         st.liveRoute = live.route_id;
@@ -4941,9 +5134,20 @@ function pdStep(act, now) {
       }
       st.seq = act.move_seq | 0;
     } else if ((act.move_seq | 0) !== st.seq) {
+      const steps = (act.move_seq | 0) - st.seq;
       st.seq = act.move_seq | 0;
       const lp = act.last_path || [];
-      if (lp.length >= 2) {
+      if (resident) {
+        // Consume only new committed steps, even if several polls were skipped.
+        // A portal or an expired trail invalidates the old interpolation queue.
+        if (steps <= 0 || steps >= lp.length || !town.clock.speed) {
+          st.waypoints = [];
+          st.cx = act.x;
+          st.cy = act.y;
+        } else {
+          st.waypoints.push(...lp.slice(-steps));
+        }
+      } else if (lp.length >= 2) {
         if (Math.hypot(st.cx - lp[0][0], st.cy - lp[0][1]) > 3.5) {
           st.cx = lp[0][0];
           st.cy = lp[0][1];
@@ -4974,7 +5178,9 @@ function pdStep(act, now) {
     if (st.waypoints.length) {
       // Gentle speed adaptation toward server progress when live.path is active
       let spd = baseSpd;
-      if (live && live.path?.length >= 2) {
+      if (resident) {
+        spd = Math.max(baseSpd, (st.waypoints.length - 1) * 1.3);
+      } else if (live && live.path?.length >= 2) {
         const frac = Math.max(0, Math.min(1, 1 - live.next_cell * baseSpd));
         const sx = live.path[0][0] + (live.path[1][0] - live.path[0][0]) * frac;
         const sy = live.path[0][1] + (live.path[1][1] - live.path[0][1]) * frac;
@@ -5252,6 +5458,11 @@ function projectedCellAt(space, px, py, topPad = spaceTopPad(space)) {
 }
 
 function canvasScrollPoint(canvas, space, x, y, lift = sampleSmoothElev(space, x, y) * ELEV_LIFT_PX) {
+  if (space.town_floor) {
+    const view = window.TownRooms?.map(state.snap);
+    const b = view?.lots.get(space.space_id);
+    if (b) return canvasScrollPoint(canvas, view.street, x+b.x, y+b.y);
+  }
   const scaleX = canvas.clientWidth / canvas.width || state.zoom;
   const scaleY = canvas.clientHeight / canvas.height || state.zoom;
   return {
@@ -5412,16 +5623,23 @@ function stairBetween(space, tile, neighbor, orientation) {
   return source ? stairStyleFor(space, source.x + "," + source.y, source.meta.source_tile_id || source.tid) : "";
 }
 
-function drawProjectedTerrain(ctx, space, palette, ambientArt, layers) {
+function drawProjectedTerrain(ctx, space, palette, ambientArt, layers, area = null) {
   const wallRows = Number(space.wall_rows ?? 1);
   const tileSize = layers ? PHASE_TILE : TILE;
   const lift = layers ? NATIVE_ELEV_LIFT_PX : ELEV_LIFT_PX;
   const unit = tileSize / PHASE_TILE;
-  const grid = Array.from({ length: space.height }, (_, y) =>
-    Array.from({ length: space.width }, (_, x) => reliefTile(space, x, y)));
+  const {x0, y0, x1, y1} = area || {x0:0, y0:0, x1:space.width, y1:space.height};
+  // Neighbour blends and the water occlusion pass also read cells outside the
+  // dirty area. Leave that halo in the grid, without drawing or indexing it.
+  const grid = Array.from({length:space.height}, () => []);
+  const south = Math.ceil(MAX_ELEVATION * lift / tileSize) + 2;
+  for (let y = Math.max(0, y0 - 1); y < Math.min(space.height, y1 + south); y++) {
+    for (let x = Math.max(0, x0 - 1); x < Math.min(space.width, x1 + 1); x++)
+      grid[y][x] = reliefTile(space, x, y);
+  }
   // Draw the face and top together so the next row can cover either one.
-  for (let y = 0; y < space.height; y++) {
-    for (let x = 0; x < space.width; x++) {
+  for (let y = y0; y < y1; y++) {
+    for (let x = x0; x < x1; x++) {
       const tile = grid[y][x];
       if (!tile) continue;
       const { tid, custom, level, stair } = tile;
@@ -5825,6 +6043,7 @@ function exportTownPhaseLayers(space, palette, lighting, topPad) {
       return { id, role, zIndex, grounded: role === "prop", canvas };
     });
   drawProjectedTerrain(layers.ground, space, palette, null, layers);
+  window.ValleyArt?.landscape(layers.ground, space, PHASE_TILE);
   const nativeTileTopY = (sp, x, y) => tileTopY(sp, x, y) / PHASE_SCALE;
   const buildingsInput = inputs[3];
   const buildingMask = new Uint8Array(nativeW * nativeH).fill(1);
@@ -5851,7 +6070,8 @@ function exportTownPhaseLayers(space, palette, lighting, topPad) {
       }
     }
     layers.ground.clearRect(bx, by, bw, bh);
-    window.TerrainRenderer.drawEnhancedTownBuildingBody(layers.buildings, building, space, lighting, PHASE_TILE, nativeTileTopY);
+    if (!window.ValleyArt?.building(layers.buildings, building, space, lighting, PHASE_TILE))
+      window.TerrainRenderer.drawEnhancedTownBuildingBody(layers.buildings, building, space, lighting, PHASE_TILE, nativeTileTopY);
   }
   if ((space.buildings || []).length > 0) {
     buildingsInput.phaseMask = buildingMask;
@@ -5975,13 +6195,15 @@ async function loadTownPhaseFrame(job, request) {
 }
 
 function renderViewport() {
-  const snap = state.snap;
-  if (!snap || document.hidden) return;
+  const raw = state.snap;
+  if (!raw || document.hidden) return;
+  const snap = window.TownRooms?.project(raw) || raw;
   const canvas = el("world-canvas");
   const term = el("terminal-view");
 
   if (state.eyeMode) {
     releaseTownPhase();
+    el("tm-pins").hidden = true;
     canvas.classList.add("hidden");
     term.classList.remove("hidden");
     renderTerminal();
@@ -6008,6 +6230,9 @@ function renderViewport() {
   }
   canvas.style.width = Math.round(W * state.zoom) + "px";
   canvas.style.height = Math.round(canvasH * state.zoom) + "px";
+  window.ValleyArt?.surround(canvas, space);
+  window.ValleyPlan?.sync(raw);
+  window.TownUI?.pins(raw, canvas);
   const ctx = canvas.getContext("2d");
   ctx.imageSmoothingEnabled = false;
 
@@ -6024,26 +6249,54 @@ function renderViewport() {
   const phase = window.PhaseWeather;
   const visualPrefs = window.TerrainRenderer?.getVisualPrefs();
   const phaseMode = visualPrefs?.phaseWeatherMode;
-  const stageIndex = space.space_kind === "town" && phaseMode === "full" ? phase?.accumulationStage(wData, snap.simulation_minutes) : null;
-  const geometryKey = previous?.space === space ? previous.geometryKey : [
+  // The village has its own seasonal artwork and live weather. Passing a
+  // legacy stage to an atlas prop would restart a GPU readback on each frame
+  // even though this renderer never uses the matching baked terrain.
+  const stageIndex = !snap.tycoon?.village && space.space_kind === "town" && phaseMode === "full"
+    ? phase?.accumulationStage(wData, snap.simulation_minutes) : null;
+  const sharedStreet = snap.street_view && previous?.space?.tiles === space.tiles &&
+    previous?.space?.buildings === space.buildings && previous?.space?.space_id === space.space_id;
+  const geometryKey = previous?.space === space || sharedStreet ? previous.geometryKey : [
     space.space_id, cols, rows, wallRows, space.space_kind || "room", Number(space.floor_index || 0),
     JSON.stringify(spaceTiles), JSON.stringify(spaceElevs), JSON.stringify(spaceStairs),
     JSON.stringify(space.cliff_styles), JSON.stringify(space.stair_styles),
     JSON.stringify(buildingsList),
   ].join("|");
-  const appearanceKey = [pal.palette_id, period, wCode, state.terrainTileRevision, visualPrefs?.enableRichTiles,
-    visualPrefs?.enableShadows, window.PixelAtlas?.isReady()].join("|");
+  // In the valley the sky, rain and shadows are animated in front of the
+  // street. Only the windows switch sprites at dusk. Don't repaint 12,288
+  // ground tiles for a weather tick or for an indoor lighting change.
+  const willowStreet = !!(snap.street_view && snap.tycoon?.village && space.space_kind === "town" &&
+    space.space_id === snap.tycoon.realm_id && space.valley_seed != null && !wallRows);
+  const warmWindow = period === "night" || period === "dusk";
+  const groundKey = [pal.palette_id, state.terrainTileRevision, visualPrefs?.enableRichTiles,
+    visualPrefs?.enableShadows, window.PixelAtlas?.isReady(),
+    snap.tycoon?.village && window.WillowArt?.ready(),
+    snap.tycoon?.village && snap.tycoon?.outings?.season, willowStreet ? space.valley_seed : "",
+    !!snap.tycoon?.village?.camp?.points].join("|");
+  const appearanceKey = groundKey + (willowStreet ? "|street:" + warmWindow : "|" + period + "|" + wCode);
   const cacheKey = previous?.geometryKey === geometryKey && previous.appearanceKey === appearanceKey
     ? previous.key : geometryKey + "|" + appearanceKey;
-  if (!state.terrainCache || state.terrainCache.key !== cacheKey || !state.terrainCache.canvas) {
+  const rebuildTerrain = !previous || previous.key !== cacheKey || !previous.canvas;
+  if (rebuildTerrain) {
     const off = document.createElement("canvas");
-    off.width = W;
-    off.height = canvasH;
+    const resolution = snap.street_view ? PHASE_SCALE : 1;
+    off.width = W/resolution;
+    off.height = canvasH/resolution;
     const octx = off.getContext("2d");
     octx.imageSmoothingEnabled = false;
+    octx.scale(1/resolution,1/resolution);
     octx.translate(0, topPad);
-    const ambientArt = AmbientFX.art();
-    drawProjectedTerrain(octx, space, pal, ambientArt);
+    let ground = null;
+    let ambientArt;
+    if (willowStreet) {
+      ground = WillowArt.street(previous, space, pal, groundKey, geometryKey, off.width, off.height, topPad);
+      ambientArt = ground.ambientArt;
+      octx.drawImage(ground.canvas, 0, topEdge, W, canvasH);
+    } else {
+      ambientArt = AmbientFX.art();
+      drawProjectedTerrain(octx, space, pal, ambientArt);
+      window.ValleyArt?.landscape(octx, space, TILE, null, snap.tycoon?.village ? WillowArt.ground : null);
+    }
 
     // 墙面窗景（地下室绘铁栅通风窗；地上按 glass_wall 窗格位置绘制真实窗景，无则保留经典双窗兜底）
     if (wallRows > 0 && space.space_kind !== "town") {
@@ -6082,10 +6335,11 @@ function renderViewport() {
       }
     }
     // 建筑屋顶、窗灯与招牌铭牌
-    const warmWindow = lighting.period === "night" || lighting.period === "dusk";
     const isTownHub = space.space_kind === "town";
     for (const b of buildingsList) {
       if (isTownHub && window.TerrainRenderer) {
+        if (snap.tycoon?.village && WillowArt.roof(octx,b,space,lighting)) continue;
+        if (window.ValleyArt?.building(octx, b, space, lighting, TILE)) continue;
         window.TerrainRenderer.drawEnhancedTownBuildingBody(octx, b, space, lighting, TILE, tileTopY);
         continue;
       }
@@ -6152,15 +6406,27 @@ function renderViewport() {
       octx.fillText(signText, sx + sw / 2, sy + 9);
       octx.restore();
     }
-    state.terrainCache = { key: cacheKey, canvas: off, ambientArt };
+    state.terrainCache = { key: cacheKey, canvas: off, ambientArt, ground };
   }
   const art = state.terrainCache.ambientArt;
   Object.assign(state.terrainCache, { space, geometryKey, appearanceKey });
-  syncTownPhase(space, pal, lighting, topPad, geometryKey, cacheKey, wData, stageIndex, phaseMode);
-  ctx.fillStyle = "#0e0c14";
-  ctx.fillRect(0, 0, W, canvasH);
+  if (snap.tycoon?.village) {
+    if (townPhaseSpace || townPhase || spritePhaseKey) releaseTownPhase();
+  } else syncTownPhase(space, pal, lighting, topPad, geometryKey, cacheKey, wData, stageIndex, phaseMode);
   ctx.save();
   ctx.translate(0, topPad);
+  // A complete base on first draw, then update the viewport plus a margin
+  // while a large street animates. The scroll listener refreshes exposed cells.
+  if (snap.street_view && (!rebuildTerrain || (willowStreet && previous?.ground &&
+      previous.space?.space_id === space.space_id)) && canvas.clientWidth && canvas.clientHeight) {
+    const {x,y,w,h} = AmbientFX.viewport(space);
+    const pad = Math.ceil(Math.max(TILE*3, w*.12));
+    ctx.beginPath();
+    ctx.rect(Math.floor(x)-pad,Math.floor(y)-pad,Math.ceil(w)+pad*2,Math.ceil(h)+pad*2);
+    ctx.clip();
+  }
+  ctx.fillStyle = "#0e0c14";
+  ctx.fillRect(0, topEdge, W, canvasH);
   if (state.uiMode === "build") {
     ctx.save();
     ctx.strokeStyle = "rgba(176, 152, 224, 0.16)";
@@ -6179,7 +6445,7 @@ function renderViewport() {
     ctx.restore();
   }
 
-  ctx.drawImage(state.terrainCache.canvas, 0, topEdge);
+  ctx.drawImage(state.terrainCache.canvas, 0, topEdge, W, canvasH);
   const phaseCanvas = state.terrainCache.phaseCanvas;
   let phaseAlpha = 0;
   if (phaseCanvas) {
@@ -6199,6 +6465,15 @@ function renderViewport() {
   ambientSkyMoving = false;
   AmbientFX.begin(snap, nowMs);
   AmbientFX.terrain(ctx, snap, art, visAlphaGrid, nowMs);
+  if(snap.tycoon?.village) {
+    WillowArt.scene(ctx,snap,nowMs);
+    ambientSkyMoving=true;
+  }
+  // In an open room the street is behind the whole tent, including the
+  // tops of sprites whose feet are on the path south of its doorway.
+  const roomOnTop = snap.tycoon?.village && state.uiMode==="roam" && snap.opened?.size;
+  if (!roomOnTop) window.TownRooms?.floors(ctx,snap);
+  const townRoom = window.ValleyArt?.inside(ctx,snap,TILE);
   const drawList = [];
   for (const ent of snap.entities) {
     if (Number(ent.z) < 0) continue;
@@ -6213,7 +6488,8 @@ function renderViewport() {
   for (const act of snap.actors) {
     if (act.space_id !== space.space_id || act.actor_status === "missing") continue;
     const useDoll = act.map_style !== "portrait" && !!act.appearance;
-    const st = pdStep(act, nowMs);
+    const localStep = pdStep(act._local || act, nowMs);
+    const st = act._lot ? {...localStep,cx:localStep.cx+act._lot.x,cy:localStep.cy+act._lot.y} : localStep;
     const furniture = !st.moving && entById.get(act.resting_on_id);
     const nearbyRest = furniture?.space_id === act.space_id
       && entityFootprintDistance(furniture, st.cx, st.cy) <= 1 ? furniture : null;
@@ -6229,23 +6505,53 @@ function renderViewport() {
     }
     drawList.push({ kind: "actor", yBottom, act, st, useDoll, nearbyRest });
   }
+  if (snap.tycoon?.village && WillowArt.ready()) WillowArt.props(drawList,snap);
+  if (snap.street_view) TownRooms.layerMayor(drawList);
+  if (snap.tycoon) window.CafeUI?.enqueue(drawList, space.space_id);
   PD_LOOP = { moving: loopMoving, resting: loopResting };
   const emotes = [];
-  const roamTarget = state.uiMode === "roam" ? state.playerPrompt : null;
+  const roamTarget = state.uiMode === "roam" && !window.TownLife?.reading() ? state.playerPrompt : null;
   let roamTargetBounds = null;
-  drawList.sort((a, b) => a.yBottom - b.yBottom);
+  if (roamTarget?.kind==="landmark" && raw.active_space_id===snap.space.space_id) {
+    const {x,y,footprint:[w,h]}=roamTarget;
+    roamTargetBounds=[x*TILE+2.5,tileTopY(space,x,y)+2.5,w*TILE-5,h*TILE-5];
+  }
+  if (roomOnTop) {
+    for (const item of drawList) item.layer = item.ent?._floor || item.act?._lot ? 2 : 0;
+    drawList.push({kind:"floor",layer:1,yBottom:0});
+  }
+  drawList.sort((a, b) => (roomOnTop && a.layer-b.layer) || a.yBottom - b.yBottom);
 
   for (const item of drawList) {
+    if (item.kind === "floor") {
+      TownRooms.floors(ctx,snap);
+      continue;
+    }
+    if (item.kind === "landmark") {
+      WillowArt.prop(ctx,space,item.point);
+      continue;
+    }
+    if (item.kind === "worksite") {
+      ValleyArt.drawSite(ctx, item, space, TILE);
+      continue;
+    }
+    if (item.kind === "visitor") {
+      window.CafeUI.drawVisitor(ctx, item, TILE);
+      continue;
+    }
     if (item.kind === "entity") {
       const ent = item.ent;
       const dx = ent.x * TILE;
       const dy = tileTopY(space, ent.x, ent.y) - (Number(ent.z) === 1 ? 12 : 0);
       const dw = item.fw * TILE;
       const dh = item.fh * TILE;
-      drawEntityBase(ctx, ent, space, pal, dx, dy, dw, dh);
-      const atlasDrawn = window.TerrainRenderer
+      if (snap.tycoon?.village && WillowArt.tree(ctx,ent,dx,dy,dw,dh,snap)) continue;
+      const threshold = window.TownRooms?.threshold(snap,ent);
+      if (!threshold) drawEntityBase(ctx, ent, space, pal, dx, dy, dw, dh);
+      const atlasDrawn = threshold || window.TownArt?.furniture(ctx,ent._fixture,dx,dy,dw,dh)
+        || window.ValleyArt?.furnishing(ctx,townRoom,ent,dx,dy,dw,dh) || (window.TerrainRenderer
         ? window.TerrainRenderer.drawAtlasEntityIfMatched(ctx, ent, space, lighting, dx, dy, dw, dh, TILE, wCode, stageIndex)
-        : false;
+        : false);
       if (!atlasDrawn) {
         if (window.TerrainRenderer && Number(ent.z) >= 0) {
           window.TerrainRenderer.drawPixelEllipseShadow(ctx, dx + dw / 2, dy + dh - 4, Math.max(8, dw * 0.40), Math.max(3, Math.min(8, dh * 0.14)), 0.24);
@@ -6261,6 +6567,7 @@ function renderViewport() {
         ctx.strokeRect(dx + 1, dy + 1, dw - 2, dh - 2);
       }
       if (roamTarget && roamTarget.kind !== "actor" && roamTarget.target_id === ent.entity_id
+          && !(snap.tycoon?.village && threshold)
           && AmbientFX.visibleAt(visAlphaGrid, space, ent.x, ent.y + item.fh - 1) >= 0.35) {
         roamTargetBounds = [dx + 2.5, Math.max(topEdge + 2.5, dy + 2.5), dw - 5, dh - 5];
       }
@@ -6290,8 +6597,9 @@ function renderViewport() {
         const wrap = el("stage-wrap");
         if (wrap) {
           const center = canvasScrollPoint(canvas, space, gx, gy, actLift);
-          const left = Math.max(0, Math.min(wrap.scrollWidth - wrap.clientWidth, center.x - wrap.clientWidth / 2));
-          const top = Math.max(0, Math.min(wrap.scrollHeight - wrap.clientHeight, center.y - wrap.clientHeight / 2));
+          const shift = window.TownLife?.cameraOffset() || {x:0,y:0};
+          const left = Math.max(0, Math.min(wrap.scrollWidth - wrap.clientWidth, center.x - wrap.clientWidth / 2 + shift.x));
+          const top = Math.max(0, Math.min(wrap.scrollHeight - wrap.clientHeight, center.y - wrap.clientHeight / 2 + shift.y));
           wrap.scrollLeft += (left - wrap.scrollLeft) * 0.35;
           wrap.scrollTop += (top - wrap.scrollTop) * 0.35;
         }
@@ -6315,7 +6623,10 @@ function renderViewport() {
         ctx.restore();
       };
 
-      if (useDoll) {
+      if (snap.tycoon?.village && WillowArt.character(ctx,snap,act,st,dx+TILE/2,dy+dh,nowMs)) {
+        dy -= 21;
+        dh += 21;
+      } else if (useDoll) {
         const app = act.appearance;
         const cf = app && app.custom_frames;
         const cfH = (cf && Array.isArray(cf.down)) ? cf.down.length : 0;
@@ -6372,8 +6683,15 @@ function renderViewport() {
         }
       } else if (useStandee) {
         const ratio = standeeImg.naturalWidth / Math.max(1, standeeImg.naturalHeight);
-        dh = Math.round(TILE * 2.15);
-        dw = Math.max(Math.round(TILE * 0.95), Math.min(Math.round(TILE * 1.85), Math.round(dh * ratio)));
+        if (roomOnTop && act._lot) {
+          // A portrait should fit between both cots without covering the
+          // keyboard target. Keep the full-size portrait in the dialogue.
+          dh = Math.round(TILE * Math.min(1.75, 1.14 / ratio));
+          dw = Math.max(1,Math.round(dh * ratio));
+        } else {
+          dh = Math.round(TILE * 2.15);
+          dw = Math.max(Math.round(TILE * 0.95), Math.min(Math.round(TILE * 1.85), Math.round(dh * ratio)));
+        }
         dx = Math.round((gx + 0.5) * TILE - dw / 2);
         dy = (gy + 1) * TILE - dh - 2 - actLift;
         ctx.fillStyle = "rgba(0,0,0,0.3)";
@@ -6392,7 +6710,7 @@ function renderViewport() {
 
       // 名字标与实时心情标签（未点亮密闭隔间中的 NPC 暂隐去头顶标与对白）
       const cellVis = AmbientFX.visibleAt(visAlphaGrid, space, gx, gy);
-      const labelCx = gx * TILE + TILE / 2;
+      const labelCx = item.nearbyRest && snap.street_view ? dx+dw/2 : gx * TILE + TILE / 2;
       const labelY = Math.max(topEdge + 16, dy - 14);
       const bubbleY = actorBubbleY(act, labelY, topEdge);
       emotes.push({ act, cellVis, x: Math.max(10, Math.min(W - 10, labelCx)), y: bubbleY });
@@ -6400,20 +6718,23 @@ function renderViewport() {
         const held = entById.get(act.holding_id) || state.playerInventory?.items.find((e) => act.is_player && e.entity_id === act.holding_id);
         drawHeldItem(ctx, held, pal, dx + dw / 2, dy, dw, dh, st.dir || act.facing, cellVis, nowMs);
       }
-      if (!act.is_player && cellVis < 0.35) {
+      if (item.sharedTile || (!act.is_player && cellVis < 0.35)) {
         continue;
       }
-      const labelW = Math.max(TILE - 4, 58);
+      const compactName = Boolean(snap.street_view);
+      const labelW = compactName ? (act.is_player?36:Math.min(44,act.name.length*11+10)) : Math.max(TILE - 4, 58);
       const labelX = Math.max(2, Math.min(W - labelW - 2, labelCx - labelW / 2));
-      ctx.fillStyle = "rgba(12,10,16,0.85)";
-      ctx.fillRect(labelX, labelY, labelW, 13);
-      ctx.fillStyle = act.is_player ? "#7cd4ff" : (act.actor_id === snap.active_actor_id ? "#ff9dbb" : "#e2e6f0");
-      ctx.font = "bold 10px monospace";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      const exprTag = String(activeSp.tag || (act.expression && act.expression.tag) || "").split(/[，,、\s]/)[0];
-      const badgeText = act.is_player ? "你·主控" : (exprTag ? (act.name.slice(0, 3) + "·" + exprTag.slice(0, 3)) : act.name.slice(0, 4));
-      ctx.fillText(badgeText, labelX + labelW / 2, labelY + 6.5);
+      if (!compactName || state.zoom >= .65 && !(snap.tycoon?.village && state.uiMode==="roam")) {
+        ctx.fillStyle = "rgba(12,10,16,0.85)";
+        ctx.fillRect(labelX, labelY, labelW, 13);
+        ctx.fillStyle = act.is_player ? "#7cd4ff" : (act.actor_id === snap.active_actor_id ? "#ff9dbb" : "#e2e6f0");
+        ctx.font = "bold 10px monospace";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        const exprTag = String(activeSp.tag || (act.expression && act.expression.tag) || "").split(/[，,、\s]/)[0];
+        const badgeText = act.is_player ? "你·主控" : (exprTag ? (act.name.slice(0, 3) + "·" + exprTag.slice(0, 3)) : act.name.slice(0, 4));
+        ctx.fillText(compactName ? (act.is_player ? "镇长" : act.name.slice(0,3)) : badgeText, labelX + labelW / 2, labelY + 6.5);
+      }
 
       // 状态静态角标（异常 ❗ / 休息 Zzz / 沉默 ... / 多行彩色对白气泡 / 手持）
       const mindHidden = Boolean(snap.opaque_minds && !act.is_player);
@@ -6477,6 +6798,7 @@ function renderViewport() {
   }
 
   // 4. Continuous time-of-day tint, local lights and room visibility.
+  window.TownRooms?.accents(ctx,snap);
   AmbientFX.lighting(ctx, snap, art, visAlphaGrid, W, canvasH, topEdge, nowMs);
   if (window.TerrainRenderer) {
     window.TerrainRenderer.drawAtmosphericLayer(ctx, snap, space, lighting, TILE, W, canvasH, topEdge, tileTopY);
@@ -6539,6 +6861,7 @@ function renderViewport() {
       const rawView = typeof AmbientFX.viewport === "function" ? AmbientFX.viewport(space) : null;
       const weatherView = rawView ? { x: rawView.x, y: rawView.y + topPad, w: rawView.w, h: rawView.h } : null;
       ctx.save();
+      window.TownRooms?.shelter(ctx,snap,W,canvasH,topEdge);
       ctx.translate(0, topEdge);
       drawWeatherOverlay(ctx, W, canvasH, wCode, Number(wData.intensity || 0.5), nowMs, weatherView);
       ctx.restore();
@@ -6546,7 +6869,7 @@ function renderViewport() {
   }
 
   for (const z of zonesList) {
-    if (z.enclosed) continue;
+    if (z.enclosed || (space.valley_seed != null && state.uiMode !== "build")) continue;
     const x = Number(z.x || 0), y = Number(z.y || 0);
     const zx = x * TILE, zy = tileTopY(space, x, y);
     ctx.save();
@@ -6559,14 +6882,16 @@ function renderViewport() {
     const zLbl = "✦ " + String(z.name || "");
     const zbw = Math.ceil(ctx.measureText(zLbl).width) + 10;
     ctx.fillStyle = "rgba(12, 10, 18, 0.72)";
-    ctx.fillRect(zx + 5, zy + 5, zbw, 15);
+    const labelY = townRoom ? zy - 10 : zy + 5;
+    ctx.fillRect(zx + 5, labelY, zbw, 15);
     ctx.fillStyle = z.color || "#ffd166";
     ctx.textBaseline = "middle";
-    ctx.fillText(zLbl, zx + 10, zy + 12.5);
+    ctx.fillText(zLbl, zx + 10, labelY + 7.5);
     ctx.restore();
   }
   if (space.space_kind === "town" && window.TerrainRenderer) {
     for (const building of buildingsList) {
+      if (snap.tycoon?.land) continue;
       window.TerrainRenderer.drawEnhancedTownBuildingSign(ctx, building, space, TILE, topEdge, W, tileTopY);
     }
   }
@@ -6575,6 +6900,10 @@ function renderViewport() {
     EmoteFX.draw(ctx, snap, bubble.act, entById, bubble.cellVis, bubble.x, bubble.y, nowMs);
   }
   AmbientFX.drawFeedback(ctx, space, visAlphaGrid, nowMs);
+  if (snap.tycoon?.village) {
+    WillowArt.finish(ctx,snap,nowMs,drawList);
+    window.TownLife?.markers(snap,drawList);
+  }
   if (roamTargetBounds) drawRoamTarget(ctx, roamTargetBounds);
 
   // 5. 放物预览、MC 搭建拖选框与反查高亮
@@ -6621,15 +6950,17 @@ function renderViewport() {
   if (state.highlightPos) {
     ctx.strokeStyle = "#ffd166";
     ctx.lineWidth = 3;
-    markProjectedCell(ctx, space, state.highlightPos.x, state.highlightPos.y);
+    const pos = window.TownRooms?.worldCell(raw,state.highlightPos) || state.highlightPos;
+    markProjectedCell(ctx, space, pos.x, pos.y);
   }
   if (state.hoverCell && state.tool === "select" && !state.selectedBlueprintId) {
+    const hover = window.TownRooms?.worldCell(raw,state.hoverCell) || state.hoverCell;
     const hoveredDoor = snap.entities.find((e) => {
       if (!e.traits || !e.traits.portal || !e.traits.portal.target_space_id) return false;
       const fw = (e.footprint && e.footprint[0]) || 1;
       const fh = (e.footprint && e.footprint[1]) || 1;
-      return state.hoverCell.x >= e.x && state.hoverCell.x < e.x + fw
-        && state.hoverCell.y >= e.y && state.hoverCell.y < e.y + fh;
+      return hover.x >= e.x && hover.x < e.x + fw
+        && hover.y >= e.y && hover.y < e.y + fh;
     });
     if (hoveredDoor) {
       const targetSp = (snap.spaces || []).find((s) => s.space_id === hoveredDoor.traits.portal.target_space_id);
@@ -6654,6 +6985,7 @@ function renderViewport() {
       ctx.restore();
     }
   }
+  window.ValleyPlan?.draw(ctx, snap);
   ctx.restore();
   if (!state.liveMiniAt || nowMs - state.liveMiniAt >= 160) {
     state.liveMiniAt = nowMs;
@@ -6822,7 +7154,8 @@ function renderTownMinimap() {
   const mm = el("town-minimap");
   const snap = state.snap;
   if (!box || !mm) return;
-  if (!snap || !snap.space || state.view !== "world" || state.eyeMode || Math.max(snap.space.width, snap.space.height) < 22) {
+  if (!snap || !snap.space || state.view !== "world" || state.eyeMode || snap.tycoon?.village ||
+      Math.max(snap.space.width, snap.space.height) < 22) {
     box.classList.add("hidden");
     return;
   }
@@ -6830,7 +7163,7 @@ function renderTownMinimap() {
   const sp = snap.space;
   const w = Number(sp.width || 40);
   const h = Number(sp.height || 30);
-  const scale = Math.max(3, Math.min(5, Math.floor(148 / Math.max(w, h))));
+  const scale = snap.street_view ? 1 : Math.max(3, Math.min(5, Math.floor(148 / Math.max(w, h))));
   if (mm.width !== w * scale || mm.height !== h * scale) {
     mm.width = w * scale;
     mm.height = h * scale;
@@ -7016,6 +7349,7 @@ function renderWorldHub() {
     meta.className = "world-card-meta";
     meta.innerHTML =
       '<span class="pill">' + Number(sp.width || 12) + "×" + Number(sp.height || 9) + "</span>"
+      + (sp.tycoon_difficulty ? '<span class="pill">' + (sp.tycoon_difficulty === "hardcore" ? (sp.tycoon_mode==="town"?"精打细算":"硬核经营") : "标准经营") + "</span>" : "")
       + (childList.length ? ('<span class="pill">' + childList.length + " 栋建筑</span>") : "")
       + '<span class="pill">' + entCnt + " 件物品</span>"
       + '<span class="pill">' + esc(actNames) + "</span>";
@@ -7046,7 +7380,7 @@ function renderWorldHub() {
 
     const btnEnter = document.createElement("button");
     btnEnter.className = "px-btn primary";
-    btnEnter.textContent = "进入世界";
+    btnEnter.textContent = sp.tycoon_difficulty ? "继续经营" : "进入世界";
     btnEnter.onclick = () => enterWorld(sp.space_id);
     acts.appendChild(btnEnter);
 
@@ -7125,7 +7459,9 @@ function renderTopbar() {
 
   const sel = el("actor-select");
   sel.innerHTML = "";
-  const npcActors = (snap.actors || []).filter((a) => !a.is_player && a.actor_status !== "missing");
+  const residents = snap.tycoon?.mode === "town" ? snap.tycoon.residents : null;
+  const npcActors = (snap.actors || []).filter((a) => !a.is_player && a.actor_status !== "missing" &&
+    (!residents || residents[a.actor_id]));
   if (!npcActors.length) {
     const opt = document.createElement("option");
     opt.value = "";
@@ -7448,10 +7784,13 @@ function renderDialogueDock() {
     fbEl.textContent = "?";
     modeEl.textContent = "自动";
     modeEl.className = "portrait-mode-pill";
-    tagEl.textContent = "未导入角色";
-    nameEl.textContent = "她";
+    const town = state.snap?.tycoon?.mode === "town";
+    tagEl.textContent = town ? "暂无居民在场" : "未导入角色";
+    nameEl.textContent = town ? "居民" : "她";
     moodEl.textContent = "待机";
-    logEl.innerHTML = '<div style="font-size:11px;color:var(--muted);">点击右上「+ 导入角色」后即可在这里直接与她对话并查看心情立绘。</div>';
+    if (town) logEl.textContent = Object.keys(state.snap.tycoon.residents).length ?
+      "在住户与招募查看居民动态，前往他们所在的地点对话。" : "目前只有镇长一人。点营地旁的管理按钮，即可安排床位并招募同伴。";
+    else logEl.innerHTML = '<div style="font-size:11px;color:var(--muted);">点击右上「+ 导入角色」后即可在这里直接与她对话并查看心情立绘。</div>';
     return;
   }
 
@@ -7717,7 +8056,8 @@ function renderStatusPanel() {
 
   if (!act) {
     if (miniAv) miniAv.textContent = "?";
-    el("actor-status-name").textContent = "尚未导入角色";
+    const town = snap.tycoon?.mode === "town";
+    el("actor-status-name").textContent = town ? "暂无居民在场" : "尚未导入角色";
     el("actor-status-pos").textContent = "—";
     if (el("actor-status-l0")) el("actor-status-l0").textContent = "L0 感知：—";
     el("v-energy").textContent = "—";
@@ -7727,7 +8067,7 @@ function renderStatusPanel() {
     setBar("bar-full", 0);
     setBar("bar-sleep", 0);
     el("aut-drive").textContent = "—";
-    el("aut-goal").textContent = "尚未导入角色";
+    el("aut-goal").textContent = town ? "在公寓查看住户动态" : "尚未导入角色";
     el("aut-thought").textContent = "暂无心声";
     el("v-full").textContent = "—";
     el("v-curiosity").textContent = "—";
@@ -8081,7 +8421,7 @@ function canvasCellFromEvent(ev) {
   const rect = canvas.getBoundingClientRect();
   const px = (ev.clientX - rect.left - canvas.clientLeft) * canvas.width / canvas.clientWidth;
   const py = (ev.clientY - rect.top - canvas.clientTop) * canvas.height / canvas.clientHeight;
-  return projectedCellAt(state.snap.space, px, py);
+  return window.TownRooms?.localCell(state.snap,px,py) || projectedCellAt(state.snap.space, px, py);
 }
 
 function hitTestCanvas(cx, cy) {
@@ -9020,6 +9360,8 @@ function showModal(title, bodyHtml, buttons, sizeOpt) {
   const sizeCls = sizeOpt === "wide" ? " wide" : (sizeOpt ? " narrow" : "");
   el("modal-card").className = "modal-card" + sizeCls;
   el("modal-body").innerHTML = bodyHtml;
+  if (state.snap?.tycoon?.village && el("modal-body").querySelector("#tm-housing,#tm-main,#tr-sheet,#tr-list,#tf-main,#tj-page,#cf-report,#tw-panel,#inv-extra,.roam-reading-text,.roam-note-entry"))
+    el("modal-card").classList.add("willow-paper");
   const foot = el("modal-foot");
   foot.innerHTML = "";
   for (const b of buttons || []) {
@@ -9031,6 +9373,7 @@ function showModal(title, bodyHtml, buttons, sizeOpt) {
     foot.appendChild(btn);
   }
   el("modal-mask").classList.remove("hidden");
+  window.CafeUI?.readingChanged();
 }
 function closeModal() {
   if (typeof state.modalCleanup === "function") {
@@ -9039,6 +9382,7 @@ function closeModal() {
   }
   state.externalOverlayContext = null;
   el("modal-mask").classList.add("hidden");
+  window.CafeUI?.readingChanged();
   state.inventoryPanel = null;
   if (typeof MenuBGM !== "undefined") MenuBGM.setLauncherPending(false);
   if (state.view === "world" && state.uiMode === "roam") focusGameStage();
@@ -9298,7 +9642,7 @@ function renderInventoryModal() {
   const packRows = new Map(inv.items.map((item) => [item.slot, item]));
   const chestRows = new Map((chest?.items || []).map((item) => [item.slot, item]));
   const item = (panel.side === "chest" ? chestRows : packRows).get(panel.slot);
-  const showCatalog = !chest && !panel.recipient;
+  const showCatalog = !chest && !panel.recipient && !state.snap?.tycoon?.village;
   const chestCols = chest ? Math.max(4, Math.min(8, Number(chest.capacity || 4))) : 8;
 
   const inspectorHtml =
@@ -9365,7 +9709,7 @@ function renderInventoryModal() {
       : "")
     + '<div class="inv-extra-wrap" id="inv-extra"></div>';
 
-  showModal(panel.recipient ? "赠礼给 " + panel.recipient.name : (chest ? chest.name : "主控背包"), body, [
+  showModal(panel.recipient ? "赠礼给 " + panel.recipient.name : (chest ? chest.name : state.snap?.tycoon?.village ? "随身行囊" : "主控背包"), body, [
     { label: "关闭", onClick: closeModal },
   ]);
   const modalCard = el("modal-card");
@@ -9544,16 +9888,23 @@ function openRoamReader(ent, returnPanel = null) {
   const writable = Boolean(ins && ins.writable !== false && player && !state.snap.external_overlay?.view_only);
   const entries = ins?.entries || [];
   const owns = (entry) => entry.actor_id ? entry.actor_id === state.playerId : entry.by === player.name || entry.by === "你";
+  const village = state.snap.tycoon?.village;
+  const board = village && ent.name==="小镇布告栏";
   const rows = entries.map((entry, index) => {
     const editable = writable && owns(entry);
-    return '<section class="roam-note-entry"><strong>[' + esc(entry.by) + "]</strong>"
+    // Early towns were generated before their directory existed. Correct
+    // only the empty welcome notice on screen, preserving player entries.
+    const welcome = board && !index && entry.by==="user" && !entry.actor_id;
+    const text = welcome ? entry.text.replace(/镇上建有：。双击建筑正门即可推门进入。$/, "走近门口按 E 进出。按 Q 换目标，按 J 翻开镇长手帐。") : entry.text;
+    return '<section class="roam-note-entry"><strong>[' + esc(welcome?"镇公所":entry.by) + "]</strong>"
       + (editable
         ? '<textarea class="px-inp" aria-label="修改第 ' + (index + 1) + ' 条文字" rows="2" maxlength="120" id="roam-note-entry-' + index + '">' + esc(entry.text)
           + '</textarea><div class="inventory-actions"><button class="px-btn" data-note-op="edit" data-note-index="' + index
           + '">保存修改</button><button class="px-btn" data-note-op="delete" data-note-index="' + index + '">删除</button></div>'
-        : '<div class="roam-reading-text">' + esc(entry.text) + "</div>") + "</section>";
+        : '<div class="roam-reading-text">' + esc(text) + "</div>") + "</section>";
   }).join("");
-  const overview = ent.detail || ent.brief || "";
+  const overview = board ? "木板上钉着镇里的告示，旁边还给邻居们留了写字的地方。" :
+    village && ent.name==="河畔小记" ? ent.brief : ent.detail || ent.brief || "";
   const body = (overview ? '<p class="roam-reading-text">' + esc(overview) + "</p>" : "")
     + rows + (ins && !entries.length ? '<p class="roam-action-hint">这里目前是空白的。</p>' : "")
     + (writable ? '<div class="field"><label for="roam-note-new">留下一句话</label><textarea class="px-inp" rows="2" maxlength="120" id="roam-note-new"></textarea></div>' : "");
@@ -11362,7 +11713,7 @@ function openMainImportActorModal(initialTab = "host", session = {}) {
     || spaces.find((s) => !s.isolated_persona && !s.parent_space_id)?.space_id
     || snap.active_space_id || "";
   const hosts = snap.host_characters || [];
-  const importedHosts = new Set((snap.actors || []).filter((a) => !a.is_player)
+  const importedHosts = new Set(getCmManagedActors(snap).npcs
     .map((a) => a.host_character || a.name));
   const selectedHosts = session.selectedHosts ??= new Set();
   const hostDrafts = session.hostDrafts ??= new Map();
@@ -12415,7 +12766,7 @@ function resolveActorRealmId(act, snap) {
 
 function getCmManagedActors(snap) {
   const all = (snap && snap.actors) || [];
-  const npcs = all.filter((a) => !a.is_player);
+  const npcs = all.filter((a) => !a.is_player && !a.is_native_npc && !a.ephemeral_realm_id);
   const players = all.filter((a) => a.is_player);
   const player = players.find((a) => a.actor_id === state.playerId)
     || players.find((a) => a.actor_id === (snap && snap.player_actor_id))
@@ -12631,9 +12982,9 @@ function renderCharManager({ preserveDraft = true } = {}) {
       bAdd.textContent = "导入";
       bAdd.onclick = () => {
         bAdd.disabled = true;
-        const targetSid = (state.cmRealmId && realmById.has(state.cmRealmId) ? state.cmRealmId : "")
-          || (topRealms[0] && topRealms[0].space_id)
-          || snap.active_space_id
+        const eligible = topRealms.filter(sp => !sp.tycoon_difficulty && !sp.isolated_persona);
+        const targetSid = eligible.find(sp => sp.space_id === state.cmRealmId)?.space_id
+          || eligible[0]?.space_id
           || "room_default";
         runAction("import_actor", {
           host_character: h.name,
@@ -12695,6 +13046,9 @@ function renderCharManager({ preserveDraft = true } = {}) {
       : "不进入世界即可调整角色外观皮肤与各世界的独立社交关系";
   }
   if (el("btn-cm-expr")) el("btn-cm-expr").classList.toggle("hidden", isPlayer);
+  const towns = topRealms.filter(sp => sp.tycoon_mode === "town");
+  el("btn-cm-town").classList.toggle("hidden", isPlayer || curAct.actor_status !== "active" || !towns.length);
+  el("btn-cm-town").onclick = () => confirmDiscardCmDraft(() => TownUI.invite(curAct, towns));
   if (el("btn-cm-remove")) {
     el("btn-cm-remove").classList.toggle("hidden", isPlayer);
     el("btn-cm-remove").disabled = isPlayer || npcs.length <= 1;
@@ -13332,7 +13686,7 @@ function openGenerateTownModal() {
     '<div class="form-grid">'
     + '<div class="field full"><label>快速小镇主题（点击填入）</label><div style="display:flex;flex-wrap:wrap;gap:6px;">' + presetHtml + "</div></div>"
     + '<div class="field full"><label>小镇氛围与建筑需求（语义由模型或主题模板策划，道路与门洞连通由程序严格生成）</label><textarea class="px-txt" id="town-gen-prompt" rows="3" maxlength="240" placeholder="如：一座飘雪的温泉小镇，有旅馆、茶屋、书斋和杂货店。">' + esc(presets[0][1]) + "</textarea></div>"
-    + '<div class="field"><label>城镇规模</label><select class="px-sel" id="town-gen-size"><option value="32x24">32×24（精致小镇）</option><option value="40x30" selected>40×30（标准小镇）</option><option value="48x36">48×36（宽阔大镇）</option></select></div>'
+    + '<div class="field"><label>城镇规模</label><select class="px-sel" id="town-gen-size"><option value="32x24">32×24（精致小镇）</option><option value="40x30" selected>40×30（标准小镇）</option><option value="48x36">48×36（宽阔大镇）</option><option value="64x48">64×48（山谷河湾）</option></select></div>'
     + '<div class="field"><label>初始建筑数量</label><select class="px-sel" id="town-gen-count"><option value="4">4 栋</option><option value="6" selected>6 栋</option><option value="8">8 栋</option></select></div>'
     + "</div>",
     [
@@ -13350,6 +13704,7 @@ function openGenerateTownModal() {
           runAction("generate_town", {
             prompt_text: prompt,
             width: Number(wStr || 40),
+            terrain: wStr === "64" ? "valley" : "",
             height: Number(hStr || 30),
             building_count: bCount,
             place_actor: true,
@@ -13526,6 +13881,10 @@ function openWorldMenuModal() {
 
 function focusActiveActor() {
   if (!state.snap) return;
+  if (state.snap.space.town_floor && state.cameraMode==="free" && state.uiMode==="play") {
+    scrollToCell((state.snap.space.width-1)/2,(state.snap.space.height-1)/2,false);
+    return;
+  }
   const targetId = state.uiMode === "roam" ? state.playerId : state.snap.active_actor_id;
   const act = state.snap.actors.find((a) => a.actor_id === targetId)
     || state.snap.actors.find((a) => a.actor_id === state.snap.active_actor_id);
@@ -13917,9 +14276,11 @@ async function init() {
     stageWrap.addEventListener("scroll", () => {
       if (state.uiMode === "roam") dismissRoamPopover();
       state.ambientViewDirty = true;
-      renderTownMinimap();
+      if (state.snap?.street_view) window.requestPhaseViewportRedraw();
+      else renderTownMinimap();
     }, { passive: true });
     stageWrap.parentElement.addEventListener("wheel", (ev) => {
+      if (ev.target?.closest?.("#willow-bend")) return;
       if (state.drag && state.drag.mode !== "advanced_build" && ev.buttons === 0) clearCanvasDrag();
       if (state.view !== "world" || state.uiMode !== "roam" || state.drag || stageWrap.contains(ev.target)
           || !el("modal-mask").classList.contains("hidden") || ev.defaultPrevented
@@ -14397,6 +14758,7 @@ function openWeatherModal() {
   window.SoundFX = SoundFX;
   window.MenuBGM = MenuBGM;
   window.syncSoundBtn = syncSoundBtn;
+  window.TownAudio?.init();
   syncSoundBtn();
   MenuBGM.syncBtn();
   if (el("btn-hub-bgm")) el("btn-hub-bgm").onclick = () => MenuBGM.toggle();
@@ -14451,6 +14813,7 @@ function openWeatherModal() {
       state.dockOpen = true;
       renderViewShell();
       renderDialogueDock();
+      if(state.snap?.street_only)runAction("get_world_snapshot",{space_id:state.windowSpaceId}).catch(err=>toast(err.message,true));
       if (state.autoFit) requestAnimationFrame(() => fitCanvasToViewport({ onlyIfFits: false, silent: true }));
     };
   }
@@ -14470,6 +14833,9 @@ function openWeatherModal() {
     refreshLocalRoamPrompt(player);
     const prompt = target || state.playerPrompt;
     if (!player || !prompt) return;
+    if (!action && prompt.kind==="actor" && state.snap.tycoon?.village && state.snap.tycoon.residents[prompt.target_id]) {
+      return TownLife.speak(prompt.target_id);
+    }
     const sid = player.space_id;
     const local = ROAM_POS.active && ROAM_POS.sid === sid;
     const payload = {
@@ -14519,7 +14885,10 @@ function openWeatherModal() {
       } else if (inter.kind === "action" || inter.kind === "none") {
         EmoteFX.trigger(current, "question", performance.now());
       }
-      if (inter.kind === "talk_actor" && inter.target_actor_id) {
+      if (inter.kind === "town_touch" && inter.target) {
+        refreshLocalRoamPrompt();
+        TownLife.touch(inter.target);
+      } else if (inter.kind === "talk_actor" && inter.target_actor_id) {
         SoundFX.talk(prompt.name);
         EmoteFX.trigger(current, "alert", performance.now());
         if (state.snap.active_actor_id !== inter.target_actor_id) {
@@ -14554,13 +14923,23 @@ function openWeatherModal() {
         ROAM_POS.active = false;
         if (res.snapshot) applySnapshot(res.snapshot, res.terminal, res.chat_history);
         const pAfter = state.snap && state.snap.actors.find((a) => a.actor_id === state.playerId);
-        if (pAfter) scrollToCell(pAfter.x, pAfter.y, false);
+        if (pAfter) {
+          const room = state.snap.space;
+          if (state.snap.tycoon?.village && room.town_floor && room.width <= 7) {
+            scrollToCell((room.width-1)/2,(room.height-1)/2,false);
+          } else scrollToCell(pAfter.x, pAfter.y, false);
+        }
       } else {
         refreshLocalRoamPrompt();
         renderViewport();
         if (inter.note_entity) {
           if (inter.action !== "read") SoundFX.read();
           openRoamReader(inter.note_entity);
+        } else if (state.snap.tycoon?.village && inter.message) {
+          const plant=inter.action==="interact"&&targetBefore?.blueprint_id==="default_plant";
+          const count=plant&&state.snap.entities.find(e=>e.entity_id===inter.entity_id)?.traits?.activity?.progress;
+          TownLife.hint(plant?"轻轻擦去叶片上的灰，绿意亮了起来。"+(count?"　照料 "+count+" 次":""):
+            inter.message, inter.action==="look" ? 4400 : 2800);
         } else if (inter.message && (inter.kind === "action" || action)) {
           toast(inter.message, inter.kind !== "entity_acted");
         }
@@ -14846,7 +15225,14 @@ function openWeatherModal() {
     }
 
     if (state.uiMode !== "roam") return;
-    if (key === "escape" || code === "Escape") dismissRoamPopover();
+    if (key === "escape" || code === "Escape") {
+      dismissRoamPopover();
+      if (state.snap?.tycoon?.village && state.inventoryPanel && modalOpen && !ev.isComposing) {
+        ev.preventDefault();
+        if (!ev.repeat && !state.inventoryBusy) closeModal();
+        return;
+      }
+    }
     if (typingText) return;
     // 若焦点意外留在任意非文本输入控件上，或存在残留拖拽态，按漫游方向键/交互键时立即自愈并收回焦点至画布
     const dirHint = keyToCanonicalDir(ev);
@@ -14918,11 +15304,15 @@ function openWeatherModal() {
         || state.drag || state.buildPending || roamInteractBusy || state.inventoryBusy
         || (state.uiMode === "roam" && roamSpawnInFlight)) return;
     if (!isStoryWorld() && state.autoLife && state.view === "world" && state.liveActor) return;
+    // The town already renews its reading lease every second. A background
+    // inspector snapshot must not redraw a book or dialog being read.
+    if (state.snap?.tycoon?.village && window.TownLife?.reading()) return;
     const view = state.view;
     const sid = (view === "world" && state.windowSpaceId) || "";
     const interactGen = state._interactGen | 0;
     const modeSequence = uiModeSequence;
-    runAction("get_world_snapshot", { space_id: sid, roaming: state.uiMode === "roam" }, false).then((res) => {
+    runAction("get_world_snapshot", { space_id: sid, roaming: state.uiMode === "roam",
+      street_only: !!state.snap?.street_view }, false).then((res) => {
       if (modeSequence !== uiModeSequence || view !== state.view || (sid && sid !== state.windowSpaceId)
           || interactGen !== (state._interactGen | 0)) return;
       if (res.snapshot) applySnapshot(res.snapshot, res.terminal, res.chat_history);
@@ -14969,11 +15359,12 @@ function openWeatherModal() {
   document.addEventListener("visibilitychange", () => {
     SoundFX.pageHidden(document.hidden);
     MenuBGM.pageHidden(document.hidden);
+    window.TownAudio?.pageHidden(document.hidden);
     wasDrawable = false;
     lastAudioAt = -Infinity;
   });
-  window.addEventListener("pagehide", () => { SoundFX.pageHidden(true); MenuBGM.pageHidden(true); });
-  window.addEventListener("pageshow", () => { SoundFX.pageHidden(document.hidden); MenuBGM.pageHidden(document.hidden); });
+  window.addEventListener("pagehide", () => { SoundFX.pageHidden(true); MenuBGM.pageHidden(true); window.TownAudio?.pageHidden(true); });
+  window.addEventListener("pageshow", () => { SoundFX.pageHidden(document.hidden); MenuBGM.pageHidden(document.hidden); window.TownAudio?.pageHidden(document.hidden); });
   requestAnimationFrame(rafTick);
 }
 

@@ -17,7 +17,11 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-logger = logging.getLogger(__name__)
+if __package__:
+    from . import plugin_logger
+    logger = plugin_logger(__name__)
+else:
+    logger = logging.getLogger(__name__)
 _MIND_WRITE_LOCK = threading.Lock()
 _SANDBOX_LOCK = threading.RLock()
 _STATIC_SANDBOX_STATE_FILES: tuple[str, ...] = (

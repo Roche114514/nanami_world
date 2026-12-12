@@ -461,6 +461,673 @@
           "slice": 8
         }
       }
+    },
+    "valley": {
+      "file": "assets/atlas_valley.png",
+      "sprites": {
+        "home_day": {
+          "x": 8,
+          "y": 6,
+          "w": 80,
+          "h": 64,
+          "anchor_x": 0.5,
+          "anchor_y": 1,
+          "footprint": [
+            5,
+            4
+          ]
+        },
+        "home_night": {
+          "x": 8,
+          "y": 77,
+          "w": 80,
+          "h": 64,
+          "anchor_x": 0.5,
+          "anchor_y": 1,
+          "footprint": [
+            5,
+            4
+          ]
+        },
+        "home_sign": {
+          "x": 8,
+          "y": 211,
+          "w": 20,
+          "h": 16,
+          "anchor_x": 0.5,
+          "anchor_y": 1,
+          "footprint": [
+            1,
+            1
+          ]
+        },
+        "cafe_day": {
+          "x": 100,
+          "y": 6,
+          "w": 80,
+          "h": 64,
+          "anchor_x": 0.5,
+          "anchor_y": 1,
+          "footprint": [
+            5,
+            4
+          ]
+        },
+        "cafe_night": {
+          "x": 100,
+          "y": 77,
+          "w": 80,
+          "h": 64,
+          "anchor_x": 0.5,
+          "anchor_y": 1,
+          "footprint": [
+            5,
+            4
+          ]
+        },
+        "cafe_sign": {
+          "x": 40,
+          "y": 211,
+          "w": 20,
+          "h": 16,
+          "anchor_x": 0.5,
+          "anchor_y": 1,
+          "footprint": [
+            1,
+            1
+          ]
+        },
+        "arcade_day": {
+          "x": 192,
+          "y": 6,
+          "w": 80,
+          "h": 64,
+          "anchor_x": 0.5,
+          "anchor_y": 1,
+          "footprint": [
+            5,
+            4
+          ]
+        },
+        "arcade_night": {
+          "x": 192,
+          "y": 77,
+          "w": 80,
+          "h": 64,
+          "anchor_x": 0.5,
+          "anchor_y": 1,
+          "footprint": [
+            5,
+            4
+          ]
+        },
+        "arcade_sign": {
+          "x": 72,
+          "y": 211,
+          "w": 20,
+          "h": 16,
+          "anchor_x": 0.5,
+          "anchor_y": 1,
+          "footprint": [
+            1,
+            1
+          ]
+        },
+        "oak": {
+          "x": 8,
+          "y": 150,
+          "w": 32,
+          "h": 40,
+          "anchor_x": 0.5,
+          "anchor_y": 1,
+          "footprint": [
+            1,
+            1
+          ]
+        },
+        "lime": {
+          "x": 46,
+          "y": 150,
+          "w": 32,
+          "h": 40,
+          "anchor_x": 0.5,
+          "anchor_y": 1,
+          "footprint": [
+            1,
+            1
+          ]
+        },
+        "blossom": {
+          "x": 84,
+          "y": 150,
+          "w": 32,
+          "h": 40,
+          "anchor_x": 0.5,
+          "anchor_y": 1,
+          "footprint": [
+            1,
+            1
+          ]
+        },
+        "fir": {
+          "x": 122,
+          "y": 150,
+          "w": 32,
+          "h": 40,
+          "anchor_x": 0.5,
+          "anchor_y": 1,
+          "footprint": [
+            1,
+            1
+          ]
+        },
+        "flowers_0": {
+          "x": 8,
+          "y": 192,
+          "w": 16,
+          "h": 16,
+          "anchor_x": 0.5,
+          "anchor_y": 1,
+          "footprint": [
+            1,
+            1
+          ]
+        },
+        "flowers_1": {
+          "x": 30,
+          "y": 192,
+          "w": 16,
+          "h": 16,
+          "anchor_x": 0.5,
+          "anchor_y": 1,
+          "footprint": [
+            1,
+            1
+          ]
+        },
+        "flowers_2": {
+          "x": 52,
+          "y": 192,
+          "w": 16,
+          "h": 16,
+          "anchor_x": 0.5,
+          "anchor_y": 1,
+          "footprint": [
+            1,
+            1
+          ]
+        },
+        "flowers_3": {
+          "x": 74,
+          "y": 192,
+          "w": 16,
+          "h": 16,
+          "anchor_x": 0.5,
+          "anchor_y": 1,
+          "footprint": [
+            1,
+            1
+          ]
+        },
+        "bridge": {
+          "x": 165,
+          "y": 155,
+          "w": 16,
+          "h": 32,
+          "anchor_x": 0.5,
+          "anchor_y": 1,
+          "footprint": [
+            1,
+            2
+          ]
+        },
+        "plaza": {
+          "x": 166,
+          "y": 208,
+          "w": 16,
+          "h": 16,
+          "anchor_x": 0.5,
+          "anchor_y": 1,
+          "footprint": [
+            1,
+            1
+          ]
+        },
+        "sun": {
+          "x": 199,
+          "y": 153,
+          "w": 72,
+          "h": 72,
+          "anchor_x": 0.5,
+          "anchor_y": 1,
+          "footprint": [
+            5,
+            5
+          ]
+        },
+        "rock": {
+          "x": 109,
+          "y": 207,
+          "w": 16,
+          "h": 16,
+          "anchor_x": 0.5,
+          "anchor_y": 1,
+          "footprint": [
+            1,
+            1
+          ]
+        },
+        "moss": {
+          "x": 136,
+          "y": 207,
+          "w": 16,
+          "h": 16,
+          "anchor_x": 0.5,
+          "anchor_y": 1,
+          "footprint": [
+            1,
+            1
+          ]
+        },
+        "camp_day": {
+          "x": 284,
+          "y": 6,
+          "w": 80,
+          "h": 64,
+          "anchor_x": 0.5,
+          "anchor_y": 1,
+          "footprint": [
+            5,
+            4
+          ]
+        },
+        "camp_night": {
+          "x": 284,
+          "y": 77,
+          "w": 80,
+          "h": 64,
+          "anchor_x": 0.5,
+          "anchor_y": 1,
+          "footprint": [
+            5,
+            4
+          ]
+        },
+        "hut_day": {
+          "x": 376,
+          "y": 6,
+          "w": 80,
+          "h": 64,
+          "anchor_x": 0.5,
+          "anchor_y": 1,
+          "footprint": [
+            5,
+            4
+          ]
+        },
+        "hut_night": {
+          "x": 376,
+          "y": 77,
+          "w": 80,
+          "h": 64,
+          "anchor_x": 0.5,
+          "anchor_y": 1,
+          "footprint": [
+            5,
+            4
+          ]
+        },
+        "farm_day": {
+          "x": 468,
+          "y": 6,
+          "w": 80,
+          "h": 64,
+          "anchor_x": 0.5,
+          "anchor_y": 1,
+          "footprint": [
+            5,
+            4
+          ]
+        },
+        "farm_night": {
+          "x": 468,
+          "y": 77,
+          "w": 80,
+          "h": 64,
+          "anchor_x": 0.5,
+          "anchor_y": 1,
+          "footprint": [
+            5,
+            4
+          ]
+        },
+        "warehouse_day": {
+          "x": 284,
+          "y": 148,
+          "w": 80,
+          "h": 64,
+          "anchor_x": 0.5,
+          "anchor_y": 1,
+          "footprint": [
+            5,
+            4
+          ]
+        },
+        "warehouse_night": {
+          "x": 284,
+          "y": 219,
+          "w": 80,
+          "h": 64,
+          "anchor_x": 0.5,
+          "anchor_y": 1,
+          "footprint": [
+            5,
+            4
+          ]
+        },
+        "kitchen_day": {
+          "x": 376,
+          "y": 148,
+          "w": 80,
+          "h": 64,
+          "anchor_x": 0.5,
+          "anchor_y": 1,
+          "footprint": [
+            5,
+            4
+          ]
+        },
+        "kitchen_night": {
+          "x": 376,
+          "y": 219,
+          "w": 80,
+          "h": 64,
+          "anchor_x": 0.5,
+          "anchor_y": 1,
+          "footprint": [
+            5,
+            4
+          ]
+        },
+        "market_day": {
+          "x": 468,
+          "y": 148,
+          "w": 80,
+          "h": 64,
+          "anchor_x": 0.5,
+          "anchor_y": 1,
+          "footprint": [
+            5,
+            4
+          ]
+        },
+        "market_night": {
+          "x": 468,
+          "y": 219,
+          "w": 80,
+          "h": 64,
+          "anchor_x": 0.5,
+          "anchor_y": 1,
+          "footprint": [
+            5,
+            4
+          ]
+        },
+        "site_wood": {
+          "x": 8,
+          "y": 248,
+          "w": 24,
+          "h": 24,
+          "anchor_x": 0.5,
+          "anchor_y": 1,
+          "footprint": [
+            1,
+            1
+          ]
+        },
+        "site_stone": {
+          "x": 46,
+          "y": 248,
+          "w": 24,
+          "h": 24,
+          "anchor_x": 0.5,
+          "anchor_y": 1,
+          "footprint": [
+            1,
+            1
+          ]
+        },
+        "site_trade": {
+          "x": 84,
+          "y": 248,
+          "w": 24,
+          "h": 24,
+          "anchor_x": 0.5,
+          "anchor_y": 1,
+          "footprint": [
+            1,
+            1
+          ]
+        },
+        "site_depot": {
+          "x": 122,
+          "y": 248,
+          "w": 24,
+          "h": 24,
+          "anchor_x": 0.5,
+          "anchor_y": 1,
+          "footprint": [
+            1,
+            1
+          ]
+        },
+        "scaffold_0": {
+          "x": 8,
+          "y": 292,
+          "w": 80,
+          "h": 64,
+          "anchor_x": 0.5,
+          "anchor_y": 1,
+          "footprint": [
+            5,
+            4
+          ]
+        },
+        "scaffold_1": {
+          "x": 100,
+          "y": 292,
+          "w": 80,
+          "h": 64,
+          "anchor_x": 0.5,
+          "anchor_y": 1,
+          "footprint": [
+            5,
+            4
+          ]
+        },
+        "scaffold_2": {
+          "x": 192,
+          "y": 292,
+          "w": 80,
+          "h": 64,
+          "anchor_x": 0.5,
+          "anchor_y": 1,
+          "footprint": [
+            5,
+            4
+          ]
+        },
+        "room_linen": {
+          "x": 284,
+          "y": 294,
+          "w": 32,
+          "h": 32,
+          "anchor_x": 0.5,
+          "anchor_y": 1,
+          "footprint": [
+            2,
+            2
+          ]
+        },
+        "room_bench": {
+          "x": 324,
+          "y": 294,
+          "w": 32,
+          "h": 32,
+          "anchor_x": 0.5,
+          "anchor_y": 1,
+          "footprint": [
+            2,
+            2
+          ]
+        },
+        "room_coffee": {
+          "x": 364,
+          "y": 294,
+          "w": 16,
+          "h": 16,
+          "anchor_x": 0.5,
+          "anchor_y": 1,
+          "footprint": [
+            1,
+            1
+          ]
+        },
+        "room_bar": {
+          "x": 404,
+          "y": 294,
+          "w": 32,
+          "h": 16,
+          "anchor_x": 0.5,
+          "anchor_y": 1,
+          "footprint": [
+            2,
+            1
+          ]
+        },
+        "room_lunch": {
+          "x": 284,
+          "y": 330,
+          "w": 32,
+          "h": 16,
+          "anchor_x": 0.5,
+          "anchor_y": 1,
+          "footprint": [
+            2,
+            1
+          ]
+        },
+        "room_dining": {
+          "x": 324,
+          "y": 330,
+          "w": 32,
+          "h": 16,
+          "anchor_x": 0.5,
+          "anchor_y": 1,
+          "footprint": [
+            2,
+            1
+          ]
+        },
+        "room_sacks": {
+          "x": 364,
+          "y": 330,
+          "w": 32,
+          "h": 16,
+          "anchor_x": 0.5,
+          "anchor_y": 1,
+          "footprint": [
+            2,
+            1
+          ]
+        },
+        "room_stock": {
+          "x": 404,
+          "y": 330,
+          "w": 32,
+          "h": 16,
+          "anchor_x": 0.5,
+          "anchor_y": 1,
+          "footprint": [
+            2,
+            1
+          ]
+        },
+        "room_mat": {
+          "x": 448,
+          "y": 298,
+          "w": 48,
+          "h": 32,
+          "anchor_x": 0.5,
+          "anchor_y": 1,
+          "footprint": [
+            3,
+            2
+          ]
+        },
+        "room_runner": {
+          "x": 510,
+          "y": 298,
+          "w": 32,
+          "h": 48,
+          "anchor_x": 0.5,
+          "anchor_y": 1,
+          "footprint": [
+            2,
+            3
+          ]
+        },
+        "studio_day": {
+          "x": 8,
+          "y": 370,
+          "w": 80,
+          "h": 64,
+          "anchor_x": 0.5,
+          "anchor_y": 1,
+          "footprint": [
+            5,
+            4
+          ]
+        },
+        "studio_night": {
+          "x": 100,
+          "y": 370,
+          "w": 80,
+          "h": 64,
+          "anchor_x": 0.5,
+          "anchor_y": 1,
+          "footprint": [
+            5,
+            4
+          ]
+        },
+        "hall_day": {
+          "x": 192,
+          "y": 370,
+          "w": 80,
+          "h": 64,
+          "anchor_x": 0.5,
+          "anchor_y": 1,
+          "footprint": [
+            5,
+            4
+          ]
+        },
+        "hall_night": {
+          "x": 284,
+          "y": 370,
+          "w": 80,
+          "h": 64,
+          "anchor_x": 0.5,
+          "anchor_y": 1,
+          "footprint": [
+            5,
+            4
+          ]
+        }
+      },
+      "w": 556,
+      "h": 442
     }
   }
 }

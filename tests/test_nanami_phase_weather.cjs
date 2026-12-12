@@ -271,7 +271,7 @@ if (!isMainThread) {
     const phaseLogic = html.slice(html.indexOf("let townPhase,"), html.indexOf("function renderViewport()"));
     const polling = html.slice(html.indexOf("async function pollLive("), html.indexOf("function bindWorldFullscreen()"));
     vm.runInContext(phaseLogic + polling, browser);
-    const stageLine = html.match(/^  const stageIndex = space\.space_kind.*$/m)[0];
+    const stageLine = html.match(/^  const stageIndex = [^;]+;/m)[0];
     const viewport = vm.runInContext(`(space, phaseMode) => {
       const snap = state.snap;
       const wData = snap.weather;
@@ -308,6 +308,22 @@ if (!isMainThread) {
       assert.equal(vm.runInContext("spritePhaseKey", browser), `${current}|3`);
       assert.equal(browser.spriteQueuesReleased, 5); // Initial space reset and four sprite stages.
     }
+  });
+
+  test("the village uses live rain without requesting legacy prop readbacks", async () => {
+    const { browser, town, viewport, jobs, flushBakes } = worldPhaseHarness();
+    browser.state.snap.weather = { current:"rain", mode:"auto", intensity:1, changed_sim_min:100 };
+    browser.state.snap.tycoon = { village:{} };
+    for (const minute of [100,115,130,145]) {
+      browser.state.snap.simulation_minutes = minute;
+      assert.equal(viewport(town, "full"), null);
+      await flushBakes();
+    }
+    assert.equal(jobs.length, 0);
+    browser.state.snap.tycoon = {};
+    assert.equal(viewport(town, "full"), 3);
+    await flushBakes();
+    assert.equal(jobs.length, 1);
   });
 
   test("town bake failure stays quiet until a weather, mode, space or explicit retry", async () => {
@@ -813,8 +829,10 @@ if (!isMainThread) {
   });
 
   test("modified scripts parse, world loads only local script and stylesheet assets, and no node_modules ship", () => {
+    const townFiles = ["architecture","rooms","decorate","planner","works","guide","council",
+      "profiles","journal","festival","hud","audio","town","cafe","willow","ledger","life"].map(name=>"js/tycoon/"+name+".js");
     const scripts = [coreFile, webglFile, weatherFile, workerFile, "js/title_stage.js", "js/pixel_atlas.js",
-      "js/terrain_autotile.js", "js/menu_boxes.js"].map((file) => path.join(web, file));
+      "js/valley_art.js", ...townFiles, "js/terrain_autotile.js", "js/menu_boxes.js"].map((file) => path.join(web, file));
     scripts.push(path.join(root, "tools/build_xprite_vendor.mjs"));
     for (const file of scripts) {
       const result = spawnSync(process.execPath, ["--check", file], { encoding: "utf8" });
@@ -827,7 +845,15 @@ if (!isMainThread) {
       assert.equal(result.status, 0, result.stderr);
     }
     const localScripts = [...html.matchAll(/<script src="(js\/[^"?]+)([^"]*)">/g)];
-    assert.equal(localScripts.length, 6);
+    assert.equal(localScripts.length, 7+townFiles.length);
+    for (const script of townFiles) {
+      assert.ok(localScripts.some(([, file]) => file === script),script);
+    }
+    assert.ok(localScripts.some(([, file]) => file === "js/valley_art.js"));
+    for (const css of ["tycoon","town_hud","willow"]) {
+      assert.ok(html.includes(`css/${css}.css?v=${version}`));
+      assert.ok(fs.existsSync(path.join(web,"css",css+".css")));
+    }
     for (const [, file, query] of localScripts) {
       assert.equal(query, `?v=${version}`, file);
       assert.ok(fs.existsSync(path.join(web, file)), file);

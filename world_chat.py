@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import logging
 import os
 import random
 import re
@@ -15,10 +14,11 @@ from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any, Callable
 
+from . import plugin_logger
 from . import episodic_memory, persona_bridge, projector, text_compiler, venue_semantics
 from .schema import clip_text
 
-logger = logging.getLogger(__name__)
+logger = plugin_logger(__name__)
 
 _STAGE_DIR_RE = re.compile(r"[（(][^）)\n]{1,40}[）)]")
 _COORD_RE = re.compile(r"\(?\s*(\d{1,2})\s*[,，]\s*(\d{1,2})\s*\)?")
@@ -437,6 +437,12 @@ class WorldChatService:
             self._save_history_locked()
             return []
 
+    def record_town_dialogue(self, realm_id: str, actor_id: str, question: str, answer: str) -> None:
+        """Store only in this town's history, without running persona or action tools."""
+        with self._lock:
+            self._append_msg_locked(actor_id, "user", question, space_id=realm_id, save=False)
+            self._append_msg_locked(actor_id, "assistant", answer, space_id=realm_id)
+
     def append_autonomous_activity(
         self,
         actor_id: str,
@@ -477,6 +483,7 @@ class WorldChatService:
         sprite_index: int = 0,
         sprite_tag: str = "",
         space_id: str = "room_default",
+        save: bool = True,
     ) -> dict[str, Any]:
         key = self._history_key_locked(actor_id, space_id)
         items = self._history.setdefault(key, [])
@@ -492,7 +499,8 @@ class WorldChatService:
         items.append(entry)
         if len(items) > _MAX_HISTORY_PER_ACTOR:
             self._history[key] = items[-_MAX_HISTORY_PER_ACTOR:]
-        self._save_history_locked()
+        if save:
+            self._save_history_locked()
         return entry
 
     # ── 可选联动 nanami_persona 的 mind.mjs / guard_bridge.mjs / soul.md / corpus.tsv ──
@@ -1142,6 +1150,24 @@ class WorldChatService:
             raise ValueError("请先在文字世界里导入一个角色。")
         if actor.get("is_player"):
             raise ValueError("请选择要交谈的角色。主控的台词由你输入。")
+        if self._engine.is_tycoon_actor(actor_id):
+            sid = actor["space_id"]
+            info = self._engine.tycoon_status(self._engine.realm_space_id(sid))
+            if info.get("mode") == "town":
+                from .tycoon.profiles import reply as local_reply
+                resident = info["residents"].get(actor_id)
+                if resident and resident.get("profile"):
+                    reply = local_reply(info, actor_id, clean_user)
+                elif guest := (info.get("outings") or {}).get("visitors", {}).get(actor_id):
+                    reply = f"我从邻镇来，正在{guest['activity']}。今天还剩 {guest['remaining']} G 可以花。"
+                else:
+                    reply = "我今天来镇上逛逛。" if not resident else resident["quote"]
+            else:
+                status = info["employees"].get(actor_id, {}).get("status", "等着排班")
+                reply = f"我现在{status}。店里还有 {info['stock']['latte']} 杯拿铁，今天卖出了 {info['today']['sold']} 杯。"
+            self.record_town_dialogue(sid,actor_id,clean_user,reply)
+            return dict(reply=reply, emotion="", expression=actor["expression"], actions_executed=[],
+                        used_llm=False, action_queued=False, history=self.get_history(actor_id, space_id=sid))
         if str(actor.get("actor_status") or "active") != "active":
             note = str(actor.get("status_note") or actor.get("actor_status") or "无法回应")
             raise ValueError(f"「{actor['name']}」此刻无法回应对话（{note}）。")
@@ -1476,6 +1502,8 @@ class WorldChatService:
         self, actor_id: str, player_id: str, *, reason: str = "", use_llm: bool = True, urgent: bool = False,
     ) -> dict[str, Any] | None:
         """邀请附近主控对话，可附上一句 NPC 开场。"""
+        if self._engine.is_tycoon_actor(actor_id):
+            return None
         speaker = self._nearby_player(actor_id, player_id)
         if not speaker:
             return None
@@ -1618,6 +1646,8 @@ class WorldChatService:
         actor_b = next((a for a in actors if a["actor_id"] == target_actor_id), None)
         if actor_a is None or actor_b is None:
             raise ValueError("发起社交的角色或目标角色不存在。")
+        if self._engine.is_tycoon_actor(initiator_id) or self._engine.is_tycoon_actor(target_actor_id):
+            return {"turns": [], "used_llm": False}
         if actor_a.get("is_player"):
             raise ValueError("主控的台词由你输入。")
         if (

@@ -2,19 +2,19 @@
 
 from __future__ import annotations
 
-import logging
 import threading
 import time
 from pathlib import Path
 from typing import Any, Callable
 
+from . import plugin_logger
 from . import persona_bridge, projector, schema, text_compiler
 from .cognitive_engine import CognitiveEngine
 from .live_simulation import LiveSimulation
 from .schema import clip_text, normalize_autonomy
 from .settings import WorldSettings
 
-logger = logging.getLogger(__name__)
+logger = plugin_logger(__name__)
 
 
 class WorldHeartbeat:
@@ -110,7 +110,7 @@ class WorldHeartbeat:
 
     def _sync_persona_vitals(self, settings: WorldSettings) -> None:
         for act in self._engine.list_actors():
-            if act.get("is_player") or act.get("actor_status", "active") != "active":
+            if self._engine.is_tycoon_actor(act["actor_id"]) or act.get("is_player") or act.get("actor_status", "active") != "active":
                 continue
             aid = act["actor_id"]
             sid = str(act.get("space_id") or "room_default")
@@ -198,7 +198,7 @@ class WorldHeartbeat:
         eff_llm = settings.heartbeat_use_llm if use_llm is None else bool(use_llm)
 
         for act in self._engine.list_actors():
-            if act.get("is_player") or act.get("actor_status", "active") != "active":
+            if self._engine.is_tycoon_actor(act["actor_id"]) or act.get("is_player") or act.get("actor_status", "active") != "active":
                 continue
             aid = act["actor_id"]
             if target_actor_id and aid != target_actor_id:
@@ -644,6 +644,8 @@ class WorldHeartbeat:
         aid = actor["actor_id"]
         vit = actor.get("vitals") or {}
         aut = normalize_autonomy(actor.get("autonomy"))
+        if self._engine.is_tycoon_actor(aid):
+            return None
         settings_now = self._settings_provider()
         view_txt = projector.project_view(self._engine, aid, include_memories=settings_now.episodic_memory_enabled)
         invitations = {}
@@ -1279,7 +1281,7 @@ class WorldHeartbeat:
         visible_entities: list[dict[str, Any]],
         settings: WorldSettings,
     ) -> None:
-        if not settings.allow_ai_diary:
+        if self._engine.is_tycoon_actor(actor_id) or not settings.allow_ai_diary:
             return
         now = time.time()
         cooldown = float(settings.diary_cooldown_hours) * 3600.0
@@ -1320,7 +1322,7 @@ class WorldHeartbeat:
     def _export_bridges(self) -> None:
         include_memories = self._settings_provider().episodic_memory_enabled
         for act in self._engine.list_actors():
-            if act.get("actor_status") == "missing" or self._engine.is_isolated_persona_realm(act["space_id"]):
+            if self._engine.is_tycoon_actor(act["actor_id"]) or act.get("actor_status") == "missing" or self._engine.is_isolated_persona_realm(act["space_id"]):
                 continue
             aid = act["actor_id"]
             view = projector.project_view(self._engine, aid, include_memories=include_memories)

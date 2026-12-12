@@ -10,7 +10,11 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Mapping
 
-logger = logging.getLogger(__name__)
+if __package__:
+    from . import plugin_logger
+    logger = plugin_logger(__name__)
+else:
+    logger = logging.getLogger(__name__)
 
 SETTINGS_FILENAME = "settings.json"
 
