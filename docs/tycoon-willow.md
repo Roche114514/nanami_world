@@ -14,7 +14,7 @@
 
 标准镇库 4,400 G，精打细算 3,000 G。同行者可以从「角色管理」里已导入的角色中选，也可以选本地居民阿禾或「镇长独自出发」。可以在创建时预览同行者立绘。
 
-![阿禾在帐篷旁问起最后一袋小麦](tycoon-guide/willow-talk.png)
+![阿禾在帐篷旁问起最后一袋小麦](../.github/tycoon-guide/willow-talk.png)
 
 ### 我会怎样过第一晚
 
@@ -24,7 +24,7 @@
 4. **第二天清晨**　按 J 打开「手记」，可直接「歇到次日 06:00」。昨天播过种，就去提水浇田。浇完两小时后可以收 4 份小麦。给仓库留出空位，后续量产可建麦田农舍。
 5. **添两张床**　从「营建 → 林场与新家」选林间木屋。240 G、6 木、2 石和 30 人分钟施工可换两张床。自由接活的居民会备料施工，镇长也能参加。去「镇民 → 招募邻居」邀请新住户。
 
-![记录当日活动的手帐和当时的街景](tycoon-guide/willow-book.png)
+![记录当日活动的手帐和当时的街景](../.github/tycoon-guide/willow-book.png)
 
 ### 常用操作
 
@@ -46,11 +46,11 @@
 
 | 站在门外 | 进入帐篷 | 走到床边按 E |
 | --- | --- | --- |
-| [![完整的帐篷](tycoon-guide/porch-outside.png)](tycoon-guide/porch-outside.png) | [![揭开的帐篷和两张床](tycoon-guide/porch-inside.png)](tycoon-guide/porch-inside.png) | [![休息选项和时间](tycoon-guide/porch-rest.png)](tycoon-guide/porch-rest.png) |
+| [![完整的帐篷](../.github/tycoon-guide/porch-outside.png)](../.github/tycoon-guide/porch-outside.png) | [![揭开的帐篷和两张床](../.github/tycoon-guide/porch-inside.png)](../.github/tycoon-guide/porch-inside.png) | [![休息选项和时间](../.github/tycoon-guide/porch-rest.png)](../.github/tycoon-guide/porch-rest.png) |
 
 - **睡觉**　到「镇长行军床」旁按 E。用 Q 或方向键选择「睡到早上 06:00」或「小睡一小时」，再按 E 或 Enter 确认。也可以直接点选。Esc 取消，不会跳过时间。恰好在早上六点睡到下一次六点，会经过一整天。
 - **坐下**　走到河畔、街边、公园的长椅或屋里的空座旁，可以坐一刻钟或一小时。床或座位被占用时，请换一处。住户有自己的床位，即使人不在也会为他们保留。
-- **时间照常结算**　[睡下后](tycoon-guide/porch-night.png)，镇民继续工作，工资、订单和跨日账目照常结算。醒来后站在原处，保留原来的倍速或暂停状态。镇长正忙时，在「手记」交接营地工作，或在「生产」结束手上的活。手里的重物要先放下，背包里的材料可以留着。
+- **时间照常结算**　[睡下后](../.github/tycoon-guide/porch-night.png)，镇民继续工作，工资、订单和跨日账目照常结算。醒来后站在原处，保留原来的倍速或暂停状态。镇长正忙时，在「手记」交接营地工作，或在「生产」结束手上的活。手里的重物要先放下，背包里的材料可以留着。
 - **旧存档**　如果之前停在床面或其他家具上，重新打开后会回到同房间内的空位。旧规则的街区可在镇长办公室启用新版手帐与居民自治。
 
 ### 营地里能做的事
@@ -85,9 +85,9 @@
 
 | 田边翻土，鼠标指向下一格 | 麦子成熟后，按 E 收麦 |
 | --- | --- |
-| [![小田的翻土和鼠标提示](tycoon-guide/willow-till.png)](tycoon-guide/willow-till.png) | [![营地小田的麦子已成熟](tycoon-guide/willow-field.png)](tycoon-guide/willow-field.png) |
+| [![小田的翻土和鼠标提示](../.github/tycoon-guide/willow-till.png)](../.github/tycoon-guide/willow-till.png) | [![营地小田的麦子已成熟](../.github/tycoon-guide/willow-field.png)](../.github/tycoon-guide/willow-field.png) |
 
-建好农舍会有南北两畦，每畦 4 × 2，农舍供种，可以一人照顾一畦。按 J 打开「生产 → 种麦」，[分开看两畦的进度](tycoon-guide/willow-beds.png)。同一畦里分几次浇水时，显示的是最早一批麦子还需多久成熟。点「指路到北畦」或「指路到南畦」就能跟着箭头找过去。
+建好农舍会有南北两畦，每畦 4 × 2，农舍供种，可以一人照顾一畦。按 J 打开「生产 → 种麦」，[分开看两畦的进度](../.github/tycoon-guide/willow-beds.png)。同一畦里分几次浇水时，显示的是最早一批麦子还需多久成熟。点「指路到北畦」或「指路到南畦」就能跟着箭头找过去。
 
 ### 走到树干和岩石旁
 
@@ -103,7 +103,7 @@
 
 | 林场的木棚、锯架和装卸区 | 采石场的岩壁、吊架和矿车 |
 | --- | --- |
-| [![林场](tycoon-guide/willow-forest.png)](tycoon-guide/willow-forest.png) | [![采石场](tycoon-guide/willow-quarry.png)](tycoon-guide/willow-quarry.png) |
+| [![林场](../.github/tycoon-guide/willow-forest.png)](../.github/tycoon-guide/willow-forest.png) | [![采石场](../.github/tycoon-guide/willow-quarry.png)](../.github/tycoon-guide/willow-quarry.png) |
 
 ### 怎么把材料送回去
 
@@ -120,7 +120,7 @@
 
 | 先选镇民 | 先选工地 |
 | --- | --- |
-| ![阿禾身旁的安排施工按钮](tycoon-guide/willow-resident-menu.png) | ![林间木屋的委派和亲自施工按钮](tycoon-guide/willow-site-menu.png) |
+| ![阿禾身旁的安排施工按钮](../.github/tycoon-guide/willow-resident-menu.png) | ![林间木屋的委派和亲自施工按钮](../.github/tycoon-guide/willow-site-menu.png) |
 
 委派只对这次工程生效。居民按作息上工，完工或取消委派后恢复原安排。取消时还在搬运的建材会由本人送回。长期岗位仍在「镇民」手帐调整。
 
@@ -132,11 +132,11 @@
 
 **先选地点**　右键点田格、树、岩石、物资或室内设备，也可以走到工作点按 F。菜单里能选镇民，或选「我来伐木」等亲自劳动的按钮。缺原料、麦子还没熟或已经备足货时，菜单会显示原因。
 
-![镇民选择工作地点时的地图纸签和快捷按钮](tycoon-guide/willow-work-picker.png)
+![镇民选择工作地点时的地图纸签和快捷按钮](../.github/tycoon-guide/willow-work-picker.png)
 
 **自己加工**　走到设备旁，底栏会写出用量、成品和耗时。随身够一批时，按 E 直接加工。需要从公库取料时，按 E 接活，跟着金色箭头走，到点自动取料、交货。加工中按住 E 加快。缺原料时按提示去找来源。中途取消，未加工的随身原料会退回背包。
 
-![锯木坊的底栏显示随身木材、产量和耗时，按 E 开始锯板](tycoon-guide/willow-saw.png)
+![锯木坊的底栏显示随身木材、产量和耗时，按 E 开始锯板](../.github/tycoon-guide/willow-saw.png)
 
 | 工作 | 这一趟怎么做 |
 | --- | --- |
@@ -160,7 +160,7 @@
 | 第 4 天 | 「收支 → 节庆与游客」选次日，邀请邻镇参加广场开放日 | 检查仓库还有面包。无货时来访人数不会变成销售额 |
 | 第 5 天 | 看客人走到店里，再翻「收支 → 逐笔查账」 | 3 位游客各付 6 G。游客共带来 18 G，销售额与游客消费是同一笔钱 |
 
-![居民提出合伙开面包房的具体预算](tycoon-guide/willow-partnership.png)
+![居民提出合伙开面包房的具体预算](../.github/tycoon-guide/willow-partnership.png)
 
 合伙人会留下至少 5 G 自用，有能力承担至少四分之一建设费才会提议。镇里承担公共仓储、运输和工资。每次成交留 25% 补材料，按总额收 10% 营业税，两项分别向下取整，税至少 1 G。卖出一份 6 G 的面包，镇里留 1 G 料费，先给店主 5 G，再收回 1 G 税。店主实得 **4 G**。镇民买面包时只是钱在镇内流动，游客和出口才能带来镇外资金。
 
@@ -187,7 +187,7 @@
 
 点「营建」里的建筑，再点「去地图选址」或「合伙选址」。点草地试位置，拖动画面看周围，滚轮缩放，按 R 转向。「找空地」会换一块附近可用的地。绿色可建，橙色表示需清理树木。确认时核对树木和可选接路的报价。
 
-![北门与大路之间隔了一格草地的木屋选址](tycoon-guide/willow-north.png)
+![北门与大路之间隔了一格草地的木屋选址](../.github/tycoon-guide/willow-north.png)
 
 - 门外需要同高落脚点，能步行到广场即可。在草地上仍能运输，已有道路上走得更快。可选自动接路，每格新路 3 G。图中的木屋直接建是 240 G，补一格路才是 243 G。
 - 田畦、林场、采石场和地面物资要留出位置。已经派人采集的树暂时不能清理。想保留建材，可以在选址前亲自砍树、采石、运走物资。
