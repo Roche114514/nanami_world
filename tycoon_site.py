@@ -65,7 +65,7 @@ class Commute:
                 return "门未连通或已锁"
             target = door
         if self.engine.chebyshev_distance(actor, target) > 1:
-            footprint = tuple(target.get("footprint", (1,1))) if self.world["spaces"][sid].get("town_floor") else (1,1)
+            footprint = tuple(target.get("footprint", (1,1)))
             street = self.world["spaces"][sid]
             if (stride > 1 and sid == self.realm and street.get("valley_seed") is not None
                     and street["tiles"].get(f"{actor['x']},{actor['y']}") in ("grass", "flower_grass", "sand")):

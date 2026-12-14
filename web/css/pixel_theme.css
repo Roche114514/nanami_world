@@ -688,10 +688,26 @@ input.px-inp:focus, textarea.px-txt:focus, select.px-sel:focus {
   color: var(--parchment-ink);
   border-bottom: 1px solid #a6825c;
 }
-#mpane-characters .cm-actor-row {
+#mpane-characters .cm-actor-row,
+#mpane-characters .cm-host-row {
   background: var(--parchment);
   border: 2px solid #9f7c58;
   color: var(--parchment-ink);
+}
+#mpane-characters .cm-host-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border-width: 1px;
+  font-size: 11px;
+}
+#mpane-characters .cm-host-row > span {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 #mpane-characters .cm-actor-row:hover {
   background: #f7eed9;

@@ -22,6 +22,208 @@ class VillageTests(DevelopmentScenario, TestCase):
     def status(self):
         return self.e.tycoon_status(self.rid)
 
+    def production_town(self):
+        self.create("grown", living=True, seed=42)
+        self.run_op("policy", rule="autonomy", enabled=False)
+        workers = self.status["development"]["site_workers"]
+        return next(a for a,w in workers.items() if not w["block"])
+
+    def reach_step(self, kind, destination):
+        d = self.status["development"]
+        step = d["manual_step"]
+        self.assertEqual((step["kind"],step["target"]), (kind,destination))
+        target = d["target"]
+        offset = -1 if destination=="stove" else 1
+        self.e.place_actor(self.pid, target["space_id"], target["x"], target["y"]+offset)
+        self.advance(1)
+
+    def test_one_trip_restores_post_and_cannot_overlap_other_assignments(self):
+        aid = self.production_town()
+        self.run_op("duties", "stone", resident=aid)
+        self.run_op("construct", "hut")
+        self.run_op("work_duty", "wood", resident=aid, enabled=True)
+        with self.assertRaises(Rejected):
+            self.run_op("site_duty", "hut", resident=aid, enabled=True)
+        with self.assertRaises(Rejected):
+            self.run_op("work_duty", "farm", resident=aid, enabled=True)
+        with self.assertRaises(Rejected):
+            self.run_op("work_duty", "wood", resident=self.status["plans"]["cafe"]["worker"], enabled=True)
+        self.reload()
+        self.assertEqual(self.status["development"]["site_workers"][aid]["job"], "wood")
+        self.advance(200)
+        self.assertEqual(self.d["stock"]["wood"], 24)
+        self.assertNotIn(aid, self.d["errands"])
+        self.assertIn(aid, self.v["fixed"])
+        self.assertEqual(self.d["roles"][aid], "stone")
+        self.assertGreater(self.d["stock"]["stone"], 16)
+
+    def test_cancel_and_reassign_pot_returns_wheat_then_cooks_only_once(self):
+        aid = self.production_town()
+        self.run_op("work_duty", "kitchen", resident=aid, enabled=True)
+        for _ in range(150):
+            self.advance(1)
+            if self.d["tasks"].get(aid, {}).get("phase") == "cook":
+                break
+        self.assertEqual(self.d["stock"]["grain"], 4)
+        self.run_op("work_duty", "kitchen", resident=aid, enabled=False)
+        self.assertEqual(self.d["tasks"][aid]["phase"], "return")
+        self.assertEqual(self.d["stock"]["grain"], 4)
+        self.run_op("work_duty", "kitchen", resident=aid, enabled=True)
+        self.advance(140)
+        self.assertFalse(self.d["errands"])
+        self.assertEqual(self.d["stock"]["grain"], 4)
+        self.assertEqual(self.d["stock"]["meal"] + self.d["meals"], 8)
+        self.run_op("production", item="meal", goal=0)
+        with self.assertRaises(Rejected):
+            self.run_op("work_duty", "kitchen", resident=aid, enabled=True)
+
+    def test_manual_gathering_and_cooking_require_physical_handoffs(self):
+        self.production_town()
+        for job in ("wood","stone","kitchen"):
+            item = "meal" if job=="kitchen" else job
+            initial = self.d["stock"][item]
+            self.run_op("mayor", job, manual=True)
+            if job=="kitchen":
+                self.reach_step("load", "depot")
+                self.assertEqual(self.d["stock"]["grain"], 4)
+                self.reload()
+            self.reach_step("work", "stove" if job=="kitchen" else job)
+            self.run_op("assist", job)
+            step = self.status["development"]["manual_step"]
+            self.assertEqual(step["spent"], 6)
+            self.advance(step["duration"]-step["spent"])
+            with self.assertRaises(Rejected):
+                self.run_op("assist", job)
+            self.assertEqual(self.d["stock"][item], initial)
+            self.reach_step("return", "kitchen" if job=="kitchen" else "depot")
+            self.assertEqual(self.d["stock"][item], initial+4)
+            self.assertNotIn("manual_step", self.status["development"])
+            self.assertFalse(self.d["mayor"])
+
+    def test_sowing_releases_farmer_and_harvest_is_a_separate_trip(self):
+        aid = self.production_town()
+        self.run_op("work_duty", "farm", resident=aid, enabled=True)
+        self.advance(135)
+        self.assertNotIn(aid, self.d["errands"])
+        self.assertGreater(self.status["development"]["ready"], 0)
+        with self.assertRaises(Rejected):
+            self.run_op("work_duty", "farm", resident=aid, enabled=True)
+        self.advance(120)
+        self.run_op("mayor", "farm", manual=True)
+        self.assertEqual(self.status["development"]["manual_step"]["label"], "收麦")
+        self.reach_step("work", "farm")
+        self.run_op("assist", "farm")
+        self.advance(6)
+        self.reach_step("return", "depot")
+        self.assertEqual(self.d["stock"]["grain"], 14)
+        self.assertFalse(self.d["crop"])
+
+    def test_site_duty_survives_reload_and_ends_with_the_project(self):
+        self.create(living=True, companion="local", story=False)
+        aid = self.v["friend"]
+        self.run_op("duties", "wood", resident=aid)
+        self.run_op("construct", "hut")
+        with self.assertRaises(Rejected):
+            self.run_op("site_duty", "farm", resident=aid, enabled=True)
+        self.run_op("site_duty", "hut", resident=aid, enabled=True)
+        self.run_op("policy", rule="autonomy", enabled=False)
+        self.reload()
+        self.assertEqual(self.d["project"]["helpers"], [aid])
+        self.assertEqual(self.d["roles"][aid], "wood")
+        self.assertIn(aid, self.v["fixed"])
+        self.advance(240)
+        self.assertEqual(len(self.d["huts"]), 1)
+        self.assertEqual(self.d["project"], {})
+        self.assertEqual(self.d["roles"][aid], "wood")
+        self.assertIn(aid, self.v["fixed"])
+        self.assertGreater(self.d["stock"]["wood"], 0)
+        self.run_op("construct", "farm")
+        self.assertNotIn(aid, self.d["project"].get("helpers", []))
+
+    def test_cancel_construction_returns_lumber_without_adding_a_fixed_post(self):
+        self.create(living=True, companion="local", story=False)
+        aid = self.v["friend"]
+        self.run_op("policy", rule="autonomy", enabled=False)
+        self.run_op("construct", "hut")
+        self.run_op("site_duty", "hut", resident=aid, enabled=True)
+        for _ in range(120):
+            self.advance(1)
+            if self.d["tasks"].get(aid, {}).get("phase") == "carry":
+                break
+        self.assertEqual(self.d["stock"]["wood"], 2)
+        self.run_op("site_duty", "hut", resident=aid, enabled=False)
+        self.assertEqual(self.d["tasks"][aid]["phase"], "return")
+        self.assertEqual(self.d["stock"]["wood"], 2)
+        self.advance(10)
+        self.assertEqual(self.d["stock"]["wood"], 6)
+        self.assertNotIn(aid, self.d["roles"])
+        self.assertNotIn(aid, self.v["fixed"])
+        self.assertNotIn(aid, self.d["tasks"])
+
+    def test_site_crew_observes_leave_shop_posts_and_warehouse_location(self):
+        self.create("grown", living=True)
+        self.run_op("construct", "hut")
+        status = self.status
+        worker = status["plans"]["cafe"]["worker"]
+        self.assertTrue(status["development"]["site_workers"][worker]["block"])
+        with self.assertRaises(Rejected):
+            self.run_op("site_duty", "hut", resident=worker, enabled=True)
+        aid, other = list(self.d["roles"])
+        self.run_op("rest", resident=aid)
+        for member in (aid, other):
+            self.run_op("site_duty", "hut", resident=member, enabled=True)
+        self.run_op("mayor", "build", manual=True)
+        d = self.status["development"]
+        self.assertEqual(d["site_workers"][aid]["status"], "今天放假")
+        self.assertEqual(d["target"]["space_id"], self.d["built"]["warehouse"]["space_id"])
+        self.advance(220)
+        self.assertNotIn(aid, self.d["attendance"])
+        self.assertEqual(len(self.d["huts"]), 1)
+        self.assertFalse(self.d["manual"])
+        self.assertFalse(self.d["mayor"])
+
+    def test_no_duplicate_pickup_or_early_work_while_last_stone_is_in_transit(self):
+        self.create(living=True, companion="local", story=False)
+        self.run_op("policy", rule="autonomy", enabled=False)
+        self.run_op("construct", "hut")
+        self.run_op("mayor", "build", manual=True)
+        for _ in range(4):
+            d = self.status["development"]
+            target = d["target"]
+            self.e.place_actor(self.pid, target["space_id"], target["x"], target["y"] + (d["build_step"]["kind"]=="load"))
+            self.advance(1)
+        aid = self.v["friend"]
+        self.run_op("site_duty", "hut", resident=aid, enabled=True)
+        for _ in range(120):
+            self.advance(1)
+            if self.d["tasks"].get(aid, {}).get("phase") == "carry":
+                break
+        self.assertEqual(self.status["development"]["build_step"]["kind"], "wait")
+        with self.assertRaises(Rejected):
+            self.run_op("assist", "build")
+        self.assertEqual(self.d["project"]["progress"], 0)
+        self.assertEqual(self.d["stock"]["stone"], 0)
+        self.advance(60)
+        self.assertEqual(len(self.d["huts"]), 1)
+
+    def test_manual_construction_guide_follows_each_transfer_and_assist(self):
+        self.create(living=True, story=False)
+        self.run_op("construct", "hut")
+        self.run_op("mayor", "build", manual=True)
+        for phase in ["load", "carry"] * 3 + ["work"]:
+            d = self.status["development"]
+            self.assertEqual(d["build_step"]["kind"], phase)
+            target = d["target"]
+            self.e.place_actor(self.pid, target["space_id"], target["x"], target["y"] + (phase=="load"))
+            self.advance(1)
+        self.assertEqual(self.d["project"]["progress"], 1)
+        self.run_op("assist", "build")
+        self.assertEqual(self.d["project"]["progress"], 6)
+        self.advance(24)
+        self.assertFalse(self.d["manual"])
+        self.assertNotIn("build_step", self.status["development"])
+        self.assertEqual(len(self.d["huts"]), 1)
+
     def test_town_dialogue_offline_consent_and_nonblocking_fallback(self):
         self.create(living=True,companion="local")
         chat = WorldChatService(self.e, project_root=self.root,settings_provider=lambda: None,
@@ -447,14 +649,17 @@ class VillageTests(DevelopmentScenario, TestCase):
         self.assertTrue(clear)
         self.assertEqual(planner.building(loc,"hut",clear=clear),outline)
         original=set(self.e._world["entities"])
+        trees=set(self.s["outdoors"]["nodes"])
         for quote in ({}, {"clear":clear+["unrelated"]}, {"clear":clear,"spur":[dict(x=0,y=0)]}):
             with self.assertRaises(Rejected):
                 self.run_op("construct","hut",lot=loc,**quote)
             self.assertEqual(original,set(self.e._world["entities"]))
+            self.assertEqual(trees,set(self.s["outdoors"]["nodes"]))
             self.assertEqual(self.s["accounts"]["treasury"],4400)
         self.run_op("construct","hut",lot=loc,clear=clear)
         self.reload()
-        self.assertEqual(original-set(self.e._world["entities"]),set(clear))
+        self.assertEqual(original-set(self.e._world["entities"]),set(clear)&original)
+        self.assertEqual(trees-set(self.s["outdoors"]["nodes"]),set(clear)&trees)
         self.assertEqual(self.d["project"]["lot"]["entrance_side"],"east")
         self.advance(240)
         self.assertTrue(self.d["huts"])

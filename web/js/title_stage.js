@@ -174,7 +174,7 @@
     }
   }
 
-  function syncFromSnapshot(snap) {
+  function syncFromSnapshot(snap, managedActors) {
     if (!snap) return;
     const lt = snap.lighting || {};
     const wt = snap.weather || {};
@@ -182,20 +182,21 @@
     const wCode = wt.current || wt.mode || "clear";
     STAGE.worldWeather = wCode;
 
-    const seen = new Set();
-    const list = [];
-    for (const a of (snap.actors || [])) {
+    // Each realm may keep a different player ID. Use the character manager's
+    // single player before limiting the number of walkers on the promenade.
+    const roster = new Map();
+    for (const a of (managedActors || global.getCmManagedActors(snap).list)) {
       if (!a || !a.actor_id || a.actor_status === "missing" || a.is_native_npc || a.ephemeral_realm_id) continue;
-      if (seen.has(a.actor_id)) continue;
-      seen.add(a.actor_id);
-      list.push(a);
+      roster.set(a.actor_id, a);
     }
-    STAGE.actorPool = list;
+    STAGE.actorPool = [...roster.values()];
 
     if (STAGE.showcaseCurrent) {
-      const fresh = list.find((a) => a.actor_id === STAGE.showcaseCurrent.actor.actor_id);
+      const fresh = roster.get(STAGE.showcaseCurrent.actor.actor_id);
       if (fresh) STAGE.showcaseCurrent.actor = fresh;
+      else STAGE.showcaseCurrent = null;
     }
+    STAGE.showcaseExiting = STAGE.showcaseExiting.filter(w => roster.has(w.actor.actor_id));
     rebuildParadeWalkers();
   }
 

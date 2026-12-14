@@ -850,10 +850,11 @@
     font-size: 10px; color: var(--muted); font-family: var(--px-font);
   }
 </style>
-<link rel="stylesheet" href="css/pixel_theme.css">
-<link rel="stylesheet" href="css/tycoon.css?v=0.8.1">
-<link rel="stylesheet" href="css/town_hud.css?v=0.8.1">
-<link rel="stylesheet" href="css/willow.css?v=0.8.1">
+<link rel="stylesheet" href="css/pixel_theme.css?v=0.8.2">
+<link rel="stylesheet" href="css/tycoon.css?v=0.8.2">
+<link rel="stylesheet" href="css/town_hud.css?v=0.8.2">
+<link rel="stylesheet" href="css/willow.css?v=0.8.2">
+<link rel="stylesheet" href="css/reference_skin.css?v=0.8.2">
 </head>
 <body>
 <!-- 1. 主菜单全屏动态舞台 + 四大入口 + 右侧滑出暖木 Box -->
@@ -1064,6 +1065,7 @@
               <span id="cm-ap-mode-badge" class="pill" style="font-family:var(--px-font);font-weight:700;"></span>
             </div>
             <div class="cm-ap-btn-grid">
+              <button type="button" class="px-btn primary hidden" id="btn-cm-reference">按立绘生成</button>
               <button type="button" class="px-btn" id="btn-cm-ap-regen">重新生成</button>
               <button type="button" class="px-btn" id="btn-cm-ap-studio">像素画布</button>
               <label class="px-btn" style="cursor:pointer;">导入像素图<input type="file" id="cm-ap-img-file" accept="image/png,image/jpeg,image/webp,image/gif" style="display:none;"></label>
@@ -1558,30 +1560,32 @@
 </div>
 <div id="toast" class="toast"></div>
 
-<script src="js/phase_weather.js?v=0.8.1"></script>
-<script src="js/vendor/xprite_phase_webgl.min.js?v=0.8.1"></script>
-<script src="js/pixel_atlas.js?v=0.8.1"></script>
-<script src="js/terrain_autotile.js?v=0.8.1"></script>
-<script src="js/title_stage.js?v=0.8.1"></script>
-<script src="js/menu_boxes.js?v=0.8.1"></script>
-<script src="js/valley_art.js?v=0.8.1"></script>
-<script src="js/tycoon/architecture.js?v=0.8.1"></script>
-<script src="js/tycoon/willow.js?v=0.8.1"></script>
-<script src="js/tycoon/rooms.js?v=0.8.1"></script>
-<script src="js/tycoon/decorate.js?v=0.8.1"></script>
-<script src="js/tycoon/planner.js?v=0.8.1"></script>
-<script src="js/tycoon/works.js?v=0.8.1"></script>
-<script src="js/tycoon/guide.js?v=0.8.1"></script>
-<script src="js/tycoon/council.js?v=0.8.1"></script>
-<script src="js/tycoon/profiles.js?v=0.8.1"></script>
-<script src="js/tycoon/journal.js?v=0.8.1"></script>
-<script src="js/tycoon/festival.js?v=0.8.1"></script>
-<script src="js/tycoon/hud.js?v=0.8.1"></script>
-<script src="js/tycoon/audio.js?v=0.8.1"></script>
-<script src="js/tycoon/town.js?v=0.8.1"></script>
-<script src="js/tycoon/cafe.js?v=0.8.1"></script>
-<script src="js/tycoon/ledger.js?v=0.8.1"></script>
-<script src="js/tycoon/life.js?v=0.8.1"></script>
+<script src="js/phase_weather.js?v=0.8.2"></script>
+<script src="js/vendor/xprite_phase_webgl.min.js?v=0.8.2"></script>
+<script src="js/pixel_atlas.js?v=0.8.2"></script>
+<script src="js/terrain_autotile.js?v=0.8.2"></script>
+<script src="js/title_stage.js?v=0.8.2"></script>
+<script src="js/menu_boxes.js?v=0.8.2"></script>
+<script src="js/valley_art.js?v=0.8.2"></script>
+<script src="js/tycoon/architecture.js?v=0.8.2"></script>
+<script src="js/tycoon/willow.js?v=0.8.2"></script>
+<script src="js/tycoon/rooms.js?v=0.8.2"></script>
+<script src="js/tycoon/decorate.js?v=0.8.2"></script>
+<script src="js/tycoon/planner.js?v=0.8.2"></script>
+<script src="js/tycoon/works.js?v=0.8.2"></script>
+<script src="js/tycoon/guide.js?v=0.8.2"></script>
+<script src="js/tycoon/council.js?v=0.8.2"></script>
+<script src="js/tycoon/profiles.js?v=0.8.2"></script>
+<script src="js/tycoon/journal.js?v=0.8.2"></script>
+<script src="js/tycoon/festival.js?v=0.8.2"></script>
+<script src="js/tycoon/hud.js?v=0.8.2"></script>
+<script src="js/tycoon/audio.js?v=0.8.2"></script>
+<script src="js/tycoon/town.js?v=0.8.2"></script>
+<script src="js/tycoon/cafe.js?v=0.8.2"></script>
+<script src="js/tycoon/ledger.js?v=0.8.2"></script>
+<script src="js/tycoon/labor.js?v=0.8.2"></script>
+<script src="js/tycoon/life.js?v=0.8.2"></script>
+<script src="js/reference_skin.js?v=0.8.2"></script>
 <script>
 const PLUGIN = "community.nanami.world";
 const PAGE = "world_canvas";
@@ -2921,7 +2925,7 @@ async function runAction(actionId, values, apply = true) {
       || (state.expectStory && !res.snapshot.isolated_persona))) {
     throw new Error("该故事舞台已不可用，请返回故事局列表。");
   }
-  if (res.ok === false) throw Object.assign(new Error(res.error || "操作失败"), {serverRejected:true, tycoon:res.tycoon});
+  if (res.ok === false) throw Object.assign(new Error(res.error || "操作失败"), {serverRejected:true, code:res.code, tycoon:res.tycoon});
   if (apply && res.snapshot) {
     applySnapshot(res.snapshot, res.terminal, res.chat_history);
   }
@@ -3299,8 +3303,9 @@ function refreshLocalRoamPrompt(p = state.snap?.actors.find((a) => a.actor_id ==
       if (dist>1) continue;
       const front=entityFootprintDistance(point,fx,fy)===0;
       const side=entityFootprintDistance(point,px,point.y)===0 || entityFootprintDistance(point,point.x,py)===0;
-      consider(front,side?dist:1.5,2,0,point);
+      consider(front,side?dist:1.5,point.use==="pile"?0:2,0,point);
     }
+    globalThis.TownLabor?.nearby(sp,px,py,fx,fy,consider);
   }
   let frontActor = null;
   for (const actor of state.snap.actors || []) {
@@ -3342,7 +3347,8 @@ function refreshLocalRoamPrompt(p = state.snap?.actors.find((a) => a.actor_id ==
     }
     const localAction = roam?.items[ent.entity_id];
     if (localAction) {
-      consider(front,reach,localAction.use==="private"||localAction.use==="occupied"?4:1,z,localAction);
+      consider(front,reach,localAction.use==="private"||localAction.use==="occupied"?4:1,z,
+        {...localAction,x:ent.x,y:ent.y,footprint:ent.footprint});
       continue;
     }
     const actions = roamEntityActions(ent, p, pos).filter((act) => !act.disabled);
@@ -3364,7 +3370,7 @@ function refreshLocalRoamPrompt(p = state.snap?.actors.find((a) => a.actor_id ==
   }
   const previous = roam ? state.playerPrompts?.find(p => p.target_id===state.roamChoice) : state.playerPrompt;
   state.playerPrompts = actionable.map(({ prompt }) => prompt);
-  state.playerPrompt = state.playerPrompts.find((prompt) =>
+  state.playerPrompt = globalThis.TownLabor?.rowTarget(state.playerPrompts,px,py)||state.playerPrompts.find((prompt) =>
     prompt.kind === previous?.kind && prompt.target_id === previous.target_id
   ) || state.playerPrompts[0] || null;
   updateRoamPromptUi();
@@ -4555,14 +4561,15 @@ function pdDeriveSideFromFront(g) {
   return g.map((r) => r.slice());
 }
 
-function pdAnimateCustomLegs(g, frame) {
+function pdAnimateCustomLegs(g, frame, walkRows) {
   if (frame !== 1 && frame !== 2) return;
   const h = g.length, w = g[0].length;
   const mid = Math.floor(w / 2);
   const x0 = frame === 1 ? 0 : mid;
   const x1 = frame === 1 ? (mid - 1) : (w - 1);
   const shift = h >= 48 ? 3 : (h >= 26 ? 2 : 1);
-  const yStart = h - Math.round(h * 0.24);
+  const yStart = h - (Number.isInteger(walkRows) && walkRows >= 3 && walkRows <= h / 3
+    ? walkRows : Math.round(h * 0.24));
   for (let y = yStart; y <= h - 1 - shift; y++) {
     for (let x = x0; x <= x1; x++) g[y][x] = g[y + shift][x];
   }
@@ -4989,11 +4996,16 @@ function pdBuildGrid(a, dir, frame, pose, variant) {
     const cw = (cf.down[0] && cf.down[0].length) || (cf.w || 23);
     const pal = pdPalette(a);
     const gDown = pdFromRows(cf.down, cw, ch);
-    if (variant === "lying") return pdOutline(pdBuildCustomLying(a, gDown, frame === 1, pal));
+    if (variant === "lying") {
+      const head = cf.outlined && ch >= 40 ? pdScaleGrid(gDown, 24, 32) : gDown;
+      return pdOutline(pdBuildCustomLying(a, head, frame === 1, pal));
+    }
     let g;
     if (dir === "up") {
       // 若无显式背面帧（如弹丸原版单面像素小人），不强行伪造背面，保持正面并保留抬腿动画
       g = (Array.isArray(cf.up) && cf.up.length === ch) ? pdFromRows(cf.up, cw, ch) : gDown.map((r) => r.slice());
+    } else if (dir === "left" && Array.isArray(cf.left) && cf.left.length === ch) {
+      g = pdFromRows(cf.left, cw, ch);
     } else if (dir === "right" || dir === "left") {
       const hasExplicitRight = Array.isArray(cf.right) && cf.right.length === ch;
       const baseR = hasExplicitRight ? pdFromRows(cf.right, cw, ch) : pdDeriveSideFromFront(gDown);
@@ -5011,9 +5023,9 @@ function pdBuildGrid(a, dir, frame, pose, variant) {
       pdRect(g, 2, sitY, cw - 3, sitY, "k");
       pdRect(g, 2, sitY + 3, cw - 3, sitY + 3, "J");
     } else {
-      pdAnimateCustomLegs(g, frame);
+      pdAnimateCustomLegs(g, frame, cf.walk_rows);
     }
-    return pdOutline(g);
+    return cf.outlined && variant !== "sit" ? g : pdOutline(g);
   }
 
   let g;
@@ -6009,8 +6021,13 @@ function drawEntityBase(ctx, ent, space, pal, dx, dy, dw, dh) {
 }
 
 function drawRoamTarget(ctx, [x, y, w, h]) {
-  const size = Math.min(9, w / 3, h / 3);
+  const plot=!!state.playerPrompt?.bed;
+  const size = Math.min(plot?14:9, w / 3, h / 3);
   ctx.save();
+  if(plot){
+    ctx.fillStyle="#ffd76c30";
+    ctx.fillRect(x,y,w,h);
+  }
   ctx.beginPath();
   for (const [cx, cy, dx, dy] of [[x, y, 1, 1], [x + w, y, -1, 1],
     [x, y + h, 1, -1], [x + w, y + h, -1, -1]]) {
@@ -6018,11 +6035,11 @@ function drawRoamTarget(ctx, [x, y, w, h]) {
     ctx.lineTo(cx, cy);
     ctx.lineTo(cx, cy + dy * size);
   }
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = "#102632";
+  ctx.lineWidth = plot?6:3;
+  ctx.strokeStyle = plot?"#6a3d21":"#102632";
   ctx.stroke();
-  ctx.lineWidth = 1;
-  ctx.strokeStyle = "#a4e4ff";
+  ctx.lineWidth = plot?3:1;
+  ctx.strokeStyle = plot?"#fff580":"#a4e4ff";
   ctx.stroke();
   ctx.restore();
 }
@@ -6593,7 +6610,7 @@ function renderViewport() {
       const gx = useDoll || followPlayer ? st.cx : act.x;
       const gy = useDoll || followPlayer ? st.cy : act.y;
       const actLift = Math.round(sampleSmoothElev(space, gx, gy) * ELEV_LIFT_PX);
-      if (followPlayer && !state.drag) {
+      if (followPlayer && !state.drag && !window.TownLife?.choosingSite?.()) {
         const wrap = el("stage-wrap");
         if (wrap) {
           const center = canvasScrollPoint(canvas, space, gx, gy, actLift);
@@ -9683,6 +9700,7 @@ function renderInventoryModal() {
     + (chest ? "拖拽或双击可快速存取" : (panel.recipient ? "选中物品后点击赠送" : "前 8 格为快捷栏 · 可拖拽换位"))
     + "</span>"
     + "</div>"
+    + (state.snap?.tycoon?.outdoors&&!chest&&!panel.recipient?TownLabor.inventory():"")
     + '<div class="inv-grid-wrap">'
     + '<div class="inventory-grid inv-pack-grid" id="inv-pack"></div>'
     + "</div>"
@@ -10275,6 +10293,7 @@ function psCaptureAppearanceToSkinFrames(app) {
         down: psGridFromRawChars(gDownRaw, w, h, pal),
         up: psGridFromRawChars(gUpRaw, w, h, pal),
         right: psGridFromRawChars(gRightRaw, w, h, pal),
+        ...(cf.left?.length === h ? {left:psGridFromRawChars(pdFromRows(cf.left, w, h), w, h, pal)} : {}),
       },
     };
   }
@@ -11274,6 +11293,9 @@ function openSkinStudioModal({ actor, appearance, mapStyle = "doll", onApply = n
   if (!actor) return toast("请先选择角色", true);
   const appDraft = JSON.parse(JSON.stringify(appearance || actor.appearance || {}));
   const captured = psCaptureAppearanceToSkinFrames(appDraft);
+  const outlineStyle = appDraft.custom_frames?.outlined ? { outlined: true } : {};
+  if (appDraft.custom_frames?.walk_rows) outlineStyle.walk_rows = appDraft.custom_frames.walk_rows;
+  const directions = captured.frames.left ? ["down", "up", "right", "left"] : ["down", "up", "right"];
   const sizeOptions = [
     { label: "16×24 (标准Q版)", w: 16, h: 24 },
     { label: "23×32 (精细像素)", w: 23, h: 32 },
@@ -11295,18 +11317,14 @@ function openSkinStudioModal({ actor, appearance, mapStyle = "doll", onApply = n
     + '<button type="button" class="px-btn" id="sk-fill-mannequin" style="padding:2px 8px;font-size:11px;">👤 填入素体草稿</button>'
     + '<button type="button" class="px-btn" id="sk-derive-up" style="padding:2px 8px;font-size:11px;">🪞 正面→背面</button>'
     + '<button type="button" class="px-btn" id="sk-derive-right" style="padding:2px 8px;font-size:11px;">🪞 正面→右侧</button>'
-    + '<span style="font-size:10px;color:var(--muted);margin-left:auto;">提示：外轮廓会在地图渲染时自动描边，可直接画上色主体</span>'
+    + '<span style="font-size:10px;color:var(--muted);margin-left:auto;">' + (outlineStyle.outlined ? '保留原有像素描边' : '地图会自动添加外描边') + '</span>'
     + "</div>"
     + '<div id="sk-studio-root"></div>';
 
   const buildCustomFramesPayload = () => {
     if (!studioApi) return null;
     const cur = studioApi.getState();
-    const encoded = psEncodeFramesFromHex({
-      down: cur.frames.down,
-      up: cur.frames.up,
-      right: cur.frames.right,
-    }, cur.w, cur.h);
+    const encoded = psEncodeFramesFromHex(cur.frames, cur.w, cur.h);
     const downCount = (encoded.frames.down || []).join("").replace(/\./g, "").length;
     return { cur, encoded, downCount };
   };
@@ -11331,10 +11349,9 @@ function openSkinStudioModal({ actor, appearance, mapStyle = "doll", onApply = n
         const cf = {
           w: built.cur.w,
           h: built.cur.h,
-          down: built.encoded.frames.down,
-          up: built.encoded.frames.up,
-          right: built.encoded.frames.right,
+          ...built.encoded.frames,
           palette: built.encoded.palette,
+          ...outlineStyle,
         };
         closeModal();
         onApply(cf);
@@ -11352,10 +11369,9 @@ function openSkinStudioModal({ actor, appearance, mapStyle = "doll", onApply = n
       const cf = {
         w: built.cur.w,
         h: built.cur.h,
-        down: built.encoded.frames.down,
-        up: built.encoded.frames.up,
-        right: built.encoded.frames.right,
+        ...built.encoded.frames,
         palette: built.encoded.palette,
+        ...outlineStyle,
       };
       const nextApp = Object.assign({}, appDraft, { custom_frames: cf });
       runAction("set_actor_appearance", {
@@ -11381,15 +11397,14 @@ function openSkinStudioModal({ actor, appearance, mapStyle = "doll", onApply = n
   const paintSkinPreviews = () => {
     if (!studioApi) return;
     const cur = studioApi.getState();
-    const encoded = psEncodeFramesFromHex({ down: cur.frames.down, up: cur.frames.up, right: cur.frames.right }, cur.w, cur.h);
+    const encoded = psEncodeFramesFromHex(cur.frames, cur.w, cur.h);
     const previewApp = Object.assign({}, appDraft, {
       custom_frames: {
         w: cur.w,
         h: cur.h,
-        down: encoded.frames.down,
-        up: encoded.frames.up,
-        right: encoded.frames.right,
+        ...encoded.frames,
         palette: encoded.palette,
+        ...outlineStyle,
       },
     });
     const walkFrame = walkPlaying ? [0, 1, 0, 2][walkIdx % 4] : 0;
@@ -11411,13 +11426,13 @@ function openSkinStudioModal({ actor, appearance, mapStyle = "doll", onApply = n
     w: captured.w,
     h: captured.h,
     frames: captured.frames,
-    frameOrder: ["down", "up", "right"],
-    frameLabels: { down: "正面", up: "背面", right: "右侧 (左侧自动镜像)" },
+    frameOrder: directions,
+    frameLabels: { down: "正面", up: "背面", right: captured.frames.left ? "右侧" : "右侧 (左侧自动镜像)", left: "左侧" },
     activeFrame: "down",
     defaultPaletteKey: "character",
     allowFrameCrud: false,
     allowResize: sizeOptions,
-    onionReference: (fn) => ((fn === "up" || fn === "right") ? (studioApi ? studioApi.getState().frames.down : null) : null),
+    onionReference: (fn) => (fn !== "down" && studioApi ? studioApi.getState().frames.down : null),
     onChange: () => paintSkinPreviews(),
   });
 
@@ -11455,13 +11470,14 @@ function openSkinStudioModal({ actor, appearance, mapStyle = "doll", onApply = n
   };
   el("sk-import-cur").onclick = () => {
     const cap = psCaptureAppearanceToSkinFrames(appDraft);
-    studioApi.setAllFrames(cap.w, cap.h, cap.frames, ["down", "up", "right"], studioApi.getState().activeFrame);
+    studioApi.setAllFrames(cap.w, cap.h, cap.frames, directions, studioApi.getState().activeFrame);
     toast("已导入当前角色外观");
   };
   el("sk-fill-mannequin").onclick = () => {
     const cur = studioApi.getState();
     const mq = psBuildMannequinFrames(cur.w, cur.h);
-    studioApi.setAllFrames(cur.w, cur.h, mq, ["down", "up", "right"], cur.activeFrame);
+    if (captured.frames.left) mq.left = pdMirror(mq.right);
+    studioApi.setAllFrames(cur.w, cur.h, mq, directions, cur.activeFrame);
     toast("已填入素体草稿");
   };
   el("sk-derive-up").onclick = () => {
@@ -11470,7 +11486,7 @@ function openSkinStudioModal({ actor, appearance, mapStyle = "doll", onApply = n
     const rawDown = pdFromRows(enc.frames.down, cur.w, cur.h);
     const rawUp = pdDeriveBackFromFront(rawDown, enc.palette);
     const next = Object.assign({}, cur.frames, { up: psGridFromRawChars(rawUp, cur.w, cur.h, enc.palette) });
-    studioApi.setAllFrames(cur.w, cur.h, next, ["down", "up", "right"], "up");
+    studioApi.setAllFrames(cur.w, cur.h, next, directions, "up");
     toast("已由正面推演背面草稿");
   };
   el("sk-derive-right").onclick = () => {
@@ -11479,7 +11495,7 @@ function openSkinStudioModal({ actor, appearance, mapStyle = "doll", onApply = n
     const rawDown = pdFromRows(enc.frames.down, cur.w, cur.h);
     const rawRight = pdDeriveSideFromFront(rawDown);
     const next = Object.assign({}, cur.frames, { right: psGridFromRawChars(rawRight, cur.w, cur.h, enc.palette) });
-    studioApi.setAllFrames(cur.w, cur.h, next, ["down", "up", "right"], "right");
+    studioApi.setAllFrames(cur.w, cur.h, next, directions, "right");
     toast("已由正面复制生成右侧草稿");
   };
 }
@@ -11624,7 +11640,7 @@ function mountImportPackPicker(root, draft, status, onSelect, onManage) {
   status.then((res) => {
     if (!root.isConnected) return;
     cached = (res.items || []).filter((item) => item.cached);
-    emptyMessage = "本地还没有缓存像素图。可在图包管理中导入或同步。";
+    emptyMessage = "本地还没有像素图。点「管理/同步图包」即可从 ModelScope 下载或导入 ZIP。";
     if (draft.pack) draft.pack = cached.find((item) => item.key === draft.pack.key) || null;
     renderGrid();
     onSelect();
@@ -11725,7 +11741,7 @@ function openMainImportActorModal(initialTab = "host", session = {}) {
   let packStatus = null;
   let hostDraft = null;
 
-  const hostSources = [["auto", "自动默认"], ["pack", "像素图包"], ["draw", "手绘像素"]];
+  const hostSources = [["auto", "自动默认"], ["reference", "按立绘生成"], ["pack", "像素图包"], ["draw", "手绘像素"]];
   const customSources = [["auto", "自动生成"], ["pack", "像素图包"], ["draw", "手绘图案"], ["upload", "上传 PNG"]];
   const selectedDraft = () => tab === "host" ? hostDraft : custom;
   const getHostDraft = (name) => {
@@ -11782,7 +11798,9 @@ function openMainImportActorModal(initialTab = "host", session = {}) {
       renderSource();
     });
     const slot = el(prefix + "-source");
-    if (draft.source === "pack") {
+    if (draft.source === "reference") {
+      slot.textContent = "导入后选择一张立绘，再预览快速或高还原小人。保存后会同步到同名角色。";
+    } else if (draft.source === "pack") {
       const picker = document.createElement("div");
       picker.className = "imp-pack-picker";
       slot.appendChild(picker);
@@ -11893,6 +11911,7 @@ function openMainImportActorModal(initialTab = "host", session = {}) {
       }
     }
     const jobs = isHost ? hosts.filter((h) => selectedHosts.has(h.name)) : [null];
+    const customize = isHost && jobs.length === 1 && hostDraft?.source === "reference";
     let lastActor = null;
     let importedCount = 0;
     let appearanceWarning = "";
@@ -11971,6 +11990,10 @@ function openMainImportActorModal(initialTab = "host", session = {}) {
     if (window.TitleStage && lastActor) {
       const latestAct = (state.snap?.actors || []).find((a) => a.actor_id === lastActor.actor_id) || lastActor;
       window.TitleStage.triggerActorArrival(latestAct);
+    }
+    if (customize) {
+      openReferenceSkin(lastActor);
+      return;
     }
     if (appearanceWarning) toast("已导入 " + importedCount + " 位角色 · " + appearanceWarning, true);
     else if (importedCount === jobs.length) {
@@ -12225,6 +12248,16 @@ function paintDollPreviewCanvas(c, app, dir, isLie, frame = 0) {
   x.drawImage(cv, Math.floor((c.width - dw) / 2), Math.max(0, c.height - dh), dw, dh);
 }
 
+function syncSkinControls(prefix, cf) {
+  // A base-form edit clears custom_frames. Explicitly switch back first.
+  for (const field of ["hair_style","outfit_style","accessory", ...PD_COLOR_FIELDS.map(row=>row[0])]) {
+    const node = el(prefix + field);
+    if (!node) continue;
+    node.disabled = !!cf?.outlined;
+    node.title = node.disabled ? "请在像素画布微调，或点「改用基础模板」后编辑" : "";
+  }
+}
+
 function paintDollAppearancePreviews(prefix, cur) {
   const cf = cur && cur.custom_frames;
   const singleFace = Boolean(cf && Array.isArray(cf.down) && cf.down.length >= 16 && !(Array.isArray(cf.up) && cf.up.length === cf.down.length));
@@ -12291,6 +12324,7 @@ function openAppearanceModal(act) {
     + '<label style="display:flex;align-items:center;gap:6px;cursor:pointer;color:var(--text);"><input type="checkbox" id="ap-use-web" checked> 🌐 联网检索参考'
     + ((state.snap && state.snap.pixellab_ready) ? ' <span style="color:var(--ok);">[PixelLab 已配置]</span>' : '') + '</label>'
     + '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><span id="ap-mode-badge" style="color:var(--accent-2);"></span>'
+    + (canReferenceSkin(act) ? '<button type="button" class="px-btn primary" id="ap-reference">按立绘生成</button>' : '')
     + '<button type="button" class="px-btn" id="ap-open-studio" style="padding:1px 6px;font-size:10px;border-color:var(--accent);color:var(--accent);">🎨 像素画布</button>'
     + '<label class="px-btn" style="padding:1px 6px;font-size:10px;cursor:pointer;">🖼 导入像素图<input type="file" id="ap-img-file" accept="image/png,image/jpeg,image/webp,image/gif" style="display:none;"></label>'
     + '<button type="button" class="px-btn" id="ap-open-pack" style="padding:1px 6px;font-size:10px;">📦 像素图包</button>'
@@ -12369,11 +12403,23 @@ function openAppearanceModal(act) {
     const dimTxt = hasCustom ? ((cf.down[0] ? cf.down[0].length : (cf.w || 16)) + "×" + cf.down.length) : "";
     el("ap-mode-badge").textContent = hasCustom ? ("✨ 精绘 " + dimTxt) : "🧩 基础模板";
     el("ap-clear-custom").classList.toggle("hidden", !hasCustom);
+    syncSkinControls("ap-", cf);
   };
   const redraw = () => {
     collect();
     syncBadge();
     paintDollAppearancePreviews("ap-pv-", cur);
+  };
+  if (el("ap-reference")) el("ap-reference").onclick = () => {
+    openReferenceSkin(act, (app) => {
+      lastUploadedPixelUrl = "";
+      Object.assign(cur, app);
+      for (const k of ["hair_style", "outfit_style", "accessory", ...PD_COLOR_FIELDS.map(row => row[0])]) {
+        el("ap-" + k).value = cur[k];
+      }
+      el("ap-map-style").value = "doll";
+      redraw();
+    });
   };
   el("ap-img-file").addEventListener("change", (ev) => {
     const f = ev.target.files && ev.target.files[0];
@@ -12409,19 +12455,66 @@ function openAppearanceModal(act) {
   redraw();
 }
 
+let pixelPackDownload = null;
+
+async function downloadPixelPack() {
+  let res = await runAction("download_pixel_pack", {}, false);
+  while (res.pending && res.job_id) {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    res = await runAction("get_regen_job", { job_id: res.job_id }, false);
+  }
+  if (!res.status) throw new Error("未收到图包状态，请重新打开「像素图包」查看。");
+  return res;
+}
+
+function mountPixelPackDownload(host, onInstalled) {
+  host.style.flexWrap = "wrap";
+  host.innerHTML = '<div><div class="rpg-set-lbl">弹丸论破像素图包 · 56 位角色</div>'
+    + '<div class="rpg-set-hint">ModelScope · 约 41 KB · '
+    + '<a style="color:inherit" target="_blank" rel="noopener noreferrer" href="https://modelscope.cn/models/Roche233/danganronpa_pixel/resolve/59f65246d4abf64a4a7fff04ee5a5e131e63a0f5/pixel_sprite_cache.zip">单独下载 ZIP</a></div>'
+    + '<div class="rpg-set-hint" role="status">导入时保留本地已有的角色图片。</div></div>'
+    + '<button type="button" class="px-btn primary">下载并导入</button>';
+  const button = host.querySelector("button");
+  const hint = host.querySelector('[role="status"]');
+  const showDownload = async () => {
+    button.disabled = true;
+    button.textContent = "导入中…";
+    hint.textContent = "正在检查本地缓存并从 ModelScope 补齐缺图…";
+    try {
+      pixelPackDownload ??= downloadPixelPack().finally(() => { pixelPackDownload = null; });
+      const res = await pixelPackDownload;
+      if (!host.isConnected) return;
+      const count = res.status.cached_count + "/" + res.status.total_catalog_count;
+      const kept = res.skipped_existing ? "，保留原图 " + res.skipped_existing + " 张" : "";
+      hint.textContent = res.imported_count
+        ? "已导入 " + res.imported_count + " 张" + kept + " · 本地 " + count
+        : "本地图片已齐全（" + count + "），无需重复下载。";
+      button.textContent = "已就绪";
+      if (onInstalled) onInstalled(res.status);
+    } catch (err) {
+      hint.textContent = err.message;
+      button.disabled = false;
+      button.textContent = "重试下载";
+    }
+  };
+  button.onclick = showDownload;
+  // 任务在后台运行，切换面板或重新打开弹窗时继续显示同一次下载。
+  if (pixelPackDownload) void showDownload();
+}
+
 function openPixelPackModal(returnActor, opts = {}) {
   let activeSeries = "all";
   let statusData = null;
 
   showModal("📦 弹丸论破像素图包与跨设备同步",
-    '<div id="pp-stats" style="font-size:12px;padding:8px;border:1px solid var(--border);background:var(--panel-2);margin-bottom:8px;">正在读取本地图包缓存…</div>'
-    + '<div style="font-size:11px;color:var(--muted);margin-bottom:8px;">一台设备联网预缓存后，可导出 .zip 图包到其他设备直接导入，无需再逐个爬图；也可以将官方像素图放进 data/nanami_world/pixel_sprite_packs/ 目录自动识别。</div>'
-    + '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">'
-    + '<label class="px-btn primary" style="cursor:pointer;">📥 导入图包 (.zip)<input type="file" id="pp-import-zip" accept=".zip,application/zip" style="display:none;"></label>'
-    + '<button type="button" class="px-btn" id="pp-export-zip">📤 导出图包 (.zip)</button>'
-    + '<button type="button" class="px-btn" id="pp-batch-cache">🌐 一键预缓存当前系列</button>'
+    '<div id="pp-download" class="rpg-set-row" data-pixel-pack-download></div>'
+    + '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">'
+    + '<label class="px-btn" style="cursor:pointer;">📥 导入 ZIP<input type="file" id="pp-import-zip" accept=".zip,application/zip" style="display:none;"></label>'
+    + '<button type="button" class="px-btn" id="pp-export-zip">📤 导出 ZIP</button>'
+    + '<button type="button" class="px-btn" id="pp-batch-cache">🌐 Wiki 补齐当前系列</button>'
     + '<button type="button" class="px-btn" id="pp-force-cache" title="重新联网拉取并覆盖已有的背面或旧版缓存">🔄 强制重拉当前系列</button>'
     + '</div>'
+    + '<div id="pp-stats" style="font-size:12px;">正在读取本地图包缓存…</div>'
     + '<div id="pp-series-tabs" style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:8px;"></div>'
     + '<div id="pp-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:6px;max-height:310px;overflow:auto;padding:2px;"></div>',
     [
@@ -12444,8 +12537,9 @@ function openPixelPackModal(returnActor, opts = {}) {
 
   const seriesLabels = [["all", "全部"], ["DR1", "1代 (DR1)"], ["DR2", "2代 (DR2)"], ["V3", "新弹丸 V3"], ["UDG", "衍生/吉祥物"]];
 
+  const downloadHost = el("pp-download");
   const renderGrid = () => {
-    if (!statusData) return;
+    if (!statusData || !downloadHost.isConnected) return;
     const sc = statusData.series_counts || {};
     const statsEl = el("pp-stats");
     if (statsEl) {
@@ -12519,9 +12613,14 @@ function openPixelPackModal(returnActor, opts = {}) {
     });
   };
 
+  mountPixelPackDownload(downloadHost, (status) => {
+    statusData = status;
+    renderGrid();
+  });
   const refreshStatus = () => runAction("get_pixel_pack_status", {})
-    .then((res) => { statusData = res; renderGrid(); })
+    .then((res) => { statusData ??= res; renderGrid(); })
     .catch((e) => {
+      if (statusData || !downloadHost.isConnected) return;
       const statsEl = el("pp-stats");
       if (statsEl) statsEl.textContent = "读取图包状态失败：" + e.message;
     });
@@ -12837,6 +12936,7 @@ function cmRedrawAppearance() {
     el("cm-ap-mode-badge").textContent = hasCustom ? ("精绘 " + dimTxt) : "基础模板";
   }
   if (el("btn-cm-ap-clear")) el("btn-cm-ap-clear").classList.toggle("hidden", !hasCustom);
+  syncSkinControls("cm-ap-", cf);
   if (el("cm-ap-dirty")) el("cm-ap-dirty").classList.toggle("hidden", !state.cmAppearanceDirty);
   if (el("btn-cm-ap-reset")) el("btn-cm-ap-reset").classList.toggle("hidden", !state.cmAppearanceDirty);
   paintDollAppearancePreviews("cm-pv-", state.cmDraft);
@@ -12970,11 +13070,11 @@ function renderCharManager({ preserveDraft = true } = {}) {
     hostList.innerHTML = "";
     for (const h of unimportedHosts) {
       const hRow = document.createElement("div");
-      hRow.style.cssText = "display:flex;align-items:center;gap:6px;padding:4px 6px;border:1px solid var(--border);background:var(--panel);font-size:11px;";
+      hRow.className = "cm-host-row";
       const hName = document.createElement("span");
-      hName.style.cssText = "flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
       const cnt = (h.pack_sprites || []).length;
       hName.textContent = h.name + (cnt > 0 ? (" (" + cnt + "立绘)") : "");
+      hName.title = hName.textContent;
       const bAdd = document.createElement("button");
       bAdd.type = "button";
       bAdd.className = "px-btn primary";
@@ -13046,6 +13146,15 @@ function renderCharManager({ preserveDraft = true } = {}) {
       : "不进入世界即可调整角色外观皮肤与各世界的独立社交关系";
   }
   if (el("btn-cm-expr")) el("btn-cm-expr").classList.toggle("hidden", isPlayer);
+  el("btn-cm-reference").classList.toggle("hidden", !canReferenceSkin(curAct));
+  el("btn-cm-reference").onclick = () => {
+    openReferenceSkin(curAct, (app) => {
+      if (state.cmActorId !== curAct.actor_id) throw new Error("角色已切换，请重新选择。");
+      cmLoadAppearanceDraft({ ...curAct, appearance: app, map_style: "doll" });
+      state.cmAppearanceDirty = true;
+      cmRedrawAppearance();
+    });
+  };
   const towns = topRealms.filter(sp => sp.tycoon_mode === "town");
   el("btn-cm-town").classList.toggle("hidden", isPlayer || curAct.actor_status !== "active" || !towns.length);
   el("btn-cm-town").onclick = () => confirmDiscardCmDraft(() => TownUI.invite(curAct, towns));
@@ -14832,6 +14941,7 @@ function openWeatherModal() {
     const player = state.snap?.actors.find((a) => a.actor_id === state.playerId);
     refreshLocalRoamPrompt(player);
     const prompt = target || state.playerPrompt;
+    if (!action && player && window.TownLife?.workInteract?.(prompt)) return;
     if (!player || !prompt) return;
     if (!action && prompt.kind==="actor" && state.snap.tycoon?.village && state.snap.tycoon.residents[prompt.target_id]) {
       return TownLife.speak(prompt.target_id);
@@ -15108,8 +15218,10 @@ function openWeatherModal() {
       syncRoamPosition(p);
       roamSyncQueue.length = 0;
     }
+    const via=state.snap.tycoon?.outdoors&&globalThis.TownLabor?.motion();
+    const directions=via?[via]:keysHeld;
     let vx = 0, vy = 0;
-    for (const k of keysHeld) {
+    for (const k of directions) {
       const d = dirMap[k];
       if (d) { vx += d[0]; vy += d[1]; }
     }
@@ -15121,9 +15233,11 @@ function openWeatherModal() {
       return wasMoving;
     }
     const len = Math.hypot(vx, vy) || 1;
-    const stepX = (vx / len) * ROAM_SPEED * dt;
-    const stepY = (vy / len) * ROAM_SPEED * dt;
-    const lastKey = dirMap[keysHeld[keysHeld.length - 1]];
+    const farming=globalThis.TownLabor?.pace();
+    const travel = via ? Math.min(.18,ROAM_SPEED*dt) : farming!=null ? Math.min(.45,dt*farming) : ROAM_SPEED*dt;
+    const stepX = (vx / len) * travel;
+    const stepY = (vy / len) * travel;
+    const lastKey = dirMap[directions[directions.length - 1]];
     if (lastKey) {
       const nextDir = lastKey[0] > 0 ? "right" : (lastKey[0] < 0 ? "left" : (lastKey[1] > 0 ? "down" : "up"));
       if (nextDir !== ROAM_POS.dir) {
@@ -15165,6 +15279,7 @@ function openWeatherModal() {
         }
       }
       flushRoamSync();
+      globalThis.TownLabor?.rowStep();
     }
     return true;
   };

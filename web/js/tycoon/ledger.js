@@ -3,7 +3,7 @@ window.TownLedger=(()=>{
   "use strict";
   const tabs={today:["book","手记"],build:["hammer","营建"],work:["wheat","生产"],people:["flower","镇民"],money:["coin","收支"]};
   const notes={
-    farm:"种下两小时后成熟，一批最多收 8 份小麦。送进食堂做饭，或送往磨坊。",
+    farm:"在屋外分畦播种，水渠可以装水，雨天自动浇灌。浇透后两小时成熟，每畦最多收 8 份。",
     mill:"4 份小麦磨成 4 份面粉。接着开间面包房，给邻居们烤面包。",
     bakery:"2 份面粉烤出 6 份面包。邻居来买一份花 6 G，吃饱后更有力气干活。",
     kitchen:"2 份小麦做 4 份热饭，镇民每份付 4 G。还可以办丰收尝鲜会。",
@@ -19,7 +19,8 @@ window.TownLedger=(()=>{
   };
   const titles={food:"麦香与餐桌",home:"林场与新家",trade:"货车与仓库",arts:"街头与舞台",fun:"街角小店"};
   const spots={wood:"lumber",stone:"rock",build:"hammer",trade:"truck",farm:"wheat",kitchen:"soup",mill:"wheat",bakery:"bread",sawmill:"lumber",furniture:"bench"};
-  const scenes={wood:"伐木后把木材送进货堆。",stone:"从采石场带回石料。",trade:"06:00 至 21:00 收货，每种订单一天一次。",build:"先从仓库搬来木石，再到工地施工。"};
+  Object.assign(spots,{garden:"wheat",haul:"boxes"});
+  const scenes={garden:"营地的小田可以反复耕种。田边按住 E 连作，按 F 请镇民接手。",haul:"从中转场或地面取货，送到堆场或仓库。",wood:"在野外树旁长按 E 伐木。林场可以扩建并制作手推车。",stone:"在岩石旁长按 E 采石。按 G 卸下重物，按 F 安排搬运。",trade:"06:00 至 21:00 收货，每种订单一天一次。",build:"先从仓库搬来木石，再到工地施工。"};
   const entries=obj=>Object.entries(obj||{});
   const html=(obj,fn)=>entries(obj).map(([k,val])=>fn(k,val)).join("");
   const btn=(k,t,off=false,warm=false)=>`<button class="action${warm?" warm":""}" data-life="${esc(k)}" ${off?"disabled":""}>${esc(t)}</button>`;
@@ -61,18 +62,24 @@ window.TownLedger=(()=>{
     return sub(b.name+" · 施工中")+row("运到工地","木材 "+z.delivered.wood+"/"+b.wood+"　石料 "+z.delivered.stone+"/"+b.stone)+
       row("施工进度",z.progress+" / "+b.work)+(need.length?muted("还缺 "+need.map(([k,n])=>n+" 份"+d.goods[k]).join("、")+"。"):"")+
       (need.length?need.map(([k])=>api.minor("open:work:"+k,"去"+d.jobs[k])).join(""):"")+
-      api.minor("open:work:build","参与施工");
+      api.minor("worksite","安排施工");
   }
   function today(t,a){
     const {village:v,development:d,clock,today:r}=t,c=v.camp,f=t.residents[v.friend],hr=clock.minute%1440;
     const title=hr<360||hr>=1080?"日暮手记":hr<660?"清晨来信":"午后小记";
     const early=c.points && (r.day===1 || (r.day<=3&&c.plot!=="harvested"));
+    const garden=t.outdoors?.beds.garden;
+    const hands=garden?.hands;
     const who=f?.name||"我";
     let label=title,text="";
     if(early){
       label=c.plot==="harvested"?"新麦进了仓库":c.plot==="sown"||c.plot==="watered"?"第一畦麦子":
         c.choice==="soup"?"营火旁的一锅粥":c.choice==="home"?"为小镇安一个家":c.choice==="trade"?"桥头的第一笔生意":"在河畔安营";
       text=c.log.slice(-2).map(n=>n.text).join("");
+      if(hands){
+        label="河畔小田";
+        text="按 E 照料选中的格子。按住 E 沿着一排移动，按 F 把这畦田交给镇民。";
+      }
     }else{
       const total=Object.keys(t.residents).length;
       text=r.day>1&&hr<660&&t.last?.day?"昨天有 "+t.last.population+" 位居民，镇库变化 "+money(a,t.last.change)+"。今天一起做点什么呢？":
@@ -82,7 +89,8 @@ window.TownLedger=(()=>{
       '<canvas width="536" height="244" class="snap" aria-label="小镇此刻"></canvas>'+p(text);
     if(early && f)left+=row("同行人",who);
     left+=row("镇库",a.fmt(t.accounts.treasury)+" G　（"+money(a,r.change)+"）");
-    if(c.points&&early)left+=row("河边的小田",({empty:c.seed?"还有一袋麦种":"需要麦种",sown:"已播种",watered:v.next_chore?"可以收割":"已浇水",harvested:"已收割"})[c.plot]);
+    if(hands&&early)left+=row("麦种 "+t.outdoors.seeds+" 粒","水壶 "+t.outdoors.water+" / "+t.outdoors.water_limit);
+    else if(c.points&&early)left+=row("河边的小田",({empty:c.seed?"还有一袋麦种":"需要麦种",sown:"已播种",watered:v.next_chore?"可以收割":"已浇水",harvested:"已收割"})[c.plot]);
     else left+=row("入住",r.population+" 人　/　"+d.beds+" 张床");
     left+=group(a.minor("morning","歇到次日 06:00")+a.minor("history","往日与节庆"));
     if(c.sunset){
@@ -99,6 +107,13 @@ window.TownLedger=(()=>{
         row("进度",c.task.spent+" / "+s[1])+group(btn("close","去看看")+
           (v.friend&&c.task.actor!==v.friend?a.minor("handover:"+v.friend,"交给"+f.name):"")+
           (c.task.manual?a.minor("handover","自动前往"):""));
+    }else if(hands){
+      const ripe=garden.cells.filter(c=>c.ripe&&c.ripe<=clock.minute).length;
+      const dry=garden.cells.filter(c=>c.stage==="sown").length;
+      const planted=garden.cells.filter(c=>c.ripe||c.stage==="sown").length;
+      right+=h("今天的麦田")+row("已播 "+planted+" / "+garden.cells.length,"待浇 "+dry+"　成熟 "+ripe)+
+        muted(ripe?"走近金黄麦穗按 E 收割，小麦会放进行囊。":dry?"去井边或河边按 E 装水，雨天会自动浇灌。":"收过麦的土地可以直接再播种。")+
+        group(a.minor("route:garden","指路到小田")+a.minor("route:well","指路到井边")+a.minor("worksite:garden","按整畦安排"));
     }else if(c.plot==="sown"&&!next){
       right+=h("明早，记得浇水")+p("井在田地南边。天亮后可以提水浇麦苗，再过两小时就有收成。")+btn("close","回到营地");
     }else if(next){
@@ -184,19 +199,37 @@ window.TownLedger=(()=>{
     return [left,right];
   }
 
+  function bedReport(name,bed,minute){
+    if(!bed)return "";
+    const count={"待收":0,"待浇":0,"待播":0,"待翻":0,"生长":0};
+    let first=Infinity;
+    for(const cell of bed.cells){
+      if(cell.stage==="wet"&&cell.ripe>minute){
+        count["生长"]++;
+        first=Math.min(first,cell.ripe-minute);
+      }else if(cell.stage==="wet")count["待收"]++;
+      else if(cell.stage==="sown")count["待浇"]++;
+      else if(cell.stage==="grass")count["待翻"]++;
+      else count["待播"]++;
+    }
+    const status=entries(count).filter(([,n])=>n).map(([label,n])=>label+" "+n);
+    if(first<Infinity)status.push("下批还需 "+first+" 分钟");
+    return row(name,status.join(" · "));
+  }
   function work(t,a){
     const {village:v,development:d}=t;
-    let key=cursor.work||(d.project.key?"build":v.focus==="trade"?"trade":d.mayor||"farm");
+    let key=cursor.work||(d.project.key?"build":v.focus==="trade"?"trade":d.mayor||(d.jobs.garden&&!d.built.farm?"garden":"farm"));
     if(!spots[key])key="farm";
     const left=stamp("生产　·　每类上限 "+d.capacity+" 份")+h("仓库里的东西")+
       '<div class="census">'+html(d.goods,(k,s)=>row(s,d.stock[k]))+"</div>"+
       (d.project.key?project(t,a):"")+sub("从原料到成品")+
       [["farm","mill","bakery"],["wood","sawmill","furniture"],["stone","kitchen","trade"]].map(line=>
         group(line.map(k=>a.minor("open:work:"+k,v.work[k],k===key)).join(""))).join("")+
+      group(["garden","haul"].filter(k=>d.jobs[k]).map(k=>a.minor("open:work:"+k,v.work[k],k===key)).join(""))+
       sub("排练与售票")+group(a.minor("open:build:studio","创作工坊")+a.minor("open:build:hall","星光剧场")+a.minor("manage:arts","节目单"));
     const plan=d.plans[key], recipe=d.recipes[key], task=d.tasks[d.player];
     const enabled=key==="build"?!!d.project.key:!!d.jobs[key], output=recipe?.[2]||({farm:"grain",kitchen:"meal"})[key];
-    const workers=entries(d.roles).filter(([,job])=>job===key).map(([id])=>t.residents[id]?.name).filter(Boolean);
+    const workers=entries(d.roles).filter(([id,job])=>job===key&&!d.site_workers[id]?.job).map(([id])=>t.residents[id]?.name).filter(Boolean);
     let right=stamp("镇长　·　"+d.activity)+`<div class="feature">${plan?building(key):a.icon(spots[key])}
       <div>${h(plan?.name||v.work[key])}<small>${esc(workers.join("、")||"可由镇长或邻居接手")}</small></div></div>`;
     if(key==="trade"){
@@ -209,20 +242,44 @@ window.TownLedger=(()=>{
           "库存 "+d.stock[item]+(item===v.priority_order?" · 优先送":""),sold?"已交付":lock?"需贸易站":m+" G",item===d.export);
       });
     }else{
-      right+=p(scenes[key]||notes[key]);
+      if(key==="build"&&enabled){
+        const z=d.project,b=d.plans[z.key],ready=z.delivered.wood===b.wood&&z.delivered.stone===b.stone;
+        right+=p(ready?"材料已齐，直接到"+b.name+"门前施工。":"跟随金色箭头，到点自动取料、卸料。")+
+          btn("worksite","安排"+b.name+"施工");
+        for(const aid of z.helpers||[])right+=row(t.residents[aid].name,d.site_workers[aid].status);
+      }else{
+        right+=p(scenes[key]||notes[key]);
+        if(t.outdoors && (key==="garden"||key==="farm")){
+          const beds=t.outdoors.beds,now=t.clock.minute;
+          right+=key==="garden"?bedReport("小田",beds.garden,now):
+            bedReport("北畦",beds.farm,now)+bedReport("南畦",beds.south,now);
+        }
+        if(d.workplaces[key]){
+          const step=d.workplaces[key];
+          if(t.outdoors){
+            const route=({wood:"forest",stone:"quarry"})[key]||key;
+            const label=({wood:"林场",stone:"采石场",haul:"物资",farm:"北畦",garden:"小田"})[key]||plan?.name;
+            if(key!=="haul"||step.spot)right+=group(a.minor("route:"+route,"指路到"+label)+
+              (key==="farm"&&t.outdoors.beds.south?a.minor("route:south","指路到南畦"):""));
+          }
+          right+=btn("worksite:"+key,"安排一次"+(step.label||v.work[key]));
+          if(step.kind==="wait")right+=muted(step.text);
+          for(const [aid,w] of entries(d.site_workers))if(w.job===key)right+=row(t.residents[aid].name,w.status);
+        }
+      }
       if(!enabled&&plan)right+=btn("open:build:"+key,"去建"+plan.name);
       if(output){
         if(recipe)right+=row("加工一批",recipe[4]+" 分钟");
-        if(key==="farm" && d.built.farm)right+=row("麦田",d.crop?(d.ready?"还有 "+d.ready+" 分钟":"等待收割"):"准备播种");
+        if(key==="farm" && d.built.farm && !t.outdoors)right+=row("麦田",d.crop?(d.ready?"还有 "+d.ready+" 分钟":"等待收割"):"准备播种");
         right+=group(`<label>${d.goods[output]}目标　<input class="qty" type="number" aria-label="库存目标" min="0" max="60" value="${d.goal[output]}"></label>`+a.minor("goal:"+output,"保存"));
-        right+=muted("达到目标就不再开新批次。填 0 可暂停。");
+        right+=muted("达到目标时暂停自动生产。亲手操作设备仍可做一批。");
       }
     }
     if(enabled){
       right+=sub("我也来帮忙")+group(btn("labor:"+key,"亲自"+v.work[key])+btn("auto:"+key,"自动前往",false,true));
     }
     if(d.mayor||task)right+=btn("stop","结束手上的活");
-    right+=group(a.minor("open:people","分配工作")+a.minor("rule:autonomy","自主接活 "+(v.autonomy?"开":"关"),v.autonomy));
+    right+=group(a.minor("open:people","长期岗位")+a.minor("rule:autonomy","自主接活 "+(v.autonomy?"开":"关"),v.autonomy));
     return [left,right];
   }
   function people(t,a){
@@ -230,7 +287,7 @@ window.TownLedger=(()=>{
     const id=t.residents[cursor.people]?cursor.people:Object.keys(v.requests)[0]||v.friend||Object.keys(t.residents)[0];
     const r=t.residents[id];
     let left=stamp("邻里　·　"+Object.keys(t.residents).length+" 人 / "+d.beds+" 张床")+h("镇上的朋友")+
-      html(t.residents,(aid,n)=>strip("open:people:"+aid,portrait(aid),n.name,n.activity,v.requests[aid]?"有便笺":v.fixed.includes(aid)?"已安排":"",aid===id))+
+      html(t.residents,(aid,n)=>strip("open:people:"+aid,portrait(aid),n.name,n.activity,v.requests[aid]?"有便笺":d.site_workers[aid].job?v.work[d.site_workers[aid].job]+"委派":v.fixed.includes(aid)?"固定岗位":"",aid===id))+
       group(btn("manage:hire","招募邻居")+a.minor("manage:home","安排住房"))+sub("镇务方针")+
       html(v.focus_labels,(key,text)=>a.minor("focus:"+key,text,v.focus===key))+
       muted(({food:"先种麦做饭，有余粮就磨面、烤面包。",home:"多备木石，优先打家具，先给家里添置。",trade:"每天多接两单外贸，备料先顾手头的工程。",arts:"乐手提前收工排练，食堂为散场观众多留两份饭。"})[v.focus])+
@@ -238,20 +295,24 @@ window.TownLedger=(()=>{
       muted((v.autonomy&&v.exports?"每日送满 "+v.delivery_goal+" 单后，邻居就会歇手。":"")+"开工、补助和招募都等你点头。");
     let right="";
     if(r){
-      const profile=r.profile,req=v.requests[id],shop=Object.keys(t.plans).find(k=>t.plans[k].worker===id);
+      const profile=r.profile,req=v.requests[id],shop=Object.keys(t.plans).find(k=>t.plans[k].worker===id),worker=d.site_workers[id];
       const memories=v.memories[id]||[];
       right=stamp(profile.origin+"　·　"+profile.title)+`<div class="feature">${portrait(id)}<div>${h(r.name)}
         <small>${esc([profile.trait,profile.routine,profile.hobby].join(" · "))}</small></div></div>`+
         p((profile.fulfilled?"已经实现的愿望　":"想做的事　")+profile.dream)+
         (req?box(p(req.text)+btn("speak:"+id,"回复便笺")):"")+
         group(btn("speak:"+id,"说说话")+a.minor("profile:"+id,"个人档案")+a.minor("locate:"+id,"找一找"))+
+        (shop?"":worker.job?
+          row(worker.job==="build"?d.plans[d.project.key].name:v.work[worker.job],worker.status)+
+            a.minor("uninvite:"+id+":"+worker.job,"取消委派"):
+          group(btn("jobs:"+id,"安排工作")+(d.project.key?btn("choose:"+id,"派去"+d.plans[d.project.key].name+"施工"):"")))+
         row("和镇长的交情",v.bonds[id]||0)+row("体力 "+r.energy+"　饥饿 "+(r.hunger||0),"钱包 "+r.wallet+" G")+
         row(r.address+(r.furnished?" · 已添木椅":""),"舒适度 "+r.quality)+
         row("对小镇的满意度",d.satisfaction[id]+" / 100")+
         (r.last_visit_story?muted(r.last_visit_story):"")+
         group(entries(r.friends).filter(([aid,val])=>val>=2&&t.residents[aid]).slice(0,4)
           .map(([aid,val])=>a.minor("open:people:"+aid,(val>=4?"好友 · ":"相识 · ")+t.residents[aid].name)).join(""))+
-        sub("今天的安排");
+        sub("长期岗位与休假");
       if(shop)right+=row(t.plans[shop].name,t.plans[shop].job)+btn("manage:"+shop,"安排换班");
       else right+=group(selectBox("安排岗位",{"":"自由接活",...d.jobs},d.roles[id]||"")+a.minor("duty:"+id,"指定岗位"))+
         group(`<label>时薪　<input type="number" class="qty" aria-label="每小时工资" value="${r.wage}" min="${r.source==="pack"?4:3}" max="10"> G</label>`+a.minor("wage:"+id,"调薪"))+
@@ -283,7 +344,7 @@ window.TownLedger=(()=>{
       <div class="book"><section class="leaf">${left}</section><section class="leaf">${right}</section></div>`;
   }
 
-  async function act(t,value,{open,close,hint,call,ui}){
+  async function act(t,value,{open,close,hint,call,ui,focus}){
     const [op,id]=value.split(":"),v=t.village;
     if(op==="garden"){
       cursor.park=id;
@@ -329,12 +390,12 @@ window.TownLedger=(()=>{
     }
     if(op==="labor"||op==="auto"||op==="stop"){
       const manual=op==="labor";
-      if(!await call("mayor",{facility:id||"",manual}))return;
+      if(!await call("mayor",{facility:id||"",manual,focus:focus||""}))return;
       if(!t.clock.speed && id)await call("speed",{speed:1});
       close();
       if(id && manual!==(state.uiMode==="roam"))setUiMode(manual?"roam":"play");
       if(manual)TownLife.frame();
-      if(id)hint(manual?"跟着金色箭头走，靠近后按 E 可以加快进度。":"镇长已出发，手帐中可随时调整。");
+      if(id)hint(manual?(id==="build"||t.development.workplaces[id]?"跟随金色箭头，到点自动交接，干活时按 E 加快。":"跟着金色箭头走，靠近后按 E 可以加快进度。"):"镇长已出发，手帐中可随时调整。");
       return;
     }
     const number=()=>Number(ui(".leaf+.leaf input.qty").value);

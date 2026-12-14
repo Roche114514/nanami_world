@@ -3,7 +3,7 @@ from collections import deque
 
 from ..town_builder import _can_step_space_elev, _town_reachable_cells
 from ..valley import HEIGHT, WIDTH
-from . import district
+from . import district, landscape
 from .district import DELTAS
 from .state import Rejected, integer
 
@@ -68,7 +68,7 @@ class Planner:
         world = town.engine._world
         self.space = world["spaces"][town.rid]
         self.props, self.blocked = set(), set()
-        self.trees = {}
+        self.trees, self.field_trees = {}, set()
         self.fronts = {district.front(b) for b in self.space["buildings"]}
         for e in world["entities"].values():
             if e["space_id"] != town.rid or e["z"] < 0:
@@ -83,6 +83,15 @@ class Planner:
 
         if town.dev:
             self.props.update(town.dev.nodes.values())
+            if town.s.get("outdoors"):
+                keep, obstacles, self.field_trees = landscape.planning_cells(town.s)
+                self.props.update(keep)
+                self.blocked.update(obstacles)
+                # A tree-clearance quote cannot override an active work
+                # order or remove wood waiting for pickup on the stump.
+                self.trees = {key:cells for key,cells in self.trees.items() if keep.isdisjoint(cells)}
+                for key in self.field_trees:
+                    self.trees[key] = set(landscape.area(town.s["outdoors"]["nodes"][key]))
             project = town.dev.d["project"]
             if project:
                 lot = project["lot"]
@@ -139,6 +148,7 @@ class Planner:
         if not added or not added <= self.network(added):
             raise Rejected("请将新道路接入广场路网，并避开断崖。")
         self.town.pay("town", "pave", len(added)*PAVING)
+        landscape.clear_ground(self.town.s,added)
         self.town.engine.paint_tiles(self.town.rid, [dict(x=x,y=y,tile_id="cobble") for x,y in sorted(added)])
 
     def building(self, point, key=None, *, clear=(), moving=False):
@@ -170,8 +180,17 @@ class Planner:
         reached = _town_reachable_cells(self.space, self.centre, (self.blocked - free) | shell)
         if not self.fronts <= reached:
             raise Rejected("请保留其他建筑通往广场的步行路线。")
-        if self.town.dev and not all(q in reached for q in self.town.dev.nodes.values()):
-            raise Rejected("施工会挡住生产或交货通路，请换个位置。")
+        if self.town.dev:
+            out = self.town.s.get("outdoors",{})
+            for job,q in self.town.dev.nodes.items():
+                # The loading sign is solid. Its apron must stay reachable.
+                if job in out.get("yards",{}):
+                    if any(p in reached for p in neighbours(*q)):
+                        continue
+                if q not in reached:
+                    raise Rejected("施工会挡住生产或交货通路，请换个位置。")
+            if any(p not in reached for b in out.get("beds",{}).values() for p in landscape.area(b)):
+                raise Rejected("请保留通往田畦的道路。")
         if front not in reached or any(a["space_id"] == self.town.rid and
                                        (a["x"], a["y"]) not in reached for a in self.town.actors.values()):
             raise Rejected("施工会挡住居民或通路，请换个位置。")
@@ -181,11 +200,13 @@ class Planner:
         """Commit only the trees and spur displayed in the confirmed quote."""
         clear = args.get("clear", [])
         lot = self.building(point, key, clear=clear, moving=moving)
+        landscape.clear_ground(self.town.s,district.footprint(lot) | {district.front(lot)},clear)
         for eid in sorted(set(clear)):
-            world = self.town.engine._world
-            if any(e["parent_id"] == "entity:"+eid for e in world["entities"].values()):
-                raise Rejected("请先移走树上的物件。")
-            self.town.engine.remove_entity(eid)
+            if eid not in self.field_trees:
+                world = self.town.engine._world
+                if any(e["parent_id"] == "entity:"+eid for e in world["entities"].values()):
+                    raise Rejected("请先移走树上的物件。")
+                self.town.engine.remove_entity(eid)
             self.props.difference_update(self.trees[eid])
             self.blocked.difference_update(self.trees[eid])
         if "spur" in args:

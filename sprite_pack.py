@@ -8,8 +8,11 @@ import io
 import json
 import os
 import struct
+import threading
 import time
+import urllib.request
 import zipfile
+from http.client import HTTPException
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +24,15 @@ _MAX_ZIP_BYTES = 50 * 1024 * 1024  # 导出/导入 zip 上限 50MB
 _EXT_TO_MIME = {".png": "image/png", ".gif": "image/gif", ".webp": "image/webp"}
 _MIME_TO_EXT = {"image/png": ".png", "image/gif": ".gif", "image/webp": ".webp"}
 _ALL_EXTS = (".png", ".gif", ".webp")
+
+# 固定到已核对的版本，仓库后续更新不会静默替换用户下载的图包。
+_MODELSCOPE_URL = (
+    "https://modelscope.cn/models/Roche233/danganronpa_pixel/resolve/"
+    "59f65246d4abf64a4a7fff04ee5a5e131e63a0f5/pixel_sprite_cache.zip"
+)
+_MODELSCOPE_SIZE = 41_999
+_MODELSCOPE_SHA256 = "ee493e752b8448a6650665e81dfab114b9b310426e315120bd9b55daa9c2faa5"
+_CACHE_WRITE_LOCK = threading.RLock()
 
 
 def cache_dir(data_root: Path) -> Path:
@@ -255,25 +267,13 @@ def save_cached_sprite(
     cdir.mkdir(parents=True, exist_ok=True)
     target = cdir / f"{key}{eff_ext}"
 
-    for old_ext in _ALL_EXTS:
-        if old_ext != eff_ext:
-            stale = cdir / f"{key}{old_ext}"
-            if stale.is_file():
-                try:
-                    stale.unlink()
-                except OSError:
-                    pass
-
-    _atomic_write_bytes(target, raw_bytes)
-
     eff_w = int(width or w_hdr or 0)
     eff_h = int(height or h_hdr or 0)
     eff_en = str(english_name or (entry["en"] if entry else "")).strip()
     eff_zh = str(entry["zh"] if entry else name).strip()
     eff_title = str(title or target.name).strip()
 
-    manifest = _read_manifest(data_root)
-    manifest["entries"][key] = {
+    meta = {
         "key": key,
         "zh": eff_zh,
         "en": eff_en,
@@ -286,7 +286,18 @@ def save_cached_sprite(
         "source": str(source or "wiki"),
         "updated_at": round(time.time(), 3),
     }
-    _atomic_write_json(manifest_path(data_root), manifest)
+    # 下载、手动上传和 Wiki 预缓存可能同时更新同一份清单。
+    with _CACHE_WRITE_LOCK:
+        _atomic_write_bytes(target, raw_bytes)
+        for old_ext in _ALL_EXTS:
+            if old_ext != eff_ext:
+                try:
+                    (cdir / f"{key}{old_ext}").unlink(missing_ok=True)
+                except OSError:
+                    pass
+        manifest = _read_manifest(data_root)
+        manifest["entries"][key] = meta
+        _atomic_write_json(manifest_path(data_root), manifest)
 
     b64 = base64.b64encode(raw_bytes).decode("ascii")
     return {
@@ -551,6 +562,26 @@ def _is_unsafe_zip_member(name: str) -> bool:
 def import_pack_zip_b64(data_root: Path, zip_b64_or_data_url: str) -> dict[str, Any]:
     """解包跨设备移植的 .zip 图包到 pixel_sprite_cache，支持 manifest 与文件名智能匹配。"""
     zbytes = _decode_b64_payload(zip_b64_or_data_url, _MAX_ZIP_BYTES)
+    return _import_pack_zip(data_root, zbytes)
+
+
+def download_modelscope_pack(data_root: Path) -> dict[str, Any]:
+    """下载并校验指定图包，仅补齐本地缺少的角色。"""
+    status = list_cache_status(data_root)
+    if all(item["thumb_data_url"] for item in status["items"]):
+        return {"imported_count": 0, "skipped_existing": status["cached_count"], "status": status}
+
+    try:
+        with urllib.request.urlopen(_MODELSCOPE_URL, timeout=15) as response:
+            raw = response.read(_MODELSCOPE_SIZE + 1)
+    except (OSError, HTTPException) as exc:
+        raise ValueError("无法从 ModelScope 下载图包，请检查网络后重试，或手动导入 ZIP。") from exc
+    if len(raw) != _MODELSCOPE_SIZE or hashlib.sha256(raw).hexdigest() != _MODELSCOPE_SHA256:
+        raise ValueError("ModelScope 图包校验失败，未导入任何图片，请重试。")
+    return _import_pack_zip(data_root, raw, missing_only=True)
+
+
+def _import_pack_zip(data_root: Path, zbytes: bytes, *, missing_only: bool = False) -> dict[str, Any]:
     try:
         zf = zipfile.ZipFile(io.BytesIO(zbytes), "r")
     except zipfile.BadZipFile as exc:
@@ -559,6 +590,7 @@ def import_pack_zip_b64(data_root: Path, zip_b64_or_data_url: str) -> dict[str, 
     matched_chars: list[str] = []
     unmatched_files: list[str] = []
     skipped_invalid = 0
+    skipped_existing = 0
 
     with zf:
         # 1. 若压缩包内含 manifest.json，建立 file -> entry 元数据映射
@@ -635,33 +667,32 @@ def import_pack_zip_b64(data_root: Path, zip_b64_or_data_url: str) -> dict[str, 
                 )
 
             if cat_entry is not None:
-                save_cached_sprite(
-                    data_root,
-                    str(cat_entry["zh"]),
-                    raw_img,
-                    title=base_name,
-                    english_name=str(cat_entry["en"]),
-                    source="zip_pack",
-                )
-                matched_chars.append(str(cat_entry["zh"]))
-            elif m_meta and target_name:
+                target_name = str(cat_entry["zh"])
+                english_name = str(cat_entry["en"])
+            elif not target_name:
+                unmatched_files.append(base_name)
+                continue
+
+            with _CACHE_WRITE_LOCK:
+                if missing_only and get_cached_sprite(data_root, target_name, english_name) is not None:
+                    skipped_existing += 1
+                    continue
                 save_cached_sprite(
                     data_root,
                     target_name,
                     raw_img,
                     title=base_name,
                     english_name=english_name,
-                    source="zip_pack",
+                    source="modelscope" if missing_only else "zip_pack",
                 )
                 matched_chars.append(target_name)
-            else:
-                unmatched_files.append(base_name)
 
     return {
         "imported_count": len(matched_chars),
         "matched_characters": matched_chars,
         "unmatched_files": unmatched_files,
         "skipped_invalid": skipped_invalid,
+        "skipped_existing": skipped_existing,
         "status": list_cache_status(data_root),
     }
 

@@ -7,7 +7,8 @@ window.CafeUI = (() => {
   const actions = {mayor:"town",duties:"town",wage:"town",production:"town",buy_land:"town",pave:"town",relocate:"town", recruit:"town", settle:"town", construct:"town", expand:"town", assign:"town", transfer:"town", defer:"town", resume:"town",
     renovate:"town", next_day:"town", speed:"clock", skip_night:"clock", brew:"job", cancel_brew:"job", haul:"job", upgrade:"build", buy_machine:"build", undo_machine:"build", redo_machine:"build", hire:"employment", temp:"employment", helper:"employment"};
   Object.assign(actions,{priority:"town",advance:"town",shipment:"town",profile:"town",outing:"town",programme:"town"});
-  const villageOps = ["village","camp","fireside","tend","handover","assist","policy","release","rest","talk","answer","move_lot","park","rest_here","use_spot"];
+  const villageOps = ["village","camp","fireside","tend","handover","assist","policy","release","rest","talk","answer","move_lot","park","rest_here","use_spot","site_duty","work_duty"];
+  villageOps.push("field_action","gather_node","cargo","start_work","workshop");
   villageOps.forEach(op=>actions[op]="town");
   let realm = "", info, timer, busy = false, serial = 0, pending, polling = false;
   let previousPanels = null;
@@ -191,10 +192,46 @@ window.CafeUI = (() => {
       // Publish the lock before the network round trip, including the second
       // (resume clock) command when starting an activity while paused.
       if (info.mode === "town") update(info);
-      const res = await runAction("tycoon_"+(actions[op] || "business"), request.values, false);
+      const send=()=>runAction("tycoon_"+(actions[op] || "business"), request.values, false);
+      const start=info,work=start.development?.manual_step;
+      let res;
+      try{
+        res=await send();
+      }catch(err){
+        // The clock may finish a delivery between showing a prompt and E.
+        // Recheck the target on the server. Never retry a purchase.
+        const next=err.tycoon?.development,step=next?.manual_step;
+        if(err.code!=="stale_revision"||err.tycoon?.realm_id!==realm||request.values.realm_id!==realm)throw err;
+        const local=params?.room===state.windowSpaceId&&err.tycoon.outdoors;
+        const hand=local&&["field_action","gather_node"].includes(op)&&params.verb!=="buy";
+        const sameLoad=local&&["pack","heavy"].every(k=>
+          JSON.stringify(start.outdoors[k])===JSON.stringify(err.tycoon.outdoors[k]));
+        const startHere=sameLoad&&op==="start_work"&&!next.mayor&&
+          (params.target!=="build"||next.project.key===start.development.project.key);
+        const carry=sameLoad&&op==="cargo"&&(params.verb!=="pickup"||
+          JSON.stringify(start.outdoors.piles[params.target])===JSON.stringify(err.tycoon.outdoors.piles[params.target]));
+        const boost=op==="assist"&&params?.facility&&work?.kind==="work";
+        // Applying an absolute speed is safe after a delivery advances
+        // the revision. Respect a different speed selected in another tab.
+        const speed=op==="speed"&&start.clock.speed===err.tycoon.clock.speed;
+        if(!hand&&!startHere&&!carry&&!boost&&!speed)throw err;
+        update(err.tycoon);
+        if(boost&&(next.mayor!==params.facility||step?.kind!=="work"||step.target!==work.target||
+            step.label!==work.label||step.bed!==work.bed||step.resource!==work.resource||
+            next.project.key!==start.development.project.key)){
+          pending=null;
+          return false;
+        }
+        request.values.expected_revision=err.tycoon.revision;
+        res=await send();
+      }
       pending = null;
       update(res.tycoon);
       if(realm===request.values.realm_id)TownAudio.command(op,params,true);
+      // A furrow or an unfinished hit only changes the live town data.
+      // Request new street geometry when a tree falls or when piles move.
+      if(op==="field_action"||op==="gather_node"&&res.tycoon.outdoors.nodes[params.target]?.cut>0)
+        return realm===request.values.realm_id;
       if (["recruit","relocate"].includes(op) && realm === request.values.realm_id) await TownUI.roster(info, click, panel);
       if ([...villageOps,"renovate","mayor","production","duties","wage","buy_land","pave","settle","recruit","relocate","construct","expand","assign","transfer","next_day","buy_machine","upgrade","undo_machine","redo_machine","helper","skip_night","priority","advance","shipment","profile","outing","programme"].includes(op) && realm === request.values.realm_id)
         await runAction("get_world_snapshot", {space_id:state.windowSpaceId,street_only:!!info?.village&&!state.dockOpen});
@@ -406,6 +443,7 @@ window.CafeUI = (() => {
       const d=info.development,lot=d.project.lot;
       for(const [key,[x,y]] of Object.entries(d.nodes)) {
         if(info.village?.camp?.points?.[key]) continue;
+        if(info.outdoors?.yards[key])continue;
         if(key==="trade" && d.built.market || key==="depot" && d.built.warehouse) continue;
         list.push({kind:"worksite",key,x,y,yBottom:y+1});
       }

@@ -247,6 +247,9 @@ window.TownAudio=(()=>{
     if(!ok)return playCue("error",0);
     const chore={sow:"sow",soup:"cook",draw:"draw",water:"water",harvest:"crop"};
     const name={speed:params?.speed?"speed":"pause",next_day:"dawn",advance:"speed",shipment:"wood",
+      field_action:chore[params?.verb]||({fill:"draw",till:"sow",buy:"sale"})[params?.verb],
+      gather_node:params?.verb==="replant"?"sow":params?.sound==="stone"?"stone":"wood",
+      cargo:"pick",workshop:"repair",start_work:"pick",
       rest_here:params?.duration==="dawn"?"dawn":"paper",
       use_spot:({bucket:"draw",bundle:"wood",porridge:"cook",flowers:"water",lantern:"pick"})[params?.verb],
       camp:chore[params?.choice]||"pick",tend:chore[params?.chore],handover:"paper",assist:chore[params?.chore]||"repair",

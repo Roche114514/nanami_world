@@ -1245,7 +1245,11 @@ def normalize_custom_frames(raw: Any) -> dict[str, Any]:
     if not down:
         return {}
     out: dict[str, Any] = {"w": w, "h": h, "down": down}
-    for key in ("up", "right"):
+    if raw.get("outlined") is True:
+        out["outlined"] = True
+    if type(raw.get("walk_rows")) is int and 3 <= raw["walk_rows"] <= h//3:
+        out["walk_rows"] = raw["walk_rows"]
+    for key in ("up", "right", "left"):
         frame = _normalize_custom_frame(raw.get(key), w, h)
         if frame:
             out[key] = frame

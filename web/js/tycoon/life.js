@@ -20,15 +20,24 @@ window.TownLife=(()=>{
   let drawnRevision=-1;
   let noteTimer=0, serial=0, action="", lastStyle="", lastPose="", animation=0;
   let photo=null, streetZoom=null;
+  let dispatchAt=null, pick=null, handoff=null,dispatchPoint=null;
   root.innerHTML=`<div class="heads">
     <button class="clock brass" data-life="speed" title="调整时间与倍速" aria-label="调整时间与倍速">
       ${icon("sun")}<span class="day"><small></small><b></b></span><span class="time"></span><span class="pace" hidden></span></button>
     <div class="money"><button class="fund brass" data-life="open:money" title="查账">${icon("coin",16)}<b></b></button>
       <button class="burger brass" data-life="options" aria-label="游戏菜单" title="游戏菜单">☰</button></div></div>
     <div class="at" hidden></div>
+    <div class="work-tip" role="tooltip" hidden></div>
+    <aside hidden class="load-meter">
+      <button class="brass" data-life="bag">${icon("boxes",20)}<span></span><kbd>B</kbd></button>
+      <button class="brass" data-life="route:depot" title="指路去堆场或仓库"><kbd>H</kbd>交货指引</button>
+      <button class="brass" data-life="drop" title="在户外放下重物或背包物资"><kbd>G</kbd>放下</button>
+    </aside>
+    <div class="job-pins"></div>
     <div class="waypoint" hidden aria-hidden="true"><span>➤</span><b></b></div>
     <nav class="dock"><button class="mode brass" data-life="mode">${icon("map")}<span></span></button>
-      <div class="nearby"><button class="prompt pine" data-life="interact"><kbd>E</kbd><span></span></button>
+      <div class="nearby"><div hidden class="labor-detail"></div><button class="prompt pine" data-life="interact"><kbd>E</kbd><span></span></button>
+      <button hidden class="manage brass" data-life="manageHere" title="安排工作"><kbd>F</kbd><span>安排</span></button>
       <button hidden class="cycle brass" data-life="cycle" title="切换身边的互动目标" aria-label="切换互动目标"><kbd>Q</kbd><small></small></button></div>
       <button class="notes brass" data-life="open:today" title="镇长手帐 · J">${icon("book")}手帐</button></nav>
     <div class="resting" role="status" hidden></div>
@@ -46,7 +55,7 @@ window.TownLife=(()=>{
     const solo=start==="wilderness"&&!value;
     const [art,title,desc]=({
       wilderness:["portrait",story?"桥头的最后一袋麦子":"春天，从营地出发",story?
-        "太阳还没落山。锅里煮点什么，或是在河边种下第一畦麦子？":"从清晨自由探索。带上 6 份木材、2 份石料，挑一块地安家。"],
+        "太阳还没落山。锅里煮点什么，或是在河边种下第一畦麦子？":"帐篷旁有一小块田。走近按 E 翻土，按住 E 移动连作。初始有 6 木、2 石。"],
       settlement:["house","四位邻居，四种心愿","亲手开垦田地，或听听邻居们想做什么。屋子已备好。"],
       grown:["note","街灯亮起的地方","接手一座开张的小镇。有人想上台，有人想开店，也有人更喜欢在家种田。"]
     })[start];
@@ -144,10 +153,22 @@ window.TownLife=(()=>{
   }
 
   function sync(){
+    hideWorkTip();
+    if(menu!=="dispatch")dispatchAt=dispatchPoint=null;
+    if(menu!=="pick"&&pick){
+      const back=pick;
+      pick=null;
+      ui(".job-pins").replaceChildren();
+      if(back.realm===info?.realm_id){
+        const wrap=el("stage-wrap");
+        if(back.zoom!==state.zoom)setZoom(back.zoom,{manual:false});
+        wrap.scrollLeft=back.left;wrap.scrollTop=back.top;
+      }
+    }
     ui(".waypoint").hidden=true;
     ui(".heads").hidden=!!panel;
     ui(".heads").inert=!!(panel||chat);
-    ui(".dock").hidden=reading() && !menu;
+    ui(".dock").hidden=reading() && (!menu||menu==="dispatch"||menu==="pick");
     ui(".dialogue").hidden=!chat;
     ui(".veil").hidden=!panel;
     ui(".menu").hidden=!menu;
@@ -155,6 +176,7 @@ window.TownLife=(()=>{
     if(!chat)ui(".dialogue").innerHTML="";
     if(!panel)ui(".spread").innerHTML="";
     if(reading()){
+      TownLabor.stop();
       // Preserve moves already sent by the street. Dropping the queue here
       // can leave the mayor on the wrong side of a workbench after reading.
       keysHeld.length=0;
@@ -173,10 +195,14 @@ window.TownLife=(()=>{
   }
 
   function leave(){
+    TownLabor.reset();
+    hideWorkTip();
+    dispatchPoint=null;
     clearTimeout(noteTimer);
     cancelAnimationFrame(animation);
     serial++;
-    info=photo=streetZoom=resting=point=null;
+    info=photo=streetZoom=resting=point=pick=dispatchAt=handoff=null;
+    ui(".job-pins").replaceChildren();
     ui(".resting").hidden=true;
     panel=menu=chat=who=lastStyle=lastPose=action="";
     root.hidden=true;
@@ -191,8 +217,10 @@ window.TownLife=(()=>{
     if(enter)leave();
     const before=info;
     info=next;busy=locked;
+    if(next.outdoors)TownLabor.bagHud(root,next);
     const {clock,village:v,today,accounts}=info;
     const c=v.camp,m=clock.minute%1440,night=m<360||m>=1080;
+    if((menu==="dispatch"||menu==="pick")&&before?.development.project.key!==info.development.project.key)close();
     if(enter){
       root.hidden=false;
       el("world-window").classList.add("willow-mode");
@@ -216,17 +244,27 @@ window.TownLife=(()=>{
     pace.hidden=clock.speed===1||reading();
     pace.textContent=clock.speed?clock.speed+"×":"已暂停";
     const prev=before?.village.camp.task;
+    const last=before?.development.manual_step;
+    if(last&&!info.development.mayor&&last.kind==="return"&&info.development.activity==="交接完毕"){
+      handoff={job:before.development.mayor,room:state.windowSpaceId,until:performance.now()+1200};
+    }
     if(prev?.key && !c.task?.key){
       const entry=c.log.at(-1);
-      if(!reading()&&!modal()&&!ValleyPlan.active()&&["soup","sow","harvest","water"].includes(prev.key) &&
+      if(!info.development.manual_step&&!reading()&&!modal()&&!ValleyPlan.active()&&["soup","sow","harvest","water"].includes(prev.key) &&
           state.windowSpaceId===info.realm_id && state.uiMode==="roam"){
         result(entry.text,prev.actor,prev.key);
       }else if(!reading())hint(entry.text,5200);
+    }else if(before?.development.manual_step && !info.development.mayor && !reading() &&
+             before.development.mayor!=="build"){
+      const step=before.development.manual_step,d=info.development;
+      hint(step.done&&d.activity==="交接完毕"?step.done:d.activity,3600);
     }else if(before && !reading() && !busy){
       const prevDay=before.today.day;
       if(today.day>prevDay && m>=360 && m<660)hint("早安，"+name+"。今天的便笺已经夹进手帐。",4500);
       else if(before.development.project.key&&!info.development.project.key)
         hint(info.development.plans[before.development.project.key].name+"完工了。",4200);
+      else if(before.development.ready>0&&info.development.ready===0&&info.development.crop)
+        hint("麦子熟了。到麦田按 E 收割，按 F 请镇民接手。",4400);
       else if(c.sunset&&!before.village.camp.sunset&&clock.minute<1320)
         hint("营火暖起来了。手帐里多了一页晚间小记。",4500);
       else if(clock.minute%1440>=1080&&before.clock.minute%1440<1080)
@@ -256,6 +294,44 @@ window.TownLife=(()=>{
     prompt.querySelector("span").textContent=title;
     prompt.querySelector("kbd").hidden=!e;
   }
+  function contextButton(detail="",canManage=false){
+    const note=ui(".labor-detail"),button=ui(".manage");
+    if(note.textContent!==detail)note.textContent=detail;
+    note.hidden=!detail;
+    button.hidden=!canManage;
+  }
+  function workSpot(spot,room,job=info.development.mayor){
+    return spot==="depot"||spot==="scaffold"&&job==="build"||spot===job||
+      spot==="station"&&(room==="warehouse"||room===job)||
+      spot==="meal"&&job==="kitchen"&&room==="kitchen";
+  }
+  function workPrompt(prompt){
+    const d=info.development,step=d.manual_step;
+    if(state.uiMode!=="roam")return null;
+    const room=state.snap.street_view?.rooms[state.windowSpaceId]?.kind;
+    // E may land a frame after the simulation has already accepted the load.
+    if(!step){
+      if(!d.mayor&&handoff?.room===state.windowSpaceId&&performance.now()<handoff.until&&
+          workSpot(prompt?.use,room,handoff.job))return ["done","交接完毕",false];
+      return null;
+    }
+    const own=workSpot(prompt?.use,room)||TownLabor.jobFor(prompt)===d.mayor;
+    if(prompt&&!own&&state.roamChoice===prompt.target_id&&TownLabor.jobFor(prompt)!==d.mayor)return null;
+    const me=ROAM_POS.active&&ROAM_POS.sid===state.windowSpaceId?ROAM_POS:state.snap.actors.find(a=>a.is_player);
+    const near=me&&d.target?.space_id===state.windowSpaceId&&
+      entityFootprintDistance(d.target,me.gx??me.x,me.gy??me.y)<=1;
+    if(!own&&!near&&prompt&&!TownLabor.jobFor(prompt))return null;
+    if(near&&step.kind==="work"&&["start","cook","make"].includes(d.tasks[d.player]?.phase)){
+      if(d.mayor==="build"){
+        const p=d.project;
+        return ["boost","加快施工 · "+p.progress+"/"+d.plans[p.key].work];
+      }
+      return ["boost","加快"+step.label+" · "+step.spent+"/"+step.duration];
+    }
+    const line=near&&["load","carry","return"].includes(step.kind)?
+      (step.kind==="carry"?"正在卸料":step.kind==="return"?"正在交接":"正在取料"):step.text;
+    return ["worksite:"+d.mayor,line,false];
+  }
   function compass(snap,player,enabled){
     const tag=ui(".waypoint"),point=enabled&&player&&WillowArt.target(snap,info);
     if(!point){tag.hidden=true;return;}
@@ -277,11 +353,12 @@ window.TownLife=(()=>{
     if(!info||info.realm_id!==snap.tycoon?.realm_id||root.hidden)return;
     const roam=state.uiMode==="roam",planning=ValleyPlan.active(),a=ui(".at");
     const inspect=!roam&&!el("vp-tools").hidden&&!!el("vp-tools").querySelector(".vp-name");
-    const style=[roam,planning,inspect].join();
+    const style=[roam,planning,inspect,state.windowSpaceId].join();
     if(lastStyle!==style){
       lastStyle=style;
       root.classList.toggle("planning",planning);
       root.classList.toggle("inspecting",inspect);
+      root.classList.toggle("can-drop",roam&&state.windowSpaceId===info.realm_id);
       ui(".mode span").textContent=roam?"俯瞰":"漫游";
       WillowArt.icon(ui(".mode canvas"),roam?"map":"boots");
     }
@@ -289,7 +366,7 @@ window.TownLife=(()=>{
     const v=info.village, c=v.camp, d=info.development;
     const player=list.find(x=>x.act?.is_player), task=c.task?.key;
     const coord=player?.st;
-    compass(snap,coord,roam&&(c.task?.manual||d.manual));
+    compass(snap,coord,roam&&(c.task?.manual||d.manual||TownLabor.goal()));
     const outside=state.windowSpaceId===info.realm_id;
     const closeTo=(point,max=1.65)=>point&&coord&&outside&&
       Math.max(Math.abs(coord.cx-point[0]),Math.abs(coord.cy-point[1]))<max;
@@ -319,14 +396,23 @@ window.TownLife=(()=>{
       }
     }else a.hidden=true;
     if(!roam){
-      if(d.project.key)hudButton("open:work",d.plans[d.project.key].name+" · 施工 "+d.project.progress+"/"+d.plans[d.project.key].work,false);
+      contextButton();
+      if(d.project.key)hudButton("worksite",d.plans[d.project.key].name+" · 施工 "+d.project.progress+"/"+d.plans[d.project.key].work,false);
       else hudButton("open:build","规划小镇",false);
       return;
     }
     const prompt=state.playerPrompt;
     const ordinary=prompt?.kind && prompt?.label;
+    const local=TownLabor.describe(prompt);
+    const regrowing=prompt?.use==="resource"&&!!info.outdoors?.nodes[prompt.target_id]?.due;
+    contextButton(local?.detail||"",!!local&&!regrowing&&(!!local.job||local.op==="depot"||prompt.use==="depot")||
+        !!d.manual_step||prompt?.kind==="actor"&&!!info.residents[prompt.target_id]);
     const door=prompt?.kind==="portal" || prompt?.kind==="entity"&&state.snap?.entities.some(e=>e.entity_id===prompt.target_id&&e.traits?.portal);
-    if(door || ordinary&&state.roamChoice===prompt.target_id)return hudButton("native",prompt.label);
+    if(door)return hudButton("native",prompt.label);
+    const work=workPrompt(prompt);
+    if(work)return hudButton(...work);
+    if(local)return hudButton("direct",local.label,!!local.op);
+    if(ordinary&&state.roamChoice===prompt.target_id)return hudButton("native",prompt.label);
     // A nearby chore may replace its own prompt, never an unrelated object
     // or person. The reminder from farther away is only a fallback.
     const workTarget=d.manual&&["station","scaffold","depot","wood","stone","trade"].includes(prompt?.use);
@@ -352,7 +438,7 @@ window.TownLife=(()=>{
       return hudButton("tend",v.chores[v.next_chore][2]);
     if(ordinary)return hudButton("native",prompt.label);
     if(d.mayor||d.tasks[d.player])return hudButton("open:work",d.activity||"查看工作",false);
-    if(d.project.key)return hudButton("open:work",d.plans[d.project.key].name+" · 施工 "+d.project.progress+"/"+d.plans[d.project.key].work,false);
+    if(d.project.key)return hudButton("worksite",d.plans[d.project.key].name+" · 施工 "+d.project.progress+"/"+d.plans[d.project.key].work,false);
     hudButton("","");
   }
 
@@ -367,6 +453,8 @@ window.TownLife=(()=>{
     const {village:v,development:d}=info,c=v.camp;
     const key=item.use,sid=state.windowSpaceId;
     const room=state.snap.street_view.rooms[sid];
+    // A native interaction may have been sent just before an automatic hand-off.
+    if(d.manual_step&&workSpot(key,room?.kind))return hint(d.manual_step.text);
     point={...item,room:sid,realm:info.realm_id};
     const say=(text,actions="",art="book",extra="")=>{
       dialog("",text,actions||answer("close","","知道了"),extra,false,false,item.name,art);
@@ -399,29 +487,31 @@ window.TownLife=(()=>{
     }
     if(key==="book"||key==="post")return open("today");
     if(key==="money")return open("money");
-    if(key==="depot")return open("work");
+    if(key==="depot"||key==="station"&&room.kind==="warehouse")
+      return say("木材 "+d.stock.wood+"　石料 "+d.stock.stone+"　小麦 "+d.stock.grain+"　热饭 "+d.stock.meal,
+        answer("close","","收起")+answer("open:work","book","生产手帐","",true),"boxes");
     if(key==="cart"||key==="trade")return open("work","trade");
-    if(key==="scaffold")return open("work","build");
+    if(key==="scaffold")return dispatchMenu();
     if(key==="station"){
       if(["studio","hall"].includes(room.kind))return CafeUI.manage("arts");
-      if(room.kind==="warehouse")return open("work");
       return place(room.kind);
     }
+    if(key==="meal"&&room?.kind==="kitchen"&&item.target_id===room.slots.station)return place("kitchen");
     if(key==="meal")return say("今天还有 "+d.stock.meal+" 份热饭、"+d.stock.bread+" 份面包。"+
         (d.built.kitchen?"灶上两份小麦能做四份热饭。":"有了食堂就能做热饭了。"),
-        answer("open:work:kitchen","soup","查看厨房")+answer("close","","放下菜单","",true),"soup");
+        answer(d.built.kitchen?"worksite:kitchen":"open:build:kitchen","soup","查看厨房")+answer("close","","放下菜单","",true),"soup");
     if(key==="boxes"){
       if(c.notebook)return queueMicrotask(()=>void openInventoryPanel());
       return say("行李底下压着一本薄薄的小记。封皮上有一片干透的柳叶，后面还留了好多空白。可以随身带着，也能收在帐篷的抽屉里。",
         answer("local:book","book","带上《河畔小记》","放进随身行囊")+answer("bag","","清点行囊","先放回原处",true));
     }
-    if(key==="wood"||key==="stone")return open("work",key);
+    if(key==="wood"||key==="stone")return place(key);
     if(key==="lumber"){
-      if(!c.points)return open("work","wood");
+      if(!c.points)return place("wood");
       const available=c.firewood_day!==info.today.day;
       return say("屋檐下的柴垛挡得住雨。库里还有 "+d.stock.wood+" 份木材。"+
         (available?"捆一捆晒干的木头，可以收进仓库。":"今天的干柴已经收好了。"),
-        (available?answer("local:bundle","lumber","收一捆干柴","木材 +1"):"")+answer("open:work:wood","book","查看林场","",true),"lumber");
+        (available?answer("local:bundle","lumber","收一捆干柴","木材 +1"):"")+answer("worksite:wood","lumber","查看林场","",true),"lumber");
     }
     if(key==="well"){
       if(v.next_chore==="draw")return tend();
@@ -684,6 +774,7 @@ window.TownLife=(()=>{
     if(menu===kind)return close();
     menu=kind;chat=panel="";
     const speed=kind==="speed",box=ui(".menu");
+    box.removeAttribute("style");
     box.className="menu parch "+kind;
     const bgm=el("btn-town-bgm").getAttribute("aria-pressed")!=="false";
     box.innerHTML=speed?[0,1,3,8].map(n=>minor("rate:"+n,n?n+"×":"暂停",n===info.clock.speed)).join("")+
@@ -707,14 +798,234 @@ window.TownLife=(()=>{
   }
   function built(key){
     if(!info)return;
-    const d=info.development,plan=d.plans[key];
-    const auto=info.village.autonomy&&Object.keys(info.residents).some(id=>!info.village.fixed.includes(id));
-    hint(plan.name+"已选址。"+(auto?"居民会备料施工，也可以亲自帮忙。":"去手帐的生产页安排施工吧。"),5200);
+    hint(info.development.plans[key].name+"已选址。点工地安排人手，或亲自施工。",5200);
+  }
+  const headshot=id=>`<canvas data-art="portrait" data-resident="${esc(id)}" width="48" height="48"></canvas>`;
+  function positionMenu(){
+    const box=ui(".menu"),rect=root.getBoundingClientRect(),at=dispatchAt;
+    const x=at?at.x-rect.left:rect.width/2,y=at?at.y-rect.top:rect.height-66;
+    const left=Math.max(8,Math.min(rect.width-box.offsetWidth-8,x-box.offsetWidth/2));
+    const above=y-box.offsetHeight-44;
+    const top=above>=8?above:Math.max(8,Math.min(rect.height-box.offsetHeight-13,y+24));
+    box.style.left=Math.round(left)+"px";
+    box.style.top=Math.round(top)+"px";
+  }
+  const workArt={build:"hammer",wood:"lumber",stone:"rock",farm:"wheat",kitchen:"soup",garden:"wheat",
+    mill:"wheat",bakery:"bread",sawmill:"lumber",furniture:"bench",haul:"boxes",depot:"boxes"};
+  const workName=job=>({wood:"林场",stone:"采石场",garden:"营地小田",haul:"物资搬运",depot:"物资堆场"})[job]||
+    info.development.plans[job==="build"?info.development.project.key:job]?.name;
+  const workLabel=job=>job==="farm"?(info.development.workplaces.farm?.label||"照料麦田"):info.village.work[job];
+  function dispatch(job,p,at){
+    dispatchPoint=p||null;
+    if(job==="resident")dispatchMenu(p.target_id,false,at);
+    else dispatchMenu("",false,at,job);
+    return true;
+  }
+  const dutyKey=(id,job,cancel=false)=>(cancel?"uninvite:":"invite:")+id+(job==="build"?"":":"+job);
+  function dispatchMenu(id="",roster=false,at=null,job="build"){
+    const d=info.development,p=d.project,plan=d.plans[p.key],r=info.residents[id];
+    const build=job==="build",work=TownLabor.stepFor(job,dispatchPoint);
+    const label=job==="farm"&&dispatchPoint?.bed?"照料麦田":workLabel(job);
+    const placeName=job==="farm"&&dispatchPoint?.bed?(dispatchPoint.bed==="south"?"农舍南畦":"农舍北畦"):workName(job);
+    const o=info.outdoors,depot=job==="depot";
+    if(!r&&!depot&&!(build?plan:work))return hint("这里暂时没有可安排的工作。");
+    const box=ui(".menu"),workers=d.site_workers;
+    const focus=TownLabor.focusOf(dispatchPoint);
+    const belongs=aid=>!focus||o.focus[aid]===focus;
+    const crew=Object.keys(workers).filter(aid=>workers[aid].job===job&&belongs(aid));
+    const blocked=work?.kind==="wait"?work.text:"";
+    const unavailable=w=>w.block||(w.job&&w.job!==job?"已委派"+workLabel(w.job):blocked);
+    if(at||menu!=="dispatch")dispatchAt=at;
+    const line=(key,art,title,note="",disabled=false)=>`<button class="order" data-life="${esc(key)}" ${disabled?"disabled":""}>
+      ${art}<span>${esc(title)}${note?"<small>"+esc(note)+"</small>":""}</span></button>`;
+    const person=aid=>{
+      const w=workers[aid],n=info.residents[aid].name;
+      const reason=unavailable(w);
+      if(w.job===job&&!belongs(aid))return line("",headshot(aid),n+"正在别处工作",w.status,true);
+      return w.job===job?line(dutyKey(aid,job,true),headshot(aid),"取消"+n+"的委派",w.status):
+        line(dutyKey(aid,job),headshot(aid),"请"+n+"来"+label,reason||w.status,!!reason);
+    };
+    const title=r?r.name:roster?"安排"+label+" · "+placeName:placeName;
+    let details="",rows="",extras="";
+    if(r){
+      const w=workers[id];
+      details=w.job?workName(w.job)+" · "+w.status:r.activity;
+      if(w.job)rows+=line(dutyKey(id,w.job,true),icon(workArt[w.job]),"取消"+workLabel(w.job)+"委派","恢复原安排");
+      else{
+        if(plan)rows+=line("choose:"+id,icon("hammer"),"安排施工",w.block||plan.name+" · "+w.status,!!w.block);
+        rows+=line("jobs:"+id,icon("map"),"安排工作",w.block||Object.keys(d.workplaces).map(workLabel).join(" · "),!!w.block);
+      }
+      rows+=line("speak:"+id,icon("flower"),"说说话");
+      extras=minor("open:people:"+id,"镇民手帐")+minor("profile:"+id,"个人档案");
+    }else if(depot){
+      details="按 B 查看背包 · 每类可存 "+d.capacity+" 份";
+      rows='<div class="stock">'+Object.keys(d.stock).map(k=>esc(d.goods[k])+" "+d.stock[k]).join("　")+'</div>';
+      if(Object.keys(o.pack).length||o.heavy.item)rows+=line("unload:depot",icon("boxes"),"交给仓库");
+      if(Object.keys(o.piles).length)rows+=line("worksite:haul",icon("truck"),"安排搬运","待搬 "+Object.keys(o.piles).length+" 堆");
+      extras=minor("open:work","生产手帐");
+    }else if(roster){
+      details=build?"仅限本工程，完工后恢复原安排":"只做一次，完成后恢复原安排";
+      rows=Object.keys(info.residents).map(person).join("");
+      extras=minor("worksite:"+job,"返回"+placeName);
+    }else{
+      const residents=Object.keys(info.residents),available=residents.filter(aid=>!unavailable(workers[aid])&&(!workers[aid].job||belongs(aid)));
+      const people=available.length===1&&!crew.length?available:residents;
+      const active=d.mayor===job;
+      const station=!build&&(d.recipes[job]||job==="kitchen")&&TownLabor.jobFor(dispatchPoint)===job
+        ?TownLabor.describe(dispatchPoint):null;
+      const local=station?.op==="start_work";
+      let route;
+      if(build){
+        details="施工 "+p.progress+" / "+plan.work;
+        const ready=p.delivered.wood===plan.wood&&p.delivered.stone===plan.stone;
+        rows=`<div class="stock">${ready?"材料已齐":"已送达"}　木材 ${p.delivered.wood}/${plan.wood}　石料 ${p.delivered.stone}/${plan.stone}</div>`;
+        route=ready?"去门前施工":"到点自动取料、卸料";
+      }else{
+        const recipe=d.recipes[job],bed=o?.beds[dispatchPoint?.bed||job];
+        const item=recipe?.[2]||({farm:"grain",garden:"grain",kitchen:"meal",haul:work.item})[job]||job;
+        details=job==="haul"?"待搬 "+Object.keys(o.piles).length+" 堆":d.goods[item]+"库存 "+d.stock[item]+" / "+d.capacity;
+        if(bed)details="已播 "+bed.cells.filter(c=>["sown","wet"].includes(c.stage)).length+" / "+bed.cells.length+
+          "　成熟 "+bed.cells.filter(c=>c.ripe&&c.ripe<=info.clock.minute).length+" 格";
+        route=recipe?"取料 → 加工 → 交货":job==="kitchen"?"取麦 → 灶台 → 出餐台":bed?"接着照料这一畦":
+          label+"后送到"+(d.built.warehouse?"仓库":"堆场");
+        const batch=recipe?d.goods[recipe[0]]+" ×"+recipe[1]+" → "+d.goods[recipe[2]]+" ×"+recipe[3]:
+          job==="kitchen"?"小麦 ×2 → 热饭 ×4":bed?"按整畦接手":d.goods[item]+" ×"+work.quantity;
+        const notice=blocked&&station&&work.short?"镇民取料 · 仓库"+blocked:blocked;
+        rows='<div class="stock">'+esc(active?(d.manual_step?.text||d.activity):notice||"只做一次 · "+batch)+'</div>';
+      }
+      if(people.length===1&&crew.length){
+        const aid=crew[0];
+        rows+='<div class="helper">'+headshot(aid)+'<span>'+esc(info.residents[aid].name)+
+          '<small>'+esc(workers[aid].status)+'</small></span>'+minor(dutyKey(aid,job,true),"取消委派")+'</div>';
+      }else if(people.length===1&&!blocked)rows+=person(people[0]);
+      else if(people.length&&(!blocked||crew.length)){
+        rows+=line("crew:"+job,icon("portrait",48),"安排"+label+"人手",crew.length?"已委派 "+crew.length+" 人":"选择一位镇民");
+        for(const aid of crew)rows+='<div class="stock">'+esc(info.residents[aid].name+" · "+workers[aid].status)+'</div>';
+      }
+      if(active)rows+=line("stop",icon("boots"),"结束我的"+label);
+      else if(local)rows+=line("operate",icon(workArt[job]),station.label,station.detail);
+      else if(station?.op==="guide")rows+=line("route:"+station.params.key,icon("map"),station.label,station.detail);
+      else if(!blocked)rows+=line("labor:"+job,icon(workArt[job]),(crew.length?"我也来":"我来")+label,route);
+      else if(job==="kitchen"&&d.stock.grain<2)rows+=d.built.farm?
+        line("worksite:farm",icon("wheat"),"去看麦田"):line("open:build:farm",icon("wheat"),"查看麦田农舍图纸");
+      if(job==="haul"&&dispatchPoint?.use==="pile"&&o.piles[dispatchPoint.target_id]&&!o.piles[dispatchPoint.target_id].collect)
+        rows+=line("collect",icon("truck"),"标记为待搬","有空的镇民会自动来取");
+      if(o?.yards[job]&&dispatchPoint?.use===job&&(o.pack[job]||o.heavy.item===job))
+        rows+=line("unload:"+job,icon("boxes"),"卸到中转场","留给镇民接运");
+      extras=(!active&&!blocked?minor("auto:"+job,job==="farm"&&!d.crop?"自动种到收麦":"自动前往"):"")+minor("open:work:"+job,"生产手帐");
+      if(state.uiMode==="play"&&state.windowSpaceId===info.realm_id&&d.built[job])
+        extras+=minor("inspect:"+job,"查看室内");
+    }
+    if(o&&!r&&!roster&&(depot||o.yards[job]&&dispatchPoint?.use===job)){
+      const cost=k=>Object.entries(o.costs[k]).map(([item,n])=>d.goods[item]+" ×"+n).join("　");
+      if(o.yards[job]?.level===1)rows+=line("craft:"+job,icon("hammer"),"扩建"+placeName,cost("yard")+" · 集中转运");
+      if(!o.cart)rows+=line("craft:cart",icon("truck"),"制作手推车",cost("cart")+" · 负重 32");
+      if(o.tools===1)rows+=line("craft:tools",icon("hammer"),"改良工具",cost("tools")+" · 一次三格");
+    }
+    serial++;chat=panel="";menu="dispatch";
+    box.className="menu parch dispatch";
+    box.removeAttribute("style");
+    box.innerHTML=exit+`<div class="order-head">${r?headshot(id):icon(workArt[job])}<span><b>${esc(title)}</b>
+      <small>${esc(details)}</small></span></div>${rows}<div class="extras">${extras}</div>`;
+    const main=box.querySelector('.order:not(:disabled):not([data-life^="uninvite:"]):not([data-life="stop"])');
+    main?.classList.add("pine");
+    paint(box);sync();positionMenu();
+    (main||box.querySelector(".exit")).focus({preventScroll:true});
+  }
+  function positionWorkPins(){
+    if(!pick?.field||state.windowSpaceId!==info.realm_id)return;
+    const area=root.getBoundingClientRect(),stage=wrap.getBoundingClientRect();
+    const menuBox=ui(".menu").getBoundingClientRect();
+    for(const pin of ui(".job-pins").children){
+      const p=canvasScrollPoint(el("world-canvas"),state.snap.space,+pin.dataset.x,+pin.dataset.y);
+      const x=p.x+stage.left-area.left-wrap.scrollLeft,y=p.y+stage.top-area.top-wrap.scrollTop;
+      const behind=y>menuBox.top-area.top&&x+48>menuBox.left-area.left&&x-48<menuBox.right-area.left;
+      pin.hidden=x<39||x>area.width-39||y<49||y>area.height||behind;
+      pin.style.left=Math.round(x)+"px";
+      pin.style.top=Math.round(y)+"px";
+    }
+  }
+  function chooseSite(id,field=false){
+    const d=info.development,p=d.project,lot=p.lot;
+    if((!field&&!lot)||!info.residents[id])return close();
+    const name=info.residents[id].name,box=ui(".menu");
+    const street=state.windowSpaceId===info.realm_id;
+    pick={id,field,realm:info.realm_id,left:wrap.scrollLeft,top:wrap.scrollTop,zoom:state.zoom};
+    menu="pick";panel=chat="";
+    box.className="menu parch pick"+(field?" field-pick":"");
+    box.removeAttribute("style");
+    if(field){
+      const jobs=Object.entries(d.workplaces);
+      box.innerHTML=`<b>${esc(name)} · 选择地点，只做一次</b>`+minor("close","取消")+
+        jobs.map(([job,s])=>answer(dutyKey(id,job),workArt[job],workName(job),
+          s.kind==="wait"?s.text:workLabel(job))).join("");
+      box.querySelectorAll(".answer").forEach((button,i)=>button.disabled=jobs[i][1].kind==="wait");
+      const missing=["farm","kitchen"].filter(job=>!d.workplaces[job]);
+      if(missing.length)box.insertAdjacentHTML("beforeend","<p>建好"+esc(missing.map(workName).join("、"))+"后可再安排"+
+        missing.map(job=>job==="farm"?"种麦":"做饭").join("、")+"。</p>");
+    }else{
+      box.innerHTML=`<b>${esc(name)} · ${street?"点工地安排施工":"选择施工地点"}</b>`+
+        answer("invite:"+id,"hammer",d.plans[p.key].name,"完工后恢复原安排")+minor("close","取消");
+    }
+    paint(box);sync();
+    if(street&&field){
+      const lots=TownRooms.map(state.snap).lots;
+      const pins=ui(".job-pins");
+      const points=Object.keys(d.workplaces).flatMap(job=>{
+        const b=lots.get(d.built[job]?.space_id);
+        const spot=d.workplaces[job].spot;
+        const point=b?[b.x+(b.w-1)/2,b.y+(b.h-1)/2]:d.nodes[job]||(spot&&[spot.x,spot.y]);
+        if(!point)return [];
+        const [x,y]=point;
+        const pin=document.createElement("button");
+        pin.className="tag";
+        Object.assign(pin.dataset,{x,y,life:dutyKey(id,job)});
+        pin.textContent=workName(job);
+        pin.disabled=d.workplaces[job].kind==="wait";
+        pin.tabIndex=-1;
+        pins.appendChild(pin);
+        return b?[[b.x,b.y],[b.x+b.w-1,b.y+b.h-1]]:[point];
+      });
+      const xs=points.map(a=>a[0]),ys=points.map(a=>a[1]);
+      const x=Math.min(...xs),y=Math.min(...ys),w=Math.max(...xs)-x,h=Math.max(...ys)-y;
+      const side=root.clientWidth>=950?box.offsetWidth+44:0,pad=side?32:box.offsetHeight+28;
+      setZoom(Math.min(state.zoom,(wrap.clientWidth-32-side)/((w+4)*TILE),
+        Math.max(100,wrap.clientHeight-pad-68)/((h+5)*TILE)),{manual:false});
+      scrollToCell(x+w/2+side/(2*state.zoom*TILE),y+h/2+(pad-68)/(2*state.zoom*TILE),false);
+      positionWorkPins();
+    }else if(street)scrollToCell(lot.ext_x+(lot.ext_w-1)/2,lot.ext_y+(lot.ext_h-1)/2+1,false);
+    (box.querySelector(".answer:not(:disabled)")||box.querySelector(".minor")).focus({preventScroll:true});
+  }
+  async function invite(id,enabled,job="build"){
+    const d=info.development,key=job==="build"?d.project.key:job,worker=info.residents[id];
+    if(!key||!worker)return close();
+    const title=workName(job);
+    const focus=enabled&&TownLabor.jobFor(dispatchPoint)===job?TownLabor.focusOf(dispatchPoint):"";
+    if(!await CafeUI.command(job==="build"?"site_duty":"work_duty",{resident:id,facility:key,enabled,focus}))return;
+    const status=info.development.site_workers?.[id]?.status;
+    close();
+    hint(enabled?worker.name+" → "+title+" · "+status+(info.clock.speed?"":" · 时间已暂停"):
+      "已取消"+worker.name+"的"+workLabel(job)+"委派。",4400);
+  }
+  function workInteract(prompt){
+    if(!info||prompt?.kind==="portal"||
+        prompt?.kind==="entity"&&state.snap.entities.some(e=>e.entity_id===prompt.target_id&&e.traits?.portal))return false;
+    const cue=workPrompt(prompt);
+    if(!cue){
+      const local=TownLabor.describe(prompt);
+      if(!local)return false;
+      TownLabor.press(local,false);
+      return true;
+    }
+    if(cue[0]==="boost")void doAction("boost");
+    else hudButton(...cue);
+    return true;
   }
   function place(key){
     if(!info)return;
     if(key==="home"||key.startsWith("hut"))return open("people");
-    if(info.development.recipes[key]||key==="farm"||key==="kitchen")return open("work",key);
+    if(info.development.workplaces?.[key])return dispatchMenu("",false,null,key);
+    if(info.development.recipes[key])return open("work",key);
     if(key==="warehouse"||key==="market")return open("work","trade");
     if(key==="studio"||key==="hall")return open("build",key);
     CafeUI.manage(key);
@@ -726,10 +1037,27 @@ window.TownLife=(()=>{
     if(cmd==="cycle"){cycleRoamPrompt();return;}
     if(cmd==="local")return useSpot(id);
     if(cmd==="bag"){close();return openInventoryPanel();}
+    if(cmd==="drop")return TownLabor.drop();
+    if(cmd==="operate"){
+      const point=dispatchPoint;
+      close();
+      return TownLabor.walkTo(point);
+    }
+    if(cmd==="route"){
+      close();
+      if(state.uiMode!=="roam")setUiMode("roam");
+      return TownLabor.guide(id);
+    }
     if(cmd==="repose")return repose(id);
     if(cmd==="close")return close();
     if(cmd==="interact")return doAction(action);
+    if(cmd==="direct")return TownLabor.press(TownLabor.describe(state.playerPrompt),false);
+    if(cmd==="manageHere")return TownLabor.manage(state.playerPrompt);
+    if(cmd==="done")return;
     if(cmd==="native")return el("btn-roam-interact").click();
+    if(cmd==="worksite"||cmd==="crew")return dispatchMenu("",cmd==="crew",null,id);
+    if(cmd==="choose"||cmd==="jobs")return chooseSite(id,cmd==="jobs");
+    if(cmd==="inspect"){close();return TownRooms.control("inspect",info.development.built[id].space_id);}
     if(cmd==="open")return open(id,key);
     if(cmd==="options"||cmd==="speed")return pop(cmd);
     if(cmd==="button"){close();el(id)?.click();return;}
@@ -743,6 +1071,22 @@ window.TownLife=(()=>{
     if(cmd==="quick")return send(id);
     if(busy)return;
     const call=CafeUI.command;
+    if(cmd==="invite"||cmd==="uninvite")return invite(id,cmd==="invite",key);
+    if(["craft","collect","unload"].includes(cmd)){
+      const verb=cmd==="collect"?"collect":id==="depot"?"deposit":"unload";
+      const target=cmd==="collect"?dispatchPoint?.target_id:id;
+      if(await call(cmd==="craft"?"workshop":"cargo",{room:state.windowSpaceId,target,verb})){
+        close();hint(info.development.history.at(-1)?.text,4400);
+      }
+      return;
+    }
+    if(cmd==="boost"){
+      const job=info.development.mayor,room=state.windowSpaceId;
+      while(roamSyncInFlight)await roamSyncInFlight;
+      if(busy||!info||info.development.mayor!==job||state.windowSpaceId!==room||
+          info.village.assisted===info.clock.minute||workPrompt(state.playerPrompt)?.[0]!=="boost")return;
+      return call("assist",{facility:job});
+    }
     if(cmd==="promise"){
       if(await call("fireside",{yes:id==="yes"})){
         close();
@@ -791,7 +1135,8 @@ window.TownLife=(()=>{
       hint(info.village.camp.task.manual?"用 WASD 走到金色箭头旁，按 E 加快进度。":"走到工作点旁，按 E 搭把手。");
       return;
     }
-    return TownLedger.act(info,value,{open,close,hint,speak,call,ui,changeMode});
+    const focus=menu==="dispatch"&&TownLabor.jobFor(dispatchPoint)===id?TownLabor.focusOf(dispatchPoint):"";
+    return TownLedger.act(info,value,{open,close,hint,speak,call,ui,changeMode,focus});
   }
   root.addEventListener("click",e=>{
     const b=e.target.closest("button[data-life]");
@@ -804,14 +1149,25 @@ window.TownLife=(()=>{
     void send(e.target.querySelector("[type=text]").value);
   });
   document.addEventListener("pointerdown",e=>{
+    if(menu==="pick"&&(e.target===el("world-canvas")||e.target.closest("#willow-bend .job-pins")))return;
     if(menu && !e.target.closest("#willow-bend .menu,#willow-bend .heads"))close();
   },true);
   window.addEventListener("keydown",e=>{
+    hideWorkTip();
     if(!info||state.view!=="world"||modal()||ValleyPlan.active()||e.ctrlKey||e.metaKey||e.altKey||e.isComposing)return;
     const key=e.key.toLowerCase();
     const field=e.target.closest?.("input,select,textarea,[contenteditable=true]");
     if(reading()){
       if(resting){e.preventDefault();e.stopImmediatePropagation();return;}
+      if(["dispatch","pick"].includes(menu)&&["e","q","arrowup","arrowdown"].includes(key)){
+        e.preventDefault();e.stopImmediatePropagation();
+        const items=[...ui(".menu").querySelectorAll("button:not(:disabled):not(.exit)")];
+        if(e.repeat||!items.length)return;
+        const i=items.indexOf(document.activeElement);
+        if(key==="e")items[i]?.click();
+        else items[(i+items.length+(key==="arrowup"?-1:1))%items.length].focus();
+        return;
+      }
       if(chat&&!field&&chat!=="ask"){
         const box=ui(".dialogue"),choices=[...box.querySelectorAll(".answer:not(:disabled)")];
         const here=box.contains(document.activeElement)?document.activeElement.closest("button"):null;
@@ -833,6 +1189,23 @@ window.TownLife=(()=>{
       return;
     }
     if(field || state.dockOpen)return;
+    if(info.outdoors&&state.uiMode==="roam"){
+      if(key==="escape"&&TownLabor.interrupt()){e.preventDefault();e.stopImmediatePropagation();return;}
+      const hot=key==="e"||e.code==="KeyE"||e.code==="Space";
+      if(hot)refreshLocalRoamPrompt();
+      const a=hot&&TownLabor.describe(state.playerPrompt);
+      const boost=hot&&workPrompt(state.playerPrompt)?.[0]==="boost";
+      if(a||boost||key==="f"||key==="g"||key==="h"){
+        e.preventDefault();e.stopImmediatePropagation();
+        if(!e.repeat&&!busy){
+          if(key==="f")TownLabor.manage(state.playerPrompt);
+          else if(key==="g")void TownLabor.drop();
+          else if(key==="h")TownLabor.guide("depot");
+          else TownLabor.press(boost?{op:"boost"}:a);
+        }
+        return;
+      }
+    }
     let run="";
     if(key==="j")run="open:today";
     else if(key==="escape" && !ui(".at").contains(e.target)){
@@ -843,33 +1216,121 @@ window.TownLife=(()=>{
       }
       run="options";
     }
-    else if(key==="e" && action && action!=="native" && state.uiMode==="roam" && !ui(".prompt kbd").hidden)run=action;
+    else if(key==="e" && action && !["native","boost"].includes(action) && state.uiMode==="roam" && !ui(".prompt kbd").hidden)run=action;
     if(!run)return;
     e.preventDefault();e.stopImmediatePropagation();
     if(!e.repeat)void doAction(run);
   },true);
-  window.addEventListener("resize",()=>{if(info)requestAnimationFrame(()=>fit());});
+  window.addEventListener("keyup",e=>{
+    if(e.code==="KeyE"||e.code==="Space"||e.key.toLowerCase()==="e")TownLabor.stop();
+  },true);
+  window.addEventListener("blur",()=>TownLabor.interrupt());
+  window.addEventListener("resize",()=>{if(info)requestAnimationFrame(()=>{fit();if(menu==="dispatch")positionMenu();positionWorkPins();});});
   const wrap=document.getElementById("stage-wrap");
+  wrap.addEventListener("scroll",positionWorkPins,{passive:true});
+  // Keep the keyboard prompt tied to the mayor. A mouse user can also
+  // discover what a distant plot, trunk or machine does before walking.
+  let tipTimer=0;
+  function hideWorkTip(){
+    clearTimeout(tipTimer);
+    ui(".work-tip").hidden=true;
+  }
+  wrap.addEventListener("scroll",hideWorkTip,{passive:true});
+  wrap.addEventListener("mouseleave",hideWorkTip);
+  wrap.addEventListener("pointermove",event=>{
+    if(!info?.outdoors)return;
+    hideWorkTip();
+    if(event.target!==el("world-canvas")||event.buttons||event.pointerType!=="mouse"||state.uiMode!=="roam")return;
+    tipTimer=setTimeout(()=>{
+      if(!info?.outdoors||state.view!=="world"||state.uiMode!=="roam"||state.eyeMode||reading()||
+         modal()||state.dockOpen||ValleyPlan.active()||ROAM_POS.moving||busy)return;
+      const pos=canvasCellFromEvent(event);
+      if(residentAt(pos))return;
+      const p=TownLabor.atCell(pos),a=TownLabor.describe(p);
+      if(!a||!a.op)return;
+      const tip=ui(".work-tip"),box=root.getBoundingClientRect();
+      const label=a.params.verb==="buy"?"走近后按 E 补种":a.label;
+      tip.textContent="左键 "+label+((a.job||p.use==="depot")&&a.op!=="manage"&&a.params.verb!=="replant"?"　右键 安排":"");
+      tip.hidden=false;
+      const x=event.clientX-box.left,y=event.clientY-box.top;
+      tip.style.left=Math.round(Math.max(6,Math.min(box.width-tip.offsetWidth-6,x+12)))+"px";
+      tip.style.top=Math.round(y>tip.offsetHeight+68?y-tip.offsetHeight-12:y+18)+"px";
+    },150);
+  },{passive:true});
+  function residentAt(pos){
+    return state.snap.actors.filter(a=>info.residents[a.actor_id]&&a.space_id===state.windowSpaceId&&
+      a.x===pos.x&&a.y>=pos.y&&a.y<=pos.y+1).sort((a,b)=>a.y-b.y)[0];
+  }
+  function workAt(pos){
+    const d=info.development,lot=d.project.lot,sid=state.windowSpaceId;
+    const direct=TownLabor.jobFor(TownLabor.atCell(pos));
+    if(direct)return direct;
+    if(sid!==info.realm_id){
+      const room=state.snap.street_view?.rooms[sid];
+      if(!d.workplaces[room?.kind])return;
+      const fixture=room.fixtures.find(f=>[room.slots.station,room.slots.stove].includes(f.entity_id)&&
+        pos.x>=f.x&&pos.x<f.x+f.footprint[0]&&pos.y>=f.y&&pos.y<f.y+f.footprint[1]);
+      return fixture?room.kind:undefined;
+    }
+    if(lot&&pos.x>=lot.ext_x&&pos.x<lot.ext_x+lot.ext_w&&
+      pos.y>=lot.ext_y&&pos.y<lot.ext_y+lot.ext_h)return "build";
+    for(const job of ["wood","stone"]){
+      const [x,y]=d.nodes[job];
+      if(pos.x===x&&pos.y===y)return job;
+    }
+    const view=TownRooms.map(state.snap),choice=TownRooms.selection();
+    for(const job of ["farm","kitchen",...Object.keys(d.recipes)]){
+      const b=view?.lots.get(d.built[job]?.space_id);
+      if(!b||pos.x<b.x||pos.x>=b.x+b.w||pos.y<b.y||pos.y>=b.y+b.h)continue;
+      if(!pick&&(pos.x===b.door_x&&pos.y===b.door_y||choice?.focus===b||choice?.all))return;
+      return job;
+    }
+  }
   let pressed=null;
   wrap.addEventListener("mousedown",event=>{
+    hideWorkTip();
     pressed=null;
     if(!info||event.button!==0||state.eyeMode||ValleyPlan.active()||event.target!==el("world-canvas"))return;
-    if(reading())return event.stopImmediatePropagation();
+    if(reading()&&!pick)return event.stopImmediatePropagation();
     const pos=canvasCellFromEvent(event);
-    const actor=state.snap.actors.filter(a=>info.residents[a.actor_id] && a.space_id===state.windowSpaceId &&
-      a.x===pos.x&&a.y>=pos.y&&a.y<=pos.y+1).sort((a,b)=>a.y-b.y)[0];
-    if(!actor)return;
-    pressed={x:event.clientX,y:event.clientY,id:actor.actor_id};
+    const actor=residentAt(pos);
+    const job=workAt(pos);
+    const spot=TownLabor.atCell(pos);
+    if(pick||actor||job||spot)pressed={x:event.clientX,y:event.clientY,id:actor?.actor_id||"",job,spot};
+    else return;
     event.stopImmediatePropagation();
   },true);
   wrap.addEventListener("click",event=>{
     if(!info||ValleyPlan.active()||event.target!==el("world-canvas"))return;
-    if(reading())return event.stopImmediatePropagation();
+    if(reading()&&!pick)return event.stopImmediatePropagation();
     const p=pressed;pressed=null;
     if(!p||Math.hypot(event.clientX-p.x,event.clientY-p.y)>6)return;
     event.stopImmediatePropagation();
-    if(state.uiMode==="play")open("people",p.id);
-    else speak(p.id);
+    if(pick){
+      const job=workAt(canvasCellFromEvent(event));
+      dispatchPoint=p.spot||null;
+      if(job&&(job!=="build")===pick.field&&!busy){
+        const step=TownLabor.stepFor(job,p.spot);
+        if(step?.kind==="wait")hint(step.text);
+        else void invite(pick.id,true,job);
+      }else hint(pick.field?"点工作地点或下方的名称。":"点脚手架或下方的工地名称。");
+      return;
+    }
+    if(p.id&&info.village.friend===p.id&&info.village.camp.points&&!info.village.camp.choice)return story();
+    if(p.spot&&!p.id&&state.uiMode==="roam")return TownLabor.walkTo(p.spot);
+    if(p.spot&&!p.id)return TownLabor.manage(p.spot,p);
+    dispatchPoint=null;
+    dispatchMenu(p.id,false,p,p.id?"build":p.job);
   },true);
-  return {update,leave,frame,reading,cameraOffset,thresholdZoom,markers,touch,restPose:()=>resting,speak,open,built,intro,place,hint};
+  wrap.addEventListener("contextmenu",event=>{
+    if(!info?.outdoors||reading()||state.eyeMode||ValleyPlan.active()||event.target!==el("world-canvas"))return;
+    const pos=canvasCellFromEvent(event),spot=TownLabor.atCell(pos);
+    const job=workAt(pos);
+    if(!spot&&!job)return;
+    event.preventDefault();event.stopImmediatePropagation();
+    const at={x:event.clientX,y:event.clientY};
+    if(spot)TownLabor.manage(spot,at);else dispatch(job,null,at);
+  },true);
+  return {update,leave,frame,reading,cameraOffset,thresholdZoom,markers,touch,restPose:()=>resting,speak,open,built,intro,place,hint,
+    choosingSite:()=>!!pick,workInteract,dispatch,boost:()=>doAction("boost")};
 })();

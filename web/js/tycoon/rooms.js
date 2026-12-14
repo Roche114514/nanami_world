@@ -215,9 +215,10 @@ window.TownRooms = (() => {
     return b?{x:target.x+b.x,y:target.y+b.y}:null;
   }
 
-  function control(op) {
+  function control(op, sid) {
     const choice=selection();
     if(!choice)return;
+    if(op==="inspect" && map(state.snap).lots.has(sid)){all=false;selected=sid;}
     if(op==="roofs"){all=!all;selected="";}
     if(op==="unpin"){all=false;selected="";}
     if(op==="decorate" && choice.focus)return TownDecor.open(choice.focus.interior_space_id);

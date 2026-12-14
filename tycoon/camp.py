@@ -49,6 +49,8 @@ def begin(town, key, aid, manual=False):
             town.dev.jobs.pop(aid)
     if aid == town.dev.player and town.dev.d["mayor"]:
         raise Rejected("镇长还有别的工作。")
+    if aid == town.dev.player and town.s.get("outdoors",{}).get("heavy"):
+        raise Rejected("请先按 G 放下手里的重物。")
     c["task"] = dict(key=key, actor=aid, spent=0, manual=manual is True and aid == town.dev.player)
 
 
@@ -81,7 +83,7 @@ def choose(town, args):
 
 def next_chore(town):
     c = town.s["village"]["camp"]
-    if not c or not c["choice"] or c["task"]:
+    if not c or not c["choice"] or c["task"] or town.s.get("outdoors",{}).get("beds",{}).get("garden",{}).get("hands"):
         return ""
     if c["plot"] == "empty":
         return "sow"
@@ -158,6 +160,8 @@ def tend(town, args):
     begin(town, key, aid, args.get("manual"))
     if key=="water":
         c["bucket"] = False
+        if "outdoors" in town.s:
+            town.s["outdoors"]["water"] = 0
 
 
 def hand_over(town, args):
@@ -223,6 +227,8 @@ def finish(town):
         from .profiles import accomplished
         accomplished(town, aid, "farm")
         log(town, who+"把第一畦的 4 份小麦装进粮仓。想年年丰收，可以建麦田农舍。")
+    from . import fields
+    fields.story(town,k)
     d.set_activity(aid, CHORES[k][2]+" · 完成")
     # Let a player see the last gesture before the companion takes another job
     # (at 8x, a single browser refresh can cover more than eight town minutes).
@@ -242,6 +248,8 @@ def work(town, aid):
         c["choice"] = "skip"
         log(town, "在营火边看了落日。麦种还在行囊里。")
     task = c["task"]
+    if not task and town.dev.helping(aid):
+        return False
     if (not task and aid == town.s["village"]["friend"] and c["choice"] not in ("", "skip")
             and not c.get("sunset", {}).get("answer") and 1055 <= town.minute < 1140
             and aid not in town.dev.jobs and aid not in town.s["village"]["fixed"]

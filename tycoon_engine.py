@@ -7,7 +7,7 @@ import threading
 import time
 
 from . import plugin_logger
-from .tycoon import roaming
+from .tycoon import landscape, roaming
 from .tycoon.clock import Clock
 from .tycoon.town import Town, create_town
 from .tycoon.economy import account_day
@@ -120,8 +120,21 @@ class TycoonEngine:
         return portals if doors else rows
 
     def _mayor_blocks_locked(self, sid, mover):
-        if not mover or not self._world["actors"].get(mover,{}).get("is_player"):
+        if not mover:
             return ()
+        if not self._world["actors"].get(mover,{}).get("is_player"):
+            # Workers also have to walk around rocks, tree trunks and sheds.
+            # Only a street can own these objects. Interior navigation keeps
+            # its existing furniture/access rules.
+            state = self._world.get("tycoon_by_realm",{}).get(sid)
+            if not state or not state.get("outdoors"):
+                return ()
+            index = self._town_walk_index
+            if index is None:
+                return landscape.work_blocks(state["outdoors"])
+            if "outdoors" not in index:
+                index["outdoors"] = landscape.work_blocks(state["outdoors"])
+            return index["outdoors"]
         state = self._tycoon_locked(sid)
         if not state or not state.get("village"):
             return ()

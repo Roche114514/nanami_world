@@ -3,7 +3,7 @@
 The street view and the movement code share coverage in *local* coordinates.
 Loose camp props are projections, never inventory or permanent building lots.
 """
-from . import district
+from . import district, landscape
 from .state import Rejected
 
 
@@ -47,7 +47,7 @@ def _streetscape(world, state, rid):
         if ent["space_id"]!=rid or ent["z"]!=0:
             continue
         reserved.update(footprint(ent))
-        if ("restable" in ent["traits"] or
+        if ("restable" in ent["traits"] or state.get("outdoors") and "well" in ent["tags"] or
                 (ent["blueprint_id"]=="default_notebook" and ent["name"]=="小镇布告栏")):
             fixed[eid] = ent
     out = []
@@ -56,9 +56,16 @@ def _streetscape(world, state, rid):
         name, label = SPOTS[key]
         out.append(dict(target_id=f"{key}/{x}/{y}", kind="landmark", use=key, label=label, name=name,
                         x=x, y=y, footprint=[w,h], hard=key!="garden"))
-    for key, (x,y) in district.NODES.items():
+    outland = state.get("outdoors")
+    sites = dict(district.NODES, **landscape.centres(outland)) if outland else district.NODES
+    for key, (x,y) in sites.items():
         if {"depot":"warehouse","trade":"market"}.get(key) not in dev["built"]:
-            add(key,x,y)
+            yard = outland and outland["yards"].get(key)
+            if yard:
+                add(key,yard["x"],yard["y"],yard["w"],yard["h"])
+                out[-1].update(hard=False)
+            else:
+                add(key,x,y)
     lot = dev["project"].get("lot")
     if lot:
         add("scaffold",lot["ext_x"],lot["ext_y"],lot["ext_w"],lot["ext_h"])
@@ -68,7 +75,26 @@ def _streetscape(world, state, rid):
         for key in ("well","fire","cart"):
             add(key,*points[key])
         gx,gy = points["garden"]
-        add("garden",gx-1,gy-1,3,3)
+        if not outland:
+            add("garden",gx-1,gy-1,3,3)
+    if outland:
+        reserved.update(landscape.reserved(outland))
+        for key, bed in outland["beds"].items():
+            for i,(x,y) in enumerate(landscape.area(bed)):
+                add("garden",x,y)
+                out[-1].update(bed=key,index=i,label="照料麦田",name="营地小田" if key=="garden" else "农舍麦田")
+        for key, node in outland["nodes"].items():
+            if node.get("native") or node["due"] and landscape.RESOURCES[node["kind"]][0] != "wood":
+                continue
+            kind = node["kind"]
+            hard = landscape.solid(node)
+            if node["due"] and kind=="branch":
+                continue
+            out.append(dict(target_id=key,kind="landmark",use="resource",label="采集",name="野外资源",
+                            x=node["x"],y=node["y"],footprint=[1,1],hard=hard))
+        for key, pile in outland["piles"].items():
+            out.append(dict(target_id=key,kind="landmark",use="pile",label="拾起",name="地上的物资",
+                            x=pile["x"],y=pile["y"],footprint=[1,1],hard=False))
     reserved.update(tile for row in out for tile in footprint(row))
     reserved.update(district.front(b) for b in street["buildings"])
     if lot:
@@ -113,6 +139,8 @@ def blocks(world, state, rid, sid, scenery=None):
         rows, fixed = scenery if scenery is not None else _streetscape(world,state,rid)
         cells = {p for row in rows if row["hard"] for p in footprint(row)}
         cells.update(p for ent in fixed.values() for p in footprint(ent))
+        if state.get("outdoors"):
+            cells.update(landscape.yard_blocks(state["outdoors"]))
         return cells
     cells = set()
     for eid in state["rooms"].get(sid,{}).get("fixtures",{}):
@@ -132,6 +160,10 @@ def furniture(state, sid, ent):
     design = spec and spec["design"]
     def offer(use, label):
         return dict(kind="entity", target_id=eid, name=ent["name"], label=label, use=use)
+    if eid in state.get("outdoors",{}).get("nodes",{}):
+        return offer("resource","伐木")
+    if state.get("outdoors") and "well" in ent["tags"]:
+        return offer("well","装满水壶")
     if design=="bed":
         tenant = next((r for r in state["residents"].values() if r.get("bed")==eid),None)
         if tenant or seat.get("occupied_by") or seat.get("owner_actor_id"):
@@ -158,7 +190,8 @@ def furniture(state, sid, ent):
 def scene(world, state, rid, sid):
     rows, fixed = _streetscape(world,state,rid)
     items = {}
-    ids = state["rooms"][sid]["fixtures"] if sid!=rid else fixed
+    ids = state["rooms"][sid]["fixtures"] if sid!=rid else list(fixed)+[
+        key for key,n in state.get("outdoors",{}).get("nodes",{}).items() if n.get("native")]
     for eid in ids:
         ent = world["entities"].get(eid)
         if ent and ent["space_id"]==sid and ent["z"]==0 and (item:=furniture(state,sid,ent)):
@@ -198,7 +231,7 @@ def pause(town, args):
     if (town.dev.d["mayor"] or player in town.dev.jobs or
             state["village"]["camp"].get("task",{}).get("actor")==player):
         raise Rejected("请先完成手头的工作，或在手帐里交接。")
-    if actor.get("holding_id") or actor.get("resting_on_id"):
+    if actor.get("holding_id") or actor.get("resting_on_id") or state.get("outdoors",{}).get("heavy"):
         raise Rejected("请先放下手里的物品或起身。")
     minutes = ((360-town.minute)%1440 or 1440) if duration=="dawn" else (60 if duration=="hour" else 15)
     if ent:
@@ -244,7 +277,7 @@ def interact(town, args):
         if lights[target]==auto:
             del lights[target]
         return
-    if c["task"].get("actor")==aid or aid in d.jobs or actor.get("holding_id"):
+    if c["task"].get("actor")==aid or aid in d.jobs or actor.get("holding_id") or town.s.get("outdoors",{}).get("heavy"):
         raise Rejected("先把手头的活做完吧。")
     if verb=="book":
         if c.get("notebook"):
@@ -268,11 +301,15 @@ def interact(town, args):
         if c.get("bucket") or c["task"].get("key") in ("draw","water"):
             raise Rejected("已经有一桶水了。")
         c["bucket"] = True
+        if "outdoors" in town.s:
+            town.s["outdoors"]["water"] = 16
         text = "从井里打了一桶水。"
     elif verb=="flowers":
         if not c.get("bucket"):
             raise Rejected("去井边打一桶水吧。")
         c["bucket"] = False
+        if "outdoors" in town.s:
+            town.s["outdoors"]["water"] = 0
         c.setdefault("flowers",{})[target] = day
         text = "给路边的花浇了水。"
     elif verb=="bundle":

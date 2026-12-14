@@ -53,10 +53,14 @@ def migrate_preview(raw):
     def old_town(s):
         return s.get("mode") == "town" and s.get("schema_version") == 2 and s.get("rules_version") in (2, 3)
 
-    if not any(s.get("schema_version") == 1 or old_town(s) for s in raw.get("tycoon_by_realm", {}).values()):
+    if not any(s.get("schema_version") == 1 or old_town(s) or s.get("village") and "outdoors" not in s
+               for s in raw.get("tycoon_by_realm", {}).values()):
         return raw
     result = deepcopy(raw)
     for rid, state in result["tycoon_by_realm"].items():
+        if state.get("village") and "outdoors" not in state:
+            from . import landscape
+            landscape.install(result, rid, state)
         if old_town(state):
             from .petitions import init_petitions
             from .housing import resident

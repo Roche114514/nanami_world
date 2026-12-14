@@ -830,9 +830,9 @@ if (!isMainThread) {
 
   test("modified scripts parse, world loads only local script and stylesheet assets, and no node_modules ship", () => {
     const townFiles = ["architecture","rooms","decorate","planner","works","guide","council",
-      "profiles","journal","festival","hud","audio","town","cafe","willow","ledger","life"].map(name=>"js/tycoon/"+name+".js");
+      "profiles","journal","festival","hud","audio","town","cafe","willow","ledger","labor","life"].map(name=>"js/tycoon/"+name+".js");
     const scripts = [coreFile, webglFile, weatherFile, workerFile, "js/title_stage.js", "js/pixel_atlas.js",
-      "js/valley_art.js", ...townFiles, "js/terrain_autotile.js", "js/menu_boxes.js"].map((file) => path.join(web, file));
+      "js/valley_art.js", ...townFiles, "js/terrain_autotile.js", "js/menu_boxes.js", "js/reference_skin.js"].map((file) => path.join(web, file));
     scripts.push(path.join(root, "tools/build_xprite_vendor.mjs"));
     for (const file of scripts) {
       const result = spawnSync(process.execPath, ["--check", file], { encoding: "utf8" });
@@ -845,12 +845,13 @@ if (!isMainThread) {
       assert.equal(result.status, 0, result.stderr);
     }
     const localScripts = [...html.matchAll(/<script src="(js\/[^"?]+)([^"]*)">/g)];
-    assert.equal(localScripts.length, 7+townFiles.length);
+    assert.equal(localScripts.length, 8+townFiles.length);
+    assert.ok(localScripts.some(([,file])=>file==="js/reference_skin.js"));
     for (const script of townFiles) {
       assert.ok(localScripts.some(([, file]) => file === script),script);
     }
     assert.ok(localScripts.some(([, file]) => file === "js/valley_art.js"));
-    for (const css of ["tycoon","town_hud","willow"]) {
+    for (const css of ["tycoon","town_hud","willow","reference_skin"]) {
       assert.ok(html.includes(`css/${css}.css?v=${version}`));
       assert.ok(fs.existsSync(path.join(web,"css",css+".css")));
     }

@@ -215,6 +215,7 @@ def _ask_llm_json(
     timeout_sec: float = 12.0,
     max_tokens: int = 900,
     image_path: str | Path | None = None,
+    require_image: bool = False,
     meta_out: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     adapter = (adapter_provider or _default_adapter)()
@@ -231,6 +232,8 @@ def _ask_llm_json(
         supports_vision = False
 
     img_block = _load_vision_image_block(image_path) if supports_vision else None
+    if require_image and not img_block:
+        return None
 
     def _call(content: Any) -> dict[str, Any] | None:
         resp = adapter.chat(
@@ -257,6 +260,8 @@ def _ask_llm_json(
                         return
                 except Exception as exc:
                     logger.debug("nanami_world: 附带参考图调用失败，回退纯文本模式: %s", exc)
+            if require_image:
+                return
             box["parsed"] = _call(user_prompt)
             box["used_vision"] = False
         except Exception as exc:
@@ -776,16 +781,26 @@ _OUTFIT_COLOR_WORDS: tuple[tuple[tuple[str, ...], str], ...] = (
 )
 
 
-def _fallback_appearance_from_text(name: str, text: str) -> dict[str, Any]:
-    base = danganronpa_catalog.preset_appearance_for(name) or default_appearance(name)
+def _fallback_appearance_from_text(name: str, text: str, *, portrait=False) -> dict[str, Any]:
+    preset = danganronpa_catalog.preset_appearance_for(name)
+    base = preset or default_appearance(name)
     t = str(text or "")
     raw = dict(base)
+    if portrait and not preset:
+        # Unrecognised portrait features should not change when a character is renamed.
+        raw.update(hair_style="bob", outfit_style="jacket", skin="#f6d9c4")
+    # Keep colour words attached to their noun. A gold ribbon on pink hair
+    # and a black-haired character in red should not swap their palettes.
+    colour = r"[黑白银灰金黄粉红赤橙橘蓝绿紫棕茶褐栗深浅淡樱水乌雪色的]+"
+    without_acc = re.sub(colour + r"(?:发[夹饰带箍绳]|眼|瞳|蝴蝶结)", "", t)
+    hair_text = re.sub(colour + r"(?:外套|卫衣|制服|裙|衬衫|夹克|上衣|裤)", "", without_acc)
+    cloth_text = re.sub(colour + r"(?:长|短|卷|直|头)?(?:发|毛|双马尾|马尾)", "", without_acc)
     for words, (main, shade) in _HAIR_COLOR_WORDS:
-        if any(w in t for w in words):
+        if any(w in hair_text for w in words):
             raw["hair_color"], raw["hair_shade"] = main, shade
             break
     for words, color in _OUTFIT_COLOR_WORDS:
-        if any(w in t for w in words):
+        if any(w in cloth_text for w in words):
             raw["outfit_color"] = color
             break
     if any(k in t for k in ("双马尾", "两条辫", "双辫")):
@@ -800,7 +815,7 @@ def _fallback_appearance_from_text(name: str, text: str) -> dict[str, Any]:
         raw["hair_style"] = "bob"
     elif any(k in t for k in ("乱发", "翘发", "乱翘", "翘起", "炸毛", "刺猬", "蓬松", "卷毛", "天然卷", "凌乱")):
         raw["hair_style"] = "spiky"
-    if any(k in t for k in ("裙", "水手服", "连衣", "女仆", "少女", "女生")):
+    if any(k in t for k in ("裙", "水手服", "连衣", "女仆")):
         raw["outfit_style"] = "dress"
     elif any(k in t for k in ("西装", "制服", "校服", "西服")):
         raw["outfit_style"] = "uniform"
@@ -808,6 +823,8 @@ def _fallback_appearance_from_text(name: str, text: str) -> dict[str, Any]:
         raw["outfit_style"] = "hoodie"
     elif any(k in t for k in ("外套", "夹克", "风衣")):
         raw["outfit_style"] = "jacket"
+    elif "少女" in t or "女生" in t:
+        raw["outfit_style"] = "dress"
     if any(k in t for k in ("眼镜",)):
         raw["accessory"] = "glasses"
     elif any(k in t for k in ("蝴蝶结", "发饰", "发夹", "缎带", "丝带")):

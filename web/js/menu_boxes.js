@@ -202,7 +202,7 @@
     MENU.prevActorIds = nextIds;
 
     if (global.TitleStage) {
-      global.TitleStage.syncFromSnapshot(snap);
+      global.TitleStage.syncFromSnapshot(snap, currentActors);
       if (newlyAdded && isMainMenuView()) {
         if (MENU.activePanel === "characters") {
           global.TitleStage.triggerActorArrival(newlyAdded);
@@ -495,6 +495,7 @@
       // Tab 1: 画面与显示
       + '<div id="' + prefix + '-pane-display" class="rpg-set-pane' + (MENU.settingsTab !== "display" ? " hidden" : "") + '">'
       + '  <div class="rpg-set-group">'
+      + '    <div class="rpg-set-row" data-pixel-pack-download></div>'
       + '    <div class="rpg-set-row">'
       + '      <div><div class="rpg-set-lbl">动态相场天气</div><div class="rpg-set-hint" data-phase-weather-status aria-live="polite"></div></div>'
       + '      <div class="rpg-seg" id="' + prefix + '-phase-seg" role="group" aria-label="动态相场天气">'
@@ -597,6 +598,7 @@
     host.querySelectorAll("." + prefix + "-tab-btn").forEach((btn) => {
       btn.onclick = () => switchSettingsTab(btn.dataset.stab, prefix);
     });
+    global.mountPixelPackDownload(host.querySelector("[data-pixel-pack-download]"));
     bindWindowPrefs(host.querySelector(".native-window-prefs"), () => global.standaloneWorldUrl());
     updatePhaseWeatherHints();
     const phaseButtons = host.querySelectorAll("#" + prefix + "-phase-seg [data-phase-mode]");

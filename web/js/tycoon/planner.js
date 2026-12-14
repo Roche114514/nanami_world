@@ -105,6 +105,7 @@ window.ValleyPlan = (() => {
     }
     for(const e of snap.actors)if(e.space_id===sp.space_id)free[e.y*W+e.x]=0;
     for(const [x,y] of Object.values(dev.nodes))free[y*W+x]=0;
+    for(const [x,y] of snap.tycoon.outdoors?.no_build||[])free[y*W+x]=0;
     for(const e of sp.buildings){
       const [u,v]=directions[sides.indexOf(e.entrance_side)];
       free[(e.door_y+v)*W+e.door_x+u]=0;
@@ -215,8 +216,14 @@ window.ValleyPlan = (() => {
       const [x,y]=directions[Math.max(0,sides.indexOf(b.entrance_side))];
       if(!seen[index(b.door_x+x,b.door_y+y)])return {reason:"会封住"+b.name+"的出入口"};
     }
-    const nodes=Object.values(snap.tycoon.development?.nodes||{});
-    if(nodes.some(([x,y])=>!seen[index(x,y)]))return {reason:"会挡住生产或交货通路"};
+    const nodes=Object.entries(snap.tycoon.development?.nodes||{}),out=snap.tycoon.outdoors;
+    for(const [job,[x,y]] of nodes){
+      if(out?.yards[job]&&directions.some(([a,b])=>seen[index(x+a,y+b)]))continue;
+      if(!seen[index(x,y)])return {reason:"会挡住生产或交货通路"};
+    }
+    for(const bed of Object.values(out?.beds||{}))
+      for(let u=0;u<bed.w;u++)for(let v=0;v<bed.h;v++)
+        if(!seen[index(bed.x+u,bed.y+v)])return {reason:"请保留通往田畦的道路"};
     if(snap.actors.some(a=>a.space_id===sp.space_id&&!seen[index(a.x,a.y)]))
       return {reason:"请让居民离开施工区域，或为他们留一条路"};
     if(!draft.fixed)return {};
@@ -224,7 +231,8 @@ window.ValleyPlan = (() => {
     if(seen[door])return {connected:true};
     if(!owns(front.x,front.y))return {};
     const prev=new Int32Array(n).fill(-1);
-    for(const [x,y] of nodes)blocked[index(x,y)]=1;
+    for(const [,[x,y]] of nodes)blocked[index(x,y)]=1;
+    for(const [x,y] of out?.no_build||[])blocked[index(x,y)]=1;
     queue[0]=door;prev[door]=door;
     for(let i=0,len=1;i<len;i++){
       const at=queue[i];
@@ -266,6 +274,17 @@ window.ValleyPlan = (() => {
     const occupied=new Set(), obstacles=new Set(),trees=new Map();
     let spur=null,spurCost=0,clearing=0;
     if(dev) for(const [u,v] of Object.values(dev.nodes)) occupied.add(k(u,v));
+    const outdoors=snap.tycoon.outdoors;
+    const protectedCells=new Set((outdoors?.no_build||[]).map(p=>k(...p)));
+    if(plan)for(const key of outdoors?.field_trees||[]){
+      const {x,y}=outdoors.nodes[key];
+      if(owns(x,y)){
+        protectedCells.delete(k(x,y));
+        trees.set(key,[[x,y]]);
+      }
+    }
+    for(const cell of protectedCells)occupied.add(cell);
+    for(const [u,v] of outdoors?.obstacles||[])obstacles.add(k(u,v));
     const lot=dev?.project.lot;
     if(lot) for(let u=0;u<lot.ext_w;u++)for(let v=0;v<lot.ext_h;v++) occupied.add(k(lot.ext_x+u,lot.ext_y+v));
     for(const ent of snap.entities) {
@@ -275,7 +294,7 @@ window.ValleyPlan = (() => {
       for(let i=0;i<w;i++) for(let j=0;j<h;j++) area.push([ent.x+i,ent.y+j]);
       const tree=plan && ent.ephemeral_realm_id===d.rid && ent.parent_id==="space:"+d.rid &&
         ent.tags?.includes("tree")&&ent.tags.includes("outdoor")&&!Object.keys(ent.traits||{}).length &&
-        !ent.business_asset&&area.every(p=>owns(...p));
+        !ent.business_asset&&area.every(p=>owns(...p)&&!protectedCells.has(k(...p)));
       if(tree)trees.set(ent.entity_id,area);
       for(const p of area){
         if(!tree)occupied.add(k(...p));

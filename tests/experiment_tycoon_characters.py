@@ -27,9 +27,10 @@ def runtime(data):
         actions = {a.id: a.run for p in registry.frontend_config_contributions
                    if p.page_id == "world_canvas" for a in p.actions}
 
-        def invoke(action, /, **values):
+        def invoke(action, /, *, allow_stale=False, **values):
             res = actions[action](values)
-            assert res.get("ok"), action
+            assert res.get("ok") or allow_stale and res.get("code")=="stale_revision", (
+                action, values.get("operation"), res.get("error"), res.get("code"))
             return res
 
         yield plugin, invoke

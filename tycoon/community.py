@@ -1,6 +1,6 @@
 """Save-local camp, resident relationships and municipal policy for large towns."""
 from . import camp, council, culture, enterprise, housing, initiative, park, profiles
-from .development import PLANS, WORK, RECIPES
+from .development import PLANS, WORK, RECIPES, SITE_JOBS
 from .economy import account_day
 from .state import Rejected, integer
 
@@ -8,7 +8,7 @@ FOCUS = {"food":"先吃上饭", "home":"先安家", "trade":"先有收入", "art
 POLICY = ("autonomy","exports","music","dialogue_model")
 PATHS = {"food": ("farm","mill","bakery","kitchen"), "home": ("hut","sawmill","furniture"),
          "trade": ("market","warehouse"), "arts": ("studio","hall")}
-ACTIONS = ("village", "camp", "fireside", "policy", "talk", "answer", "assist", "tend", "handover", "release", "rest", "move_lot", "park", "rest_here", "use_spot")
+ACTIONS = ("village", "camp", "fireside", "policy", "talk", "answer", "assist", "tend", "handover", "release", "rest", "move_lot", "park", "rest_here", "use_spot", "site_duty", "work_duty")
 
 
 def enable(town, *, new=False):
@@ -23,6 +23,8 @@ def enable(town, *, new=False):
         dev.stock[item] = 0
         dev.d["goal"][item] = dict(flour=8, bread=12, board=8, chair=6)[item]
     if not new:
+        from . import landscape
+        landscape.install(town.engine._world, town.rid, s)
         council.record(s,"meeting","邻居们开始自己接活。原有岗位由镇长安排。")
 
 
@@ -201,7 +203,8 @@ def command(town, op, args):
     elif op == "assist":
         if v["assisted"] == town.minute:
             raise Rejected("等片刻再搭把手吧。")
-        if v["camp"].get("task"):
+        facility = args.get("facility")
+        if v["camp"].get("task") and not facility:
             camp.help_with(town)
         else:
             # A nearby mayor can work faster at a real station, never remotely.
@@ -209,13 +212,19 @@ def command(town, op, args):
             if not d.d["manual"] or not key or not town.life.active(d.player):
                 raise Rejected("先选好要做的活，再走到工作点。")
             task = d.jobs.get(d.player,{})
-            if task.get("phase") not in ("start","make","cook") or key not in ("farm","wood","stone","kitchen","build",*RECIPES):
+            if facility and facility != key:
+                raise Rejected("手上的工作已改变。")
+            if key == "build" and (not d.d["project"] or d.build_step(task)["kind"] != "work"):
+                raise Rejected("请按地图提示运送建材。")
+            if key in SITE_JOBS and d.production_step(d.player,key,task)["kind"] != "work":
+                raise Rejected("请按地图提示完成交接。")
+            if task.get("phase") not in ("start","make","cook") or key not in ("farm","garden","wood","stone","kitchen","build",*RECIPES):
                 raise Rejected("先照着指引把货送到目的地。")
             before = task.get("spent",0), d.d["project"].get("progress",0)
             for _ in range(5):
                 if d.player not in d.jobs or not d.work(d.player,key) or task.get("phase") in ("return","carry"):
                     break
-            if before == (task.get("spent",0), d.d["project"].get("progress",0)) and d.player in d.jobs:
+            if before == (task.get("spent",0), d.d["project"].get("progress",0)) and d.player in d.jobs and task.get("phase")!="return":
                 raise Rejected("再靠近工作点一些，或先备齐原料。")
         v["assisted"] = town.minute
     elif op == "policy":
@@ -233,6 +242,15 @@ def command(town, op, args):
             raise Rejected("请选择镇务方针。")
     elif not isinstance(aid,str) or aid not in town.people:
         raise Rejected("这位居民不在本镇。")
+    elif op == "site_duty":
+        d.site_duty(aid, args.get("facility"), args.get("enabled"))
+    elif op == "work_duty":
+        if args.get("facility") not in SITE_JOBS:
+            raise Rejected("请选择生产地点。")
+        if args.get("enabled") and args.get("focus"):
+            from . import outdoors
+            outdoors.focus(town,aid,args["facility"],args)
+        d.work_duty(aid, args["facility"], args.get("enabled"))
     elif op == "release":
         if aid in v["fixed"]:
             v["fixed"].remove(aid)

@@ -637,7 +637,9 @@ class WorldEngine(TycoonEngine):
                     if migrated is not raw_world:
                         town_update = any(s.get("mode") == "town" and s.get("rules_version") in (2, 3)
                                           for s in raw_world["tycoon_by_realm"].values())
-                        label = "town-residents" if town_update else "0.8.1"
+                        label = "town-residents" if town_update else "0.9.0" if any(
+                            s.get("village") and "outdoors" not in s
+                            for s in raw_world["tycoon_by_realm"].values()) else "0.8.1"
                         backup = self._world_path.with_name(f"world.pre-{label}-{uuid4().hex}.json")
                         backup.write_bytes(self._world_path.read_bytes())
                         self._save_world_locked()
@@ -10319,7 +10321,7 @@ class WorldEngine(TycoonEngine):
                     traits = ent["traits"]
                     if traits.keys() <= {"switchable", "restable"}:
                         entities_in_space.append({
-                            "street_ref": True, "entity_id": ent["entity_id"],
+                            "street_ref": True, "entity_id": ent["entity_id"], "solid": ent["solid"],
                             "traits": copy.deepcopy(traits), "state_tags": self.entity_state_tags(ent),
                             "detail": ("" if ent.get("ephemeral_realm_id") and viewer not in ent.get("examined_by", ())
                                        else ent.get("detail", "")),

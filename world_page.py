@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import plugin_logger
-from . import danganronpa_catalog, native_window, persona_bridge, projector, schedule, sprite_pack, text_compiler
+from . import danganronpa_catalog, native_window, persona_bridge, projector, reference_skin, schedule, sprite_pack, sprite_skills, text_compiler
 from .cognitive_engine import cognitive_summary
 from .tycoon.state import Rejected
 
@@ -248,7 +248,7 @@ def register_pages(
             town_cache=town_cache,
         )
 
-    _regen_lock = threading.Lock()
+    _regen_lock = threading.RLock()
     _regen_jobs: dict[str, dict[str, Any]] = {}
 
     def _act_get_regen_job(v: dict[str, Any]) -> dict[str, Any]:
@@ -256,7 +256,7 @@ def register_pages(
         with _regen_lock:
             job = dict(_regen_jobs.get(jid) or {})
         if not job:
-            return {"ok": False, "done": True, "error": "生图任务不存在或已过期"}
+            return {"ok": False, "done": True, "error": "后台任务不存在或已过期"}
         return job
 
     def _spawn_bg_job(job_fn: Callable[[Callable[[dict[str, Any]], None]], dict[str, Any]], label: str) -> dict[str, Any]:
@@ -289,9 +289,9 @@ def register_pages(
             with _regen_lock:
                 _regen_jobs[job_id] = res_payload
                 if len(_regen_jobs) > 24:
-                    oldest = next(iter(_regen_jobs))
-                    if oldest != job_id:
-                        _regen_jobs.pop(oldest, None)
+                    oldest = next((k for k, job in _regen_jobs.items() if k != job_id and job.get("done")), None)
+                    if oldest:
+                        _regen_jobs.pop(oldest)
 
         threading.Thread(target=_worker, name=f"nanami-gen-{job_id}", daemon=True).start()
         return {"ok": True, "pending": True, "done": False, "job_id": job_id, "label": label}
@@ -311,7 +311,9 @@ def register_pages(
             return
         try:
             desc = (str(chosen.get("brief") or "") + "。" + str(chosen.get("setting") or "")).strip("。")
-            app = text_compiler.compile_actor_appearance(cname, desc, use_llm=False)["appearance"]
+            app = None
+            if not engine.has_saved_character_appearance(cname):
+                app = reference_skin.initial_appearance(engine, chosen, desc)
             snap = engine.snapshot_for_ui()
             sid = snap["active_space_id"]
             if snap["isolated_persona"]:
@@ -496,24 +498,6 @@ def register_pages(
                 use_llm=bool(v.get("use_llm", cfg.auto_compile_llm)) and bool(sprite_prompt or host_char),
             )
 
-        def _ref_sprite_path(host_row: Mapping[str, Any] | None) -> Path | None:
-            if not host_row:
-                return None
-            sprites = host_row.get("pack_sprites") or []
-            if not sprites:
-                return None
-            raw_p = str(sprites[0].get("path") or "").strip().replace("\\", "/")
-            if not raw_p:
-                return None
-            p = Path(raw_p)
-            if p.is_absolute():
-                return p if p.is_file() else None
-            for base in (engine.project_root, engine.project_root / "data"):
-                cand = (base / raw_p).resolve()
-                if cand.is_file():
-                    return cand
-            return None
-
         existing_ids = {a["actor_id"] for a in engine.list_actors()}
         req_actor_id = str(v.get("actor_id") or "")
         appearance_payload: dict[str, Any] | None = None
@@ -526,14 +510,15 @@ def register_pages(
             app_desc = sprite_prompt
             if not app_desc and matched_host:
                 app_desc = (str(matched_host.get("brief") or "") + "。" + str(matched_host.get("setting") or "")).strip("。")
-            ref_img = _ref_sprite_path(matched_host)
-            appearance_payload = text_compiler.compile_actor_appearance(
-                lookup_name,
-                app_desc,
-                use_llm=bool(v.get("use_llm", cfg.auto_compile_llm)) and bool(app_desc or ref_img),
-                use_web=bool(v.get("use_web", False)),
-                reference_image_path=ref_img,
-            )["appearance"]
+            if has_pack:
+                # Batch imports are local. Never send a whole library to an image service.
+                appearance_payload = reference_skin.initial_appearance(engine, matched_host, app_desc)
+            else:
+                appearance_payload = text_compiler.compile_actor_appearance(
+                    lookup_name, app_desc,
+                    use_llm=bool(v.get("use_llm", cfg.auto_compile_llm)) and bool(app_desc),
+                    use_web=bool(v.get("use_web", False)),
+                )["appearance"]
 
         actor = engine.import_actor(
             name=name,
@@ -606,6 +591,95 @@ def register_pages(
                     logger.debug("nanami_world: 自动沉淀手动上传像素图到缓存失败", exc_info=True)
         return _snap_ok({"actor": actor}, space_id=str(v.get("space_id") or "").strip() or actor["space_id"])
 
+    def _skin_host(v):
+        aid = str(v.get("actor_id") or "")
+        actor = next((a for a in engine.list_actors() if a["actor_id"] == aid), None)
+        if not actor or actor.get("is_player"):
+            raise ValueError("请选择一个已导入的角色包。")
+        key = actor.get("host_character") or actor["name"]
+        host = next((row for row in engine.list_host_characters() if row.get("name") == key), None)
+        if not host or not host.get("pack_sprites"):
+            raise ValueError("该角色没有可用的角色包立绘。仍可使用手绘、像素图包或上传。")
+        return actor, host
+
+    def _act_skin_references(v):
+        _, host = _skin_host(v)
+        return reference_skin.gallery(engine, host["pack_sprites"], max(0, int(v.get("offset") or 0)))
+
+    _skin_running = set()
+
+    def _act_generate_reference_skin(v):
+        actor, host = _skin_host(v)
+        aid = actor["actor_id"]
+        mode = v.get("mode")
+        if mode not in ("fast", "chibi", "pixel", "detail", "views"):
+            raise ValueError("生成模式无效。")
+        assist = v.get("assist", "local") if mode == "chibi" else "local"
+        if assist not in ("local", "text", "vision"):
+            raise ValueError("请选择本地识别、文字 LLM 或看图 LLM。")
+        idx = int(v.get("index") or 0)
+        entry = next((sp for sp in host["pack_sprites"] if sp["index"] == idx), None)
+        path = reference_skin.source_file(engine, entry or {})
+        if not path or reference_skin.fingerprint(path) != v.get("revision"):
+            raise ValueError("参考立绘已变化，请重新打开并选择。")
+        identity = dict(actor_id=aid, index=idx, revision=v["revision"])
+        chosen = None
+        requested = v.get("skills")
+        if mode == "views":
+            with _regen_lock:
+                parent = _regen_jobs.get(str(v.get("parent_job") or ""), {})
+                selection = int(v.get("selection", -1))
+                if (parent.get("mode") not in ("detail", "pixel") or any(parent.get(k) != val for k, val in identity.items())
+                        or not 0 <= selection < len(parent.get("candidates", []))):
+                    raise ValueError("正面候选已过期或不属于当前角色，请重新生成。")
+                chosen = parent["candidates"][selection]
+                requested = parent.get("skills")
+        skills = sprite_skills.enabled(requested)
+        vision = mode in ("fast", "detail") and v.get("vision") is True
+
+        def make(update):
+            try:
+                source = reference_skin.read_image(path)
+                # Preserve the actor's editable base settings without passing a
+                # procedural doll to the sampling or image-to-image paths.
+                app = chosen or actor.get("appearance") or {}
+                parts, gear, used = {}, {}, None
+                if mode == "fast":
+                    update({"label": "视觉模型正在识别发型和服装" if vision else "正在本地取色"})
+                    desc = "。".join(str(host.get(k) or "") for k in ("brief", "setting"))
+                    base, detail = reference_skin.features(host["name"], desc, source, vision,
+                                                           v.get("overrides"), skills=skills)
+                    candidates = [reference_skin.fast(base, detail, n) for n in range(3)]
+                    gear = detail["gear"]
+                    parts = dict(hair_style="buns" if detail["buns"] else "fluffy" if detail["fluffy"] else base["hair_style"],
+                                 outfit_style=detail["costume"] or base["outfit_style"],
+                                 stature="tall" if detail["tall"] else "regular",
+                                 ornament=detail["ornament"] or base["accessory"])
+                elif mode == "chibi":
+                    update({"label": "正在测量立绘轮廓并绘制四向" if assist == "local" else "正在让 LLM 分析造型，再由本地绘制四向"})
+                    desc = "。".join(str(host.get(k) or "") for k in ("brief", "setting"))
+                    candidates, used = reference_skin.chibi(host["name"], desc, source, assist, v.get("design_note"))
+                elif mode == "pixel":
+                    update({"label": "正在提取原图轮廓和像素配色"})
+                    candidates = reference_skin.sample_portrait(source, app)
+                else:
+                    update({"label": "正在补全左右侧面和背面" if chosen else "正在按原立绘重绘三张正面"})
+                    candidates = reference_skin.generate(source, app, turn=bool(chosen), skills=skills, vision=vision)
+                return dict(ok=True, mode=mode, candidates=candidates, used_vision=vision or used == "vision",
+                            design_source=used, skills=list(skills), parts=parts,
+                            gear=gear, **identity)
+            except ValueError as exc:
+                return _err(str(exc))
+            finally:
+                with _regen_lock:
+                    _skin_running.discard(aid)
+
+        with _regen_lock:
+            if aid in _skin_running:
+                raise ValueError("该角色仍在生成中，请稍后再试。")
+            _skin_running.add(aid)
+            return _spawn_bg_job(make, "正在打开参考立绘")
+
     def _act_regen_actor_appearance(v: dict[str, Any]) -> dict[str, Any]:
         cfg = settings_store.get()
         aid = str(v.get("actor_id") or "").strip() or engine.resolve_actor_id(space_id=str(v.get("space_id") or ""))
@@ -675,11 +749,11 @@ def register_pages(
                             detail = "；".join(reason.get("errors") or [])[:220]
                             raise ValueError(
                                 f"访问弹丸论破 Wiki 失败（{detail}），请检查网络或代理；"
-                                "也可在「📦 像素图包」导入其他设备导出的 .zip 图包，或改用 PixelLab / 手动上传图片。"
+                                "也可在「像素图包」从 ModelScope 下载或导入 ZIP，或改用 PixelLab / 手动上传图片。"
                             )
                         raise ValueError(
                             f"未能在 Wiki 拉取到「{target_label}」的原版像素小人。"
-                            "若当前设备无法访问 Fandom Wiki，可在「📦 像素图包」中导入其他设备导出的 .zip 图包，或改用 PixelLab / 本地上传图片。"
+                            "可在「像素图包」从 ModelScope 下载或导入 ZIP，或改用 PixelLab / 本地上传图片。"
                         )
                     return {
                         "ok": True,
@@ -1444,6 +1518,22 @@ def register_pages(
     def _act_get_pixel_pack_status(_v: dict[str, Any]) -> dict[str, Any]:
         return {"ok": True, **sprite_pack.list_cache_status(engine.data_root)}
 
+    _pack_download_id = ""
+
+    def _act_download_pixel_pack(_v: dict[str, Any]) -> dict[str, Any]:
+        nonlocal _pack_download_id
+        # 主菜单和独立窗口共用正在运行的下载任务。
+        with _regen_lock:
+            current = _regen_jobs.get(_pack_download_id)
+            if current and current.get("pending"):
+                return dict(current)
+            job = _spawn_bg_job(
+                lambda _: {"ok": True, **sprite_pack.download_modelscope_pack(engine.data_root)},
+                "正在下载并导入 ModelScope 像素图包…",
+            )
+            _pack_download_id = job["job_id"]
+            return job
+
     def _act_get_cached_pixel_sprite(v: dict[str, Any]) -> dict[str, Any]:
         probe = str(v.get("name") or v.get("key") or "").strip()
         if not probe:
@@ -1735,7 +1825,8 @@ def register_pages(
                                                   "assign", "transfer", "next_day", "settle", "recruit", "relocate",
                                                   "buy_land", "pave", "move_lot", "renovate", "mayor", "duties", "wage", "production",
                                                   "priority", "advance", "shipment", "profile", "outing", "programme",
-                                                  "village", "camp", "fireside", "policy", "talk", "answer", "assist", "tend", "handover", "release", "rest", "park", "rest_here", "use_spot")),
+                                                  "village", "camp", "fireside", "policy", "talk", "answer", "assist", "tend", "handover", "release", "rest", "park", "rest_here", "use_spot", "site_duty", "work_duty",
+                                                  "field_action", "gather_node", "cargo", "start_work", "workshop")),
         ("tycoon_roster", "人才招募与住房", _tycoon_roster),
         ("tycoon_dialogue", "听居民说话", town_dialogue),
         ("tycoon_status", "经营概览", _tycoon_status),
@@ -1770,8 +1861,11 @@ def register_pages(
         ("save_world_relation", "保存本世界社交指针", _act_save_world_relation),
         ("set_actor_appearance", "保存像素小人外观", _act_set_actor_appearance),
         ("regen_actor_appearance", "按设定生成小人外观", _act_regen_actor_appearance),
-        ("get_regen_job", "查询生图任务状态", _act_get_regen_job),
+        ("skin_references", "选择角色包参考立绘", _act_skin_references),
+        ("generate_reference_skin", "按角色包立绘生成像素小人", _act_generate_reference_skin),
+        ("get_regen_job", "查询后台任务状态", _act_get_regen_job),
         ("get_pixel_pack_status", "查询本地像素图包状态", _act_get_pixel_pack_status),
+        ("download_pixel_pack", "从 ModelScope 下载并导入像素图包", _act_download_pixel_pack),
         ("get_cached_pixel_sprite", "读取已缓存像素小人", _act_get_cached_pixel_sprite),
         ("import_pixel_pack_zip", "导入像素图包(.zip)", _act_import_pixel_pack_zip),
         ("export_pixel_pack_zip", "导出像素图包(.zip)", _act_export_pixel_pack_zip),

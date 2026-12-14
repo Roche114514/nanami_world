@@ -6,7 +6,7 @@ from .. import weather
 from ..town_builder import build_generated_town
 from ..valley import starter_sites
 from . import council, culture, district, housing, planning, interiors, rooms, renovation, profiles, visitors, voice
-from . import camp, community, enterprise, park
+from . import camp, community, enterprise, park, landscape, outdoors, fields, harvest
 from .development import Development, initialize, validate_development
 from .resident_life import ResidentLife, fit_store, duration, SHIFTS
 from .economy import account_day, transfer
@@ -92,6 +92,7 @@ def create_town(engine, name, difficulty, seed, start=None, companion="", *, liv
         t.dev.found(companion)
         if living:
             camp.start(t, story)
+            landscape.install(engine._world, rid, s)
             if start != "wilderness":
                 community.letters(t)
     return rid
@@ -107,6 +108,8 @@ def validate_town(world, rid, s):
         validate_development(world, rid, s)
     if "village" in s:
         community.validate(s)
+        if "outdoors" in s:
+            outdoors.validate(world,rid,s)
         park.validate(world, rid, s)
         work = s["village"]["camp"].get("task")
         if work and work["actor"] not in s["residents"] and not world["actors"][work["actor"]]["is_player"]:
@@ -293,6 +296,7 @@ class Town:
         return deepcopy(dict(mode="town", realm_id=self.rid, clock=self.clock, revision=self.s["revision"],
                              accounts=self.s["accounts"], difficulty=self.s["difficulty"], residents=people,
                              development=self.dev.view() if self.dev else None,
+                             outdoors=outdoors.view(self) if self.s.get("outdoors") else None,
                              village=village,
                              outings=visitors.summary(self) if self.s.get("district_version") else None,
                              arts=culture.summary(self) if self.s.get("district_version") else None,
@@ -311,6 +315,10 @@ class Town:
                 fit_store(self.engine._world, self.rid, b)
                 self.petitions[key]["issues"].clear()
             validate_town(self.engine._world, self.rid, self.s)
+            return
+        if op in outdoors.ACTIONS:
+            outdoors.command(self,op,args)
+            outdoors.validate(self.engine._world,self.rid,self.s)
             return
         if op == "renovate":
             renovation.renovate(self,args)
@@ -411,7 +419,7 @@ class Town:
             if aid != "":
                 if not isinstance(aid, str) or aid not in self.people or self.actors[aid]["actor_status"] != "active":
                     raise Rejected("该居民无法上岗。")
-                if self.dev and aid in self.dev.d["roles"]:
+                if self.dev and (aid in self.dev.d["roles"] or self.dev.helping(aid)):
                     raise Rejected("请先解除生产岗位。")
                 if any(other["worker"] == aid for other in self.facilities.values()):
                     raise Rejected("居民已有岗位，请先解除原职。")
@@ -498,6 +506,10 @@ class Town:
         self.s["weather"], _ = weather.advance_weather(
             self.s["weather"], self.minute, realm_seed=str(self.s["seed"]))
         if self.s.get("village"):
+            if self.s.get("outdoors"):
+                if t==360:
+                    harvest.renew(self)
+                fields.rain(self)
             community.step(self)
         if self.dev:
             self.dev.step()

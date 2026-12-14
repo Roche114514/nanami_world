@@ -11,28 +11,42 @@ from .economy import account_day
 
 def automatic(town, aid):
     v = town.s.get("village")
-    return bool(v and v["autonomy"] and aid not in v["fixed"] and not
+    return bool(v and v["autonomy"] and aid not in v["fixed"] and not town.dev.helping(aid) and not
                 any(f["worker"] == aid for f in town.facilities.values()))
 
 
 def on_shift(town, aid):
+    return not shift_pause(town, aid)
+
+
+def shift_pause(town, aid):
+    """Explain the same availability rules used by the work scheduler."""
     d, v = town.dev, town.s["village"]
     r = town.people[aid]
     start = {"夜猫子": 480, "早起": 360}.get(r.get("profile", {}).get("routine"), 405)
     t = town.minute%1440
     hours = 4 if r["energy"] < 35 or r.get("hunger",0) >= 76 else 6
-    if (r.get("holiday") == account_day(town.s) or d.d["attendance"].get(aid, 0) >= hours*60
-            or r["energy"] <= 14 or not start <= t < 1140):
-        return False
-    if 740 <= t < 790 or culture.occupied(town.s, aid) and t >= (870 if v["focus"]=="arts" else 955):
-        return False
+    if r.get("holiday") == account_day(town.s):
+        return "今天放假"
+    if d.d["attendance"].get(aid, 0) >= hours*60:
+        return "今天已收工"
+    if r["energy"] <= 14:
+        return "体力不足，休息中"
+    if not start <= t < 1140:
+        return ("明早" if t >= 1140 else "") + f"{start//60:02d}:{start%60:02d} 上班"
+    if 740 <= t < 790:
+        return "午休到 13:10"
+    if culture.occupied(town.s, aid) and t >= (870 if v["focus"]=="arts" else 955):
+        return "有演出安排"
     if r.get("hunger",0) >= 48 and (d.stock["meal"] or d.stock["bread"]):
-        return False
+        return "先去吃饭"
     if v["camp"] and not v["camp"]["choice"]:
-        return False
+        return "等待营地安排"
     # Protect the last money for work already done. No infinite new wage debt.
     wages = sum((n*town.people[a]["wage"]+59)//60 for a,n in d.d["attendance"].items())
-    return town.s["accounts"]["treasury"] >= wages + sum(town.s["debts"].values()) + r["wage"]
+    if town.s["accounts"]["treasury"] < wages + sum(town.s["debts"].values()) + r["wage"]:
+        return "镇库不足以支付时薪"
+    return ""
 
 
 def delivery_goal(town):
@@ -83,6 +97,11 @@ def choose(town, aid):
     def room(k, n=1):
         queued = stock[k]+d.reserved_space(k)
         return queued < s["goal"].get(k, d.capacity) and queued+n <= d.capacity
+    if town.s.get("outdoors",{}).get("piles"):
+        from . import cargo
+        pile,_,_ = cargo.choose(town,aid,requested=True)
+        if pile:
+            add(116,"haul")
     food = len(town.people)
     if not s["crop"] or s["crop"] <= town.minute:
         if room("grain"):
@@ -135,7 +154,8 @@ def prepare(town, aid):
         jobs.pop(aid,None)
         roles.pop(aid,None)
         return
-    if old and (old.get("spent",0) or old.get("chosen",0)+12 > town.minute):
+    if old and (old.get("spent",0) or old.get("chosen",0)+12 > town.minute or
+                old.get("bed") or old.get("pile") or old.get("resource")):
         return
     job, order = choose(town,aid)
     if not job:
