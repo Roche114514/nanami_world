@@ -324,6 +324,17 @@ class Town:
             renovation.renovate(self,args)
             validate_town(self.engine._world, self.rid, self.s)
             return
+        if op == "rename_building":
+            bid = str(args.get("building") or args.get("building_id") or "").strip()
+            new_name = str(args.get("name") or "").strip()
+            try:
+                res = self.engine._rename_building_core_locked(self.rid, bid, new_name)
+            except ValueError as exc:
+                raise Rejected(str(exc)) from exc
+            if self.dev and res.get("old_name") and res["name"] != res["old_name"]:
+                self.dev.note(f"「{res['old_name']}」更名为「{res['name']}」")
+            validate_town(self.engine._world, self.rid, self.s)
+            return
         if op in community.ACTIONS:
             community.command(self,op,args)
             validate_town(self.engine._world,self.rid,self.s)

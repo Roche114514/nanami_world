@@ -850,11 +850,11 @@
     font-size: 10px; color: var(--muted); font-family: var(--px-font);
   }
 </style>
-<link rel="stylesheet" href="css/pixel_theme.css?v=0.8.2">
-<link rel="stylesheet" href="css/tycoon.css?v=0.8.2">
-<link rel="stylesheet" href="css/town_hud.css?v=0.8.2">
-<link rel="stylesheet" href="css/willow.css?v=0.8.2">
-<link rel="stylesheet" href="css/reference_skin.css?v=0.8.2">
+<link rel="stylesheet" href="css/pixel_theme.css?v=0.8.4">
+<link rel="stylesheet" href="css/tycoon.css?v=0.8.4">
+<link rel="stylesheet" href="css/town_hud.css?v=0.8.4">
+<link rel="stylesheet" href="css/willow.css?v=0.8.4">
+<link rel="stylesheet" href="css/reference_skin.css?v=0.8.4">
 </head>
 <body>
 <!-- 1. 主菜单全屏动态舞台 + 四大入口 + 右侧滑出暖木 Box -->
@@ -1560,32 +1560,32 @@
 </div>
 <div id="toast" class="toast"></div>
 
-<script src="js/phase_weather.js?v=0.8.2"></script>
-<script src="js/vendor/xprite_phase_webgl.min.js?v=0.8.2"></script>
-<script src="js/pixel_atlas.js?v=0.8.2"></script>
-<script src="js/terrain_autotile.js?v=0.8.2"></script>
-<script src="js/title_stage.js?v=0.8.2"></script>
-<script src="js/menu_boxes.js?v=0.8.2"></script>
-<script src="js/valley_art.js?v=0.8.2"></script>
-<script src="js/tycoon/architecture.js?v=0.8.2"></script>
-<script src="js/tycoon/willow.js?v=0.8.2"></script>
-<script src="js/tycoon/rooms.js?v=0.8.2"></script>
-<script src="js/tycoon/decorate.js?v=0.8.2"></script>
-<script src="js/tycoon/planner.js?v=0.8.2"></script>
-<script src="js/tycoon/works.js?v=0.8.2"></script>
-<script src="js/tycoon/guide.js?v=0.8.2"></script>
-<script src="js/tycoon/council.js?v=0.8.2"></script>
-<script src="js/tycoon/profiles.js?v=0.8.2"></script>
-<script src="js/tycoon/journal.js?v=0.8.2"></script>
-<script src="js/tycoon/festival.js?v=0.8.2"></script>
-<script src="js/tycoon/hud.js?v=0.8.2"></script>
-<script src="js/tycoon/audio.js?v=0.8.2"></script>
-<script src="js/tycoon/town.js?v=0.8.2"></script>
-<script src="js/tycoon/cafe.js?v=0.8.2"></script>
-<script src="js/tycoon/ledger.js?v=0.8.2"></script>
-<script src="js/tycoon/labor.js?v=0.8.2"></script>
-<script src="js/tycoon/life.js?v=0.8.2"></script>
-<script src="js/reference_skin.js?v=0.8.2"></script>
+<script src="js/phase_weather.js?v=0.8.4"></script>
+<script src="js/vendor/xprite_phase_webgl.min.js?v=0.8.4"></script>
+<script src="js/pixel_atlas.js?v=0.8.4"></script>
+<script src="js/terrain_autotile.js?v=0.8.4"></script>
+<script src="js/title_stage.js?v=0.8.4"></script>
+<script src="js/menu_boxes.js?v=0.8.4"></script>
+<script src="js/valley_art.js?v=0.8.4"></script>
+<script src="js/tycoon/architecture.js?v=0.8.4"></script>
+<script src="js/tycoon/willow.js?v=0.8.4"></script>
+<script src="js/tycoon/rooms.js?v=0.8.4"></script>
+<script src="js/tycoon/decorate.js?v=0.8.4"></script>
+<script src="js/tycoon/planner.js?v=0.8.4"></script>
+<script src="js/tycoon/works.js?v=0.8.4"></script>
+<script src="js/tycoon/guide.js?v=0.8.4"></script>
+<script src="js/tycoon/council.js?v=0.8.4"></script>
+<script src="js/tycoon/profiles.js?v=0.8.4"></script>
+<script src="js/tycoon/journal.js?v=0.8.4"></script>
+<script src="js/tycoon/festival.js?v=0.8.4"></script>
+<script src="js/tycoon/hud.js?v=0.8.4"></script>
+<script src="js/tycoon/audio.js?v=0.8.4"></script>
+<script src="js/tycoon/town.js?v=0.8.4"></script>
+<script src="js/tycoon/cafe.js?v=0.8.4"></script>
+<script src="js/tycoon/ledger.js?v=0.8.4"></script>
+<script src="js/tycoon/labor.js?v=0.8.4"></script>
+<script src="js/tycoon/life.js?v=0.8.4"></script>
+<script src="js/reference_skin.js?v=0.8.4"></script>
 <script>
 const PLUGIN = "community.nanami.world";
 const PAGE = "world_canvas";
@@ -1673,6 +1673,10 @@ const state = {
   terrainTileRevision: 0,
   selectedBlueprintId: "",
   selectedEntityId: "",
+  selectedBuildingId: "",
+  placeTurns: 0,
+  placeFlipX: false,
+  movingBuilding: null,
   highlightPos: null,
   hoverCell: null,
   drag: null,
@@ -3474,6 +3478,9 @@ function setUiMode(mode) {
   }
   if (state.uiMode !== "build") {
     state.selectedBlueprintId = "";
+    state.placeTurns = 0;
+    state.placeFlipX = false;
+    state.movingBuilding = null;
     state.tool = "select";
     const cancelBtn = el("btn-cancel-brush");
     if (cancelBtn) cancelBtn.classList.add("hidden");
@@ -3752,6 +3759,10 @@ function enterWorld(spaceId) {
   clearCanvasDrag();
   state.selectedEntityId = "";
   state.selectedBlueprintId = "";
+  state.selectedBuildingId = "";
+  state.placeTurns = 0;
+  state.placeFlipX = false;
+  state.movingBuilding = null;
   state.windowSpaceId = spaceId;
   state.view = "world";
   renderViewShell();
@@ -6565,16 +6576,49 @@ function renderViewport() {
       if (snap.tycoon?.village && WillowArt.tree(ctx,ent,dx,dy,dw,dh,snap)) continue;
       const threshold = window.TownRooms?.threshold(snap,ent);
       if (!threshold) drawEntityBase(ctx, ent, space, pal, dx, dy, dw, dh);
-      const atlasDrawn = threshold || window.TownArt?.furniture(ctx,ent._fixture,dx,dy,dw,dh)
-        || window.ValleyArt?.furnishing(ctx,townRoom,ent,dx,dy,dw,dh) || (window.TerrainRenderer
-        ? window.TerrainRenderer.drawAtlasEntityIfMatched(ctx, ent, space, lighting, dx, dy, dw, dh, TILE, wCode, stageIndex)
-        : false);
-      if (!atlasDrawn) {
+      const entTurns = ((Number(ent.turns || 0) % 4) + 4) % 4;
+      const entFlipX = Boolean(ent.flip_x);
+      const useEntTransform = (entTurns !== 0 || entFlipX) && !threshold && !ent._fixture;
+      const drawEntityVisual = (rx, ry, rw, rh) => {
+        const drawn = threshold || window.TownArt?.furniture(ctx,ent._fixture,rx,ry,rw,rh)
+          || window.ValleyArt?.furnishing(ctx,townRoom,ent,rx,ry,rw,rh) || (window.TerrainRenderer
+          ? window.TerrainRenderer.drawAtlasEntityIfMatched(ctx, ent, space, lighting, rx, ry, rw, rh, TILE, wCode, stageIndex)
+          : false);
+        if (!drawn) {
+          const frame = chooseEntityFrame(ent);
+          drawSprite(ctx, ent.sprite || {}, frame, pal, rx, ry, rw, rh, ent.name, pal.terminal.accent);
+        }
+        return drawn;
+      };
+      if (!threshold && !ent._fixture && window.TerrainRenderer && Number(ent.z) >= 0) {
+        const previewAtlas = window.TownArt?.furniture ? false : false;
+        void previewAtlas;
+      }
+      if (useEntTransform) {
         if (window.TerrainRenderer && Number(ent.z) >= 0) {
           window.TerrainRenderer.drawPixelEllipseShadow(ctx, dx + dw / 2, dy + dh - 4, Math.max(8, dw * 0.40), Math.max(3, Math.min(8, dh * 0.14)), 0.24);
         }
-        const frame = chooseEntityFrame(ent);
-        drawSprite(ctx, ent.sprite || {}, frame, pal, dx, dy, dw, dh, ent.name, pal.terminal.accent);
+        const rawW = (entTurns % 2 === 1) ? dh : dw;
+        const rawH = (entTurns % 2 === 1) ? dw : dh;
+        ctx.save();
+        ctx.imageSmoothingEnabled = false;
+        ctx.translate(dx + dw / 2, dy + dh / 2);
+        if (entFlipX) ctx.scale(-1, 1);
+        if (entTurns) ctx.rotate((entTurns * Math.PI) / 2);
+        drawEntityVisual(-rawW / 2, -rawH / 2, rawW, rawH);
+        ctx.restore();
+      } else {
+        const atlasDrawn = threshold || window.TownArt?.furniture(ctx,ent._fixture,dx,dy,dw,dh)
+          || window.ValleyArt?.furnishing(ctx,townRoom,ent,dx,dy,dw,dh) || (window.TerrainRenderer
+          ? window.TerrainRenderer.drawAtlasEntityIfMatched(ctx, ent, space, lighting, dx, dy, dw, dh, TILE, wCode, stageIndex)
+          : false);
+        if (!atlasDrawn) {
+          if (window.TerrainRenderer && Number(ent.z) >= 0) {
+            window.TerrainRenderer.drawPixelEllipseShadow(ctx, dx + dw / 2, dy + dh - 4, Math.max(8, dw * 0.40), Math.max(3, Math.min(8, dh * 0.14)), 0.24);
+          }
+          const frame = chooseEntityFrame(ent);
+          drawSprite(ctx, ent.sprite || {}, frame, pal, dx, dy, dw, dh, ent.name, pal.terminal.accent);
+        }
       }
       AmbientFX.entity(ctx, ent, dx + dw / 2, dy + Math.min(dh * .38, TILE * .54),
         AmbientFX.visibleAt(visAlphaGrid, space, ent.x, ent.y + item.fh - 1), nowMs);
@@ -6661,7 +6705,16 @@ function renderViewport() {
           dh = Math.round(cv.height * S);
           dx = Math.round(ccx - dw / 2);
           dy = Math.round(ccy - dh / 2 + 4);
-          ctx.drawImage(cv, dx, dy, dw, dh);
+          const bedTurns = bed ? (((Number(bed.turns || 0) % 4) + 4) % 4) : 0;
+          if (bedTurns) {
+            ctx.save();
+            ctx.translate(ccx, ccy + 4);
+            ctx.rotate((bedTurns * Math.PI) / 2);
+            ctx.drawImage(cv, -dw / 2, -dh / 2, dw, dh);
+            ctx.restore();
+          } else {
+            ctx.drawImage(cv, dx, dy, dw, dh);
+          }
           pdDrawZzz(ctx, dx + dw * 0.22, dy + 4, nowMs);
         } else {
           const live = act.runtime_activity;
@@ -6958,11 +7011,94 @@ function renderViewport() {
     markProjectedCell(ctx, space, state.hoverCell.x, state.hoverCell.y);
   } else if (state.hoverCell && state.selectedBlueprintId) {
     const bp = snap.blueprints.find((b) => b.blueprint_id === state.selectedBlueprintId);
-    const fw = (bp && bp.footprint && bp.footprint[0]) || 1;
-    const fh = (bp && bp.footprint && bp.footprint[1]) || 1;
+    const rawFw = (bp && bp.footprint && bp.footprint[0]) || 1;
+    const rawFh = (bp && bp.footprint && bp.footprint[1]) || 1;
+    const pTurns = ((Number(state.placeTurns || 0) % 4) + 4) % 4;
+    const pFlipX = Boolean(state.placeFlipX);
+    const fw = (pTurns % 2 === 1) ? rawFh : rawFw;
+    const fh = (pTurns % 2 === 1) ? rawFw : rawFh;
+    const px = state.hoverCell.x * TILE;
+    const py = tileTopY(space, state.hoverCell.x, state.hoverCell.y);
+    const pw = fw * TILE;
+    const ph = fh * TILE;
+    if (bp) {
+      ctx.save();
+      ctx.globalAlpha = 0.62;
+      ctx.imageSmoothingEnabled = false;
+      ctx.translate(px + pw / 2, py + ph / 2);
+      if (pFlipX) ctx.scale(-1, 1);
+      if (pTurns) ctx.rotate((pTurns * Math.PI) / 2);
+      const drawW = (pTurns % 2 === 1) ? ph : pw;
+      const drawH = (pTurns % 2 === 1) ? pw : ph;
+      const frame = (bp.sprite && bp.sprite.frames && (bp.sprite.frames.default || Object.values(bp.sprite.frames)[0])) || null;
+      drawSprite(ctx, bp.sprite || {}, frame, pal, -drawW / 2, -drawH / 2, drawW, drawH, bp.name, pal.terminal.accent);
+      ctx.restore();
+    }
     ctx.strokeStyle = "#78d69a";
     ctx.lineWidth = 2;
     drawProjectedOutline(ctx, space, state.hoverCell.x, state.hoverCell.y, fw, fh, 2);
+  }
+  if (state.movingBuilding && space.space_kind === "town" && !snap.tycoon) {
+    const mb = state.movingBuilding;
+    const prev = previewSandboxBuildingMove(snap, mb, state.hoverCell || { x: mb.x + Math.floor(mb.w / 2), y: mb.y + Math.floor(mb.h / 2) });
+    if (prev) {
+      ctx.save();
+      const ok = !prev.reason;
+      ctx.fillStyle = ok ? "rgba(120, 214, 154, 0.28)" : "rgba(240, 110, 110, 0.32)";
+      ctx.strokeStyle = ok ? "#78d69a" : "#ff7b7b";
+      ctx.lineWidth = 2;
+      for (let gx = prev.x; gx < prev.x + prev.w; gx++) {
+        for (let gy = prev.y; gy < prev.y + prev.h; gy++) {
+          if (gx >= 0 && gx < space.width && gy >= 0 && gy < space.height) {
+            markProjectedCell(ctx, space, gx, gy, true);
+          }
+        }
+      }
+      if (prev.x >= 0 && prev.y >= 0 && prev.x + prev.w <= space.width && prev.y + prev.h <= space.height) {
+        drawProjectedOutline(ctx, space, prev.x, prev.y, prev.w, prev.h, 1);
+      }
+      if (prev.landing.x >= 0 && prev.landing.x < space.width && prev.landing.y >= 0 && prev.landing.y < space.height) {
+        const lx = prev.landing.x * TILE;
+        const ly = tileTopY(space, prev.landing.x, prev.landing.y);
+        ctx.fillStyle = ok ? "rgba(42, 30, 20, 0.88)" : "rgba(95, 24, 24, 0.88)";
+        ctx.fillRect(lx + 4, ly + 4, TILE - 8, TILE - 8);
+        ctx.fillStyle = ok ? "#ffd166" : "#ff9b9b";
+        ctx.font = "bold 24px sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        const arrow = { south: "↓", west: "←", north: "↑", east: "→" }[prev.side] || "↓";
+        ctx.fillText(arrow, lx + TILE / 2, ly + TILE / 2 + 1);
+      }
+      const sideLabel = { south: "南", west: "西", north: "北", east: "东" }[prev.side] || "南";
+      const tip = prev.reason
+        ? ("不可落位 · " + prev.reason)
+        : ("移动「" + mb.name + "」· 门朝" + sideLabel + " · 左键落位 · R 转向 · Esc 取消");
+      ctx.font = "bold 12px sans-serif";
+      const tw = Math.ceil(ctx.measureText(tip).width) + 18;
+      const anchorX = Math.max(0, Math.min(space.width - 1, prev.x + Math.floor(prev.w / 2)));
+      const anchorY = Math.max(0, Math.min(space.height - 1, prev.y));
+      const tx = Math.max(6, Math.min(W - tw - 6, anchorX * TILE + TILE / 2 - tw / 2));
+      const ty = Math.max(topEdge + 6, tileTopY(space, anchorX, anchorY) - 28);
+      ctx.fillStyle = ok ? "rgba(20, 26, 22, 0.94)" : "rgba(48, 18, 20, 0.94)";
+      ctx.fillRect(tx, ty, tw, 22);
+      ctx.strokeStyle = ok ? "#78d69a" : "#ff7b7b";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(tx, ty, tw, 22);
+      ctx.fillStyle = ok ? "#e9f9ee" : "#ffd0d0";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(tip, tx + tw / 2, ty + 11);
+      ctx.restore();
+    }
+  } else if (state.selectedBuildingId && space.space_kind === "town" && !snap.tycoon) {
+    const selB = (space.buildings || []).find((b) => b.building_id === state.selectedBuildingId);
+    if (selB) {
+      ctx.save();
+      ctx.strokeStyle = "#ffd166";
+      ctx.lineWidth = 3;
+      drawProjectedOutline(ctx, space, Number(selB.x || 0), Number(selB.y || 0), Number(selB.w || 1), Number(selB.h || 1), 1);
+      ctx.restore();
+    }
   }
   if (state.highlightPos) {
     ctx.strokeStyle = "#ffd166";
@@ -7732,9 +7868,13 @@ function renderAssetsPanel() {
 
     card.onclick = () => {
       state.selectedBlueprintId = state.selectedBlueprintId === bp.blueprint_id ? "" : bp.blueprint_id;
+      state.placeTurns = 0;
+      state.placeFlipX = false;
+      state.movingBuilding = null;
+      state.selectedBuildingId = "";
       if (state.selectedBlueprintId && state.tool !== "select") setBuilderTool("select");
       el("btn-cancel-brush").classList.toggle("hidden", !state.selectedBlueprintId);
-      el("place-hint").textContent = state.selectedBlueprintId ? ("点击画布放入「" + bp.name + "」") : "未选中放置笔刷";
+      el("place-hint").textContent = state.selectedBlueprintId ? ("点击画布放入「" + bp.name + "」（R 旋转 / F 镜像）") : "未选中放置笔刷";
       renderAssetsPanel();
       renderInspector();
       renderViewport();
@@ -8280,6 +8420,307 @@ function describeKeyLoanEvent(event, snap) {
   return [labels[event.kind], [actor, loan?.item_name, details].filter(Boolean).join(" · ")];
 }
 
+function inferBuildingSideLocal(b) {
+  const raw = String(b?.entrance_side || "").trim().toLowerCase();
+  if (["south", "north", "west", "east"].includes(raw)) return raw;
+  const bx = Number(b?.x || 0), by = Number(b?.y || 0);
+  const bw = Math.max(1, Number(b?.w || 1)), bh = Math.max(1, Number(b?.h || 1));
+  const dx = Number(b?.door_x ?? (bx + Math.floor(bw / 2)));
+  const dy = Number(b?.door_y ?? (by + bh - 1));
+  if (dy === by && bh > 1) return "north";
+  if (dx === bx && bw > 1 && dy !== by + bh - 1) return "west";
+  if (dx === bx + bw - 1 && bw > 1 && dy !== by + bh - 1) return "east";
+  return "south";
+}
+
+function buildingDoorAndLandingLocal(x, y, w, h, side) {
+  if (side === "north") return { door_x: x + Math.floor(w / 2), door_y: y, landing: { x: x + Math.floor(w / 2), y: y - 1 } };
+  if (side === "west") return { door_x: x, door_y: y + Math.floor(h / 2), landing: { x: x - 1, y: y + Math.floor(h / 2) } };
+  if (side === "east") return { door_x: x + w - 1, door_y: y + Math.floor(h / 2), landing: { x: x + w, y: y + Math.floor(h / 2) } };
+  return { door_x: x + Math.floor(w / 2), door_y: y + h - 1, landing: { x: x + Math.floor(w / 2), y: y + h } };
+}
+
+function previewSandboxBuildingMove(snap, mb, anchorCell) {
+  if (!snap || !mb || !anchorCell) return null;
+  const sp = snap.space;
+  if (!sp || sp.space_kind !== "town") return null;
+  const w = Math.max(1, Number(mb.w || 1));
+  const h = Math.max(1, Number(mb.h || 1));
+  const x = anchorCell.x - Math.floor(w / 2);
+  const y = anchorCell.y - Math.floor(h / 2);
+  const side = mb.side || "south";
+  const { door_x, door_y, landing } = buildingDoorAndLandingLocal(x, y, w, h, side);
+  let reason = "";
+  const inBounds = (cx, cy) => cx >= 0 && cx < sp.width && cy >= 0 && cy < sp.height;
+  if (!inBounds(x, y) || !inBounds(x + w - 1, y + h - 1)) reason = "超出地图边界";
+  else if (!inBounds(landing.x, landing.y)) reason = "正门外缺少地图内落脚格";
+
+  const oldContains = (cx, cy) => cx >= mb.x && cx < mb.x + w && cy >= mb.y && cy < mb.y + h;
+  if (!reason) {
+    for (const ob of sp.buildings || []) {
+      if (ob.building_id === mb.buildingId && ob.interior_space_id === mb.interiorSpaceId) continue;
+      const ox = Number(ob.x || 0), oy = Number(ob.y || 0), ow = Math.max(1, Number(ob.w || 1)), oh = Math.max(1, Number(ob.h || 1));
+      if (x < ox + ow && x + w > ox && y < oy + oh && y + h > oy) {
+        reason = "与「" + (ob.name || "其他建筑") + "」重叠";
+        break;
+      }
+      const ofront = buildingDoorAndLandingLocal(ox, oy, ow, oh, inferBuildingSideLocal(ob)).landing;
+      if (ofront.x >= x && ofront.x < x + w && ofront.y >= y && ofront.y < y + h) {
+        reason = "会堵住「" + (ob.name || "其他建筑") + "」正门";
+        break;
+      }
+      if (landing.x >= ox && landing.x < ox + ow && landing.y >= oy && landing.y < oy + oh) {
+        reason = "门口落脚点撞到「" + (ob.name || "其他建筑") + "」";
+        break;
+      }
+    }
+  }
+  if (!reason) {
+    const baseElev = Number(sp.elevations?.[landing.x + "," + landing.y] || 0);
+    for (let cx = x; cx < x + w && !reason; cx++) {
+      for (let cy = y; cy < y + h && !reason; cy++) {
+        if (Number(sp.elevations?.[cx + "," + cy] || 0) !== baseElev) {
+          reason = "需要与门口同高的平地";
+          break;
+        }
+        if (oldContains(cx, cy)) continue;
+        const { meta, tid } = resolveTileMeta(sp, cx, cy);
+        if (tid === "void" || !meta.walkable || meta.is_wall) {
+          reason = "目标地基遇到障碍地形";
+          break;
+        }
+        if (sp.stairs?.[cx + "," + cy]) {
+          reason = "不能压在台阶通道上";
+          break;
+        }
+      }
+    }
+    if (!reason && !oldContains(landing.x, landing.y)) {
+      const { meta, tid } = resolveTileMeta(sp, landing.x, landing.y);
+      if (tid === "void" || !meta.walkable || meta.is_wall) reason = "正门外一格无法通行，可按 R 转向";
+    }
+  }
+  if (!reason) {
+    for (const ent of snap.entities || []) {
+      if (ent.space_id !== sp.space_id || Number(ent.z) < 0) continue;
+      if (ent.traits?.portal?.target_space_id && ent.traits.portal.target_space_id === mb.interiorSpaceId) continue;
+      const efw = (ent.footprint && ent.footprint[0]) || 1;
+      const efh = (ent.footprint && ent.footprint[1]) || 1;
+      if (ent.x < x + w && ent.x + efw > x && ent.y < y + h && ent.y + efh > y) {
+        reason = "地基被「" + (ent.name || "户外物品") + "」占用";
+        break;
+      }
+    }
+  }
+  if (!reason) {
+    for (const act of snap.actors || []) {
+      if (act.space_id === sp.space_id && act.actor_status !== "missing"
+          && act.x >= x && act.x < x + w && act.y >= y && act.y < y + h) {
+        reason = "目标地基内有角色站立";
+        break;
+      }
+    }
+  }
+  return { x, y, w, h, door_x, door_y, side, landing, reason };
+}
+
+function startMoveSandboxBuilding(b) {
+  const snap = state.snap;
+  if (!snap || !b) return;
+  if (snap.tycoon) return;
+  const realmSid = snap.realm_space_id || snap.space?.space_id || "";
+  const beginNow = () => {
+    const cur = state.snap;
+    const liveB = (cur?.space?.buildings || []).find((x) => x.building_id === b.building_id || x.interior_space_id === b.interior_space_id) || b;
+    if (state.uiMode !== "build") setUiMode("build");
+    state.selectedBlueprintId = "";
+    state.selectedEntityId = "";
+    state.selectedBuildingId = liveB.building_id;
+    setBuilderTool("select");
+    state.movingBuilding = {
+      townSpaceId: cur.space.space_id,
+      buildingId: liveB.building_id,
+      interiorSpaceId: liveB.interior_space_id || "",
+      name: liveB.name || "建筑",
+      x: Number(liveB.x || 0),
+      y: Number(liveB.y || 0),
+      w: Math.max(1, Number(liveB.w || 1)),
+      h: Math.max(1, Number(liveB.h || 1)),
+      side: inferBuildingSideLocal(liveB),
+      autoRoad: true,
+    };
+    renderInspector();
+    renderViewport();
+    toast("请在城镇地图点击新位置落位「" + state.movingBuilding.name + "」（按 R 旋转门向，Esc 取消）");
+  };
+  if (snap.space?.space_id !== realmSid && realmSid) {
+    enterWorld(realmSid).then(beginNow);
+  } else {
+    beginNow();
+  }
+}
+
+async function commitSandboxBuildingMove(cell) {
+  const mb = state.movingBuilding;
+  const snap = state.snap;
+  if (!mb || !snap) return;
+  const prev = previewSandboxBuildingMove(snap, mb, cell);
+  if (!prev) return;
+  if (prev.reason) {
+    toast(prev.reason, true);
+    return;
+  }
+  try {
+    const res = await runBuildAction("move_building", {
+      space_id: mb.townSpaceId,
+      town_space_id: mb.townSpaceId,
+      building_id: mb.buildingId,
+      x: prev.x,
+      y: prev.y,
+      entrance_side: prev.side,
+      auto_connect_road: Boolean(mb.autoRoad),
+    });
+    const moved = res.building || {};
+    state.movingBuilding = null;
+    state.selectedBuildingId = moved.building_id || mb.buildingId;
+    renderInspector();
+    renderViewport();
+    const roadTip = moved.walkway_cells ? ("，并自动接通 " + moved.walkway_cells + " 格道路") : "";
+    toast("已将「" + (moved.name || mb.name) + "」移动到新位置" + roadTip);
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+function rotateSelectedEntity(deltaTurns, nextFlipX) {
+  const snap = state.snap;
+  if (!snap || snap.tycoon || state.uiMode === "roam" || isStoryWorld()) return;
+  const ent = (snap.entities || []).find((e) => e.entity_id === state.selectedEntityId);
+  if (!ent) return;
+  const payload = { entity_id: ent.entity_id, space_id: ent.space_id };
+  if (deltaTurns !== null && deltaTurns !== undefined) payload.delta_turns = deltaTurns;
+  if (nextFlipX !== null && nextFlipX !== undefined) payload.flip_x = Boolean(nextFlipX);
+  runBuildAction("rotate_entity", payload)
+    .then((res) => {
+      const updated = res.entity || {};
+      const deg = ((Number(updated.turns || 0) % 4) * 90);
+      toast("已更新「" + (updated.name || ent.name) + "」朝向：" + deg + "°" + (updated.flip_x ? " · 镜像" : ""));
+    })
+    .catch((e) => toast(e.message, true));
+}
+
+function openRenameBuildingModal(building, opts = {}) {
+  const snap = state.snap;
+  if (!snap || !building) return;
+  const isTycoon = Boolean(opts.tycoon || snap.tycoon);
+  const oldName = String(building.name || "建筑");
+  const targetId = String(building.interior_space_id || building.building_id || "");
+  const townSid = String(opts.townSpaceId || snap.realm_space_id || snap.space?.space_id || "");
+  showModal("重命名建筑",
+    '<div class="form-grid">'
+    + '<div class="field full"><label>新建筑名称（最多 16 字，同步更新招牌、门牌与室内空间）</label>'
+    + '<input class="px-inp" id="rb-name-input" maxlength="16" value="' + esc(oldName) + '" placeholder="输入新的建筑名字"></div>'
+    + "</div>",
+    [
+      { label: "取消", onClick: closeModal },
+      {
+        label: "保存新名字",
+        cls: "primary",
+        onClick: async (btn) => {
+          const nextName = (el("rb-name-input")?.value || "").trim();
+          if (!nextName) return toast("请输入建筑名称", true);
+          if (nextName === oldName) { closeModal(); return; }
+          btn.disabled = true;
+          try {
+            if (isTycoon && window.CafeUI) {
+              const ok = await CafeUI.command("rename_building", { building: targetId, name: nextName });
+              if (ok) {
+                closeModal();
+                toast("已更名为「" + nextName + "」");
+              } else {
+                btn.disabled = false;
+              }
+            } else {
+              await runBuildAction("rename_building", {
+                space_id: snap.active_space_id || townSid,
+                town_space_id: townSid,
+                building_id: building.building_id || targetId,
+                name: nextName,
+              });
+              closeModal();
+              toast("已将「" + oldName + "」更名为「" + nextName + "」");
+            }
+          } catch (e) {
+            btn.disabled = false;
+            toast(e.message, true);
+          }
+        },
+      },
+    ],
+    "narrow",
+  );
+  setTimeout(() => {
+    const inp = el("rb-name-input");
+    if (inp) {
+      inp.focus();
+      inp.select();
+      inp.onkeydown = (ev) => {
+        if (ev.key === "Enter") {
+          ev.preventDefault();
+          const okBtn = document.querySelector("#modal-foot .px-btn.primary");
+          if (okBtn) okBtn.click();
+        }
+      };
+    }
+  }, 20);
+}
+window.openRenameBuildingModal = openRenameBuildingModal;
+
+function openTownBuildingsModal(townSid) {
+  const snap = state.snap;
+  if (!snap) return;
+  const realmSp = (snap.spaces || []).find((s) => s.space_id === townSid) || snap.space || {};
+  const list = Array.isArray(realmSp.buildings) ? realmSp.buildings : [];
+  const sideLabel = { south: "朝南", north: "朝北", west: "朝西", east: "朝东" };
+  const rows = list.length
+    ? list.map((b, i) => {
+        const side = sideLabel[inferBuildingSideLocal(b)] || "朝南";
+        return '<div class="menu-item-btn" style="display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:default;">'
+          + '<div><b>' + esc(b.name || b.building_id) + '</b><span>' + Number(b.w || 1) + '×' + Number(b.h || 1) + ' · ' + side + ' · (' + Number(b.x || 0) + ',' + Number(b.y || 0) + ')</span></div>'
+          + '<div style="display:flex;gap:6px;flex-shrink:0;">'
+          + '<button type="button" class="px-btn tb-mgr-rename" data-idx="' + i + '">改名</button>'
+          + '<button type="button" class="px-btn primary tb-mgr-move" data-idx="' + i + '">移动</button>'
+          + '<button type="button" class="px-btn tb-mgr-enter" data-idx="' + i + '">进入</button>'
+          + '</div></div>';
+      }).join("")
+    : '<div style="padding:12px;color:var(--muted);">当前城镇还没有已登记的建筑。</div>';
+
+  showModal("本镇建筑管理 — " + (realmSp.name || townSid),
+    '<div style="display:flex;flex-direction:column;gap:8px;max-height:56vh;overflow:auto;">' + rows + '</div>',
+    [{ label: "关闭", onClick: closeModal }],
+  );
+  document.querySelectorAll(".tb-mgr-rename").forEach((btn) => {
+    btn.onclick = () => {
+      const b = list[Number(btn.dataset.idx)];
+      if (b) openRenameBuildingModal(b, { townSpaceId: realmSp.space_id });
+    };
+  });
+  document.querySelectorAll(".tb-mgr-move").forEach((btn) => {
+    btn.onclick = () => {
+      const b = list[Number(btn.dataset.idx)];
+      closeModal();
+      if (b) startMoveSandboxBuilding(b);
+    };
+  });
+  document.querySelectorAll(".tb-mgr-enter").forEach((btn) => {
+    btn.onclick = () => {
+      const b = list[Number(btn.dataset.idx)];
+      closeModal();
+      if (b && b.interior_space_id) enterWorld(b.interior_space_id);
+    };
+  });
+}
+
 function renderInspector() {
   const snap = state.snap;
   const boxEl = el("inspector");
@@ -8292,13 +8733,93 @@ function renderInspector() {
     return;
   }
 
+  const addAct = (label, fn, cls) => {
+    const b = document.createElement("button");
+    b.className = "px-btn" + (cls ? " " + cls : "");
+    b.textContent = label;
+    b.onclick = fn;
+    actsEl.appendChild(b);
+  };
+
+  if (state.movingBuilding && snap && !snap.tycoon) {
+    const mb = state.movingBuilding;
+    const sideLabel = { south: "朝南", west: "朝西", north: "朝北", east: "朝东" }[mb.side] || "朝南";
+    boxEl.classList.remove("hidden");
+    titleEl.textContent = "移动建筑：「" + mb.name + "」（" + mb.w + "×" + mb.h + " · " + sideLabel + "）";
+    subEl.textContent = "点击城镇空地落位，按 R 键切换正门朝向，Esc 取消；支持 Ctrl+Z 撤销。";
+    addAct("旋转门向 (R)", () => {
+      const sides = ["south", "west", "north", "east"];
+      mb.side = sides[(sides.indexOf(mb.side) + 1) % 4];
+      renderInspector();
+      renderViewport();
+    });
+    const roadLbl = document.createElement("label");
+    roadLbl.className = "trait-chip";
+    roadLbl.style.margin = "0 4px";
+    const roadChk = document.createElement("input");
+    roadChk.type = "checkbox";
+    roadChk.checked = Boolean(mb.autoRoad);
+    roadChk.onchange = () => { mb.autoRoad = Boolean(roadChk.checked); };
+    roadLbl.appendChild(roadChk);
+    roadLbl.appendChild(document.createTextNode(" 移动后自动接路"));
+    actsEl.appendChild(roadLbl);
+    addAct("取消移动 (Esc)", () => {
+      state.movingBuilding = null;
+      renderInspector();
+      renderViewport();
+    });
+    return;
+  }
+
   const ent = snap && snap.entities.find((e) => e.entity_id === state.selectedEntityId);
   if (!ent) {
     if (state.selectedBlueprintId) {
       const bp = snap && (snap.blueprints || []).find((b) => b.blueprint_id === state.selectedBlueprintId);
+      const deg = ((Number(state.placeTurns || 0) % 4) * 90);
       boxEl.classList.remove("hidden");
-      titleEl.textContent = "待放置：「" + (bp ? bp.name : state.selectedBlueprintId) + "」";
-      subEl.textContent = "点击画布空位放入空间，或拖放/放置到桌面上（z=1）。";
+      titleEl.textContent = "待放置：「" + (bp ? bp.name : state.selectedBlueprintId) + "」· " + deg + "°" + (state.placeFlipX ? " · 镜像" : "");
+      subEl.textContent = "点击画布空位放入空间，或放入桌面（z=1）；按 R 旋转 90°，按 F 左右镜像。";
+      addAct("旋转 90° (R)", () => {
+        state.placeTurns = (Number(state.placeTurns || 0) + 1) % 4;
+        renderInspector();
+        renderViewport();
+      });
+      addAct(state.placeFlipX ? "取消镜像 (F)" : "左右镜像 (F)", () => {
+        state.placeFlipX = !state.placeFlipX;
+        renderInspector();
+        renderViewport();
+      });
+      addAct("取消放置", () => {
+        state.selectedBlueprintId = "";
+        state.placeTurns = 0;
+        state.placeFlipX = false;
+        el("btn-cancel-brush").classList.add("hidden");
+        el("place-hint").textContent = "未选中放置笔刷";
+        renderAssetsPanel();
+        renderInspector();
+        renderViewport();
+      });
+    } else if (state.selectedBuildingId && snap && snap.space?.space_kind === "town" && !snap.tycoon) {
+      const b = (snap.space.buildings || []).find((x) => x.building_id === state.selectedBuildingId);
+      if (!b) {
+        state.selectedBuildingId = "";
+        boxEl.classList.add("hidden");
+        return;
+      }
+      const sideLabel = { south: "正门朝南", north: "正门朝北", west: "正门朝西", east: "正门朝东" }[inferBuildingSideLocal(b)] || "正门朝南";
+      boxEl.classList.remove("hidden");
+      titleEl.textContent = "建筑：「" + b.name + "」(" + b.w + "×" + b.h + " · " + sideLabel + ")";
+      subEl.textContent = "可随时重命名或移动到城镇其他空地，室内家具、楼层与门洞会自动保持同步。";
+      addAct("改名", () => openRenameBuildingModal(b, { townSpaceId: snap.space.space_id }), "primary");
+      addAct("移动位置", () => startMoveSandboxBuilding(b), "primary");
+      if (b.interior_space_id) {
+        addAct("进入室内", () => enterWorld(b.interior_space_id));
+      }
+      addAct("取消选中", () => {
+        state.selectedBuildingId = "";
+        renderInspector();
+        renderViewport();
+      });
     } else {
       boxEl.classList.add("hidden");
     }
@@ -8315,13 +8836,6 @@ function renderInspector() {
   subEl.textContent = ent.detail ? ent.brief + " — " + ent.detail : ent.brief;
 
   const tr = ent.traits || {};
-  const addAct = (label, fn, cls) => {
-    const b = document.createElement("button");
-    b.className = "px-btn" + (cls ? " " + cls : "");
-    b.textContent = label;
-    b.onclick = fn;
-    actsEl.appendChild(b);
-  };
 
   if (tr.switchable) {
     addAct(tr.switchable.is_on ? "关掉" : "打开", () => interactAndToast(ent.entity_id, tr.switchable.is_on ? "turn_off" : "turn_on"));
@@ -8355,6 +8869,13 @@ function renderInspector() {
     if (tr.portal.target_space_id) {
       const tsp = (snap.spaces || []).find((s) => s.space_id === tr.portal.target_space_id);
       addAct("进入" + (tsp ? ("「" + tsp.name + "」") : ""), () => runDoorTransition(ent.entity_id), "primary");
+      if (!snap.tycoon && snap.space?.space_kind === "town") {
+        const linkedBldg = (snap.space.buildings || []).find((b) => b.interior_space_id === tr.portal.target_space_id);
+        if (linkedBldg) {
+          addAct("建筑改名", () => openRenameBuildingModal(linkedBldg, { townSpaceId: snap.space.space_id }));
+          addAct("移动建筑", () => startMoveSandboxBuilding(linkedBldg));
+        }
+      }
     }
     addAct(
       tr.portal.is_open ? "关门" : "开门",
@@ -8376,6 +8897,10 @@ function renderInspector() {
     if (openBox) {
       addAct("放进" + openBox.name, () => runAction("move_entity", { entity_id: ent.entity_id, x: openBox.x, y: openBox.y, target_parent_id: "entity:" + openBox.entity_id }).catch((e) => toast(e.message, true)));
     }
+  }
+  if (!snap.tycoon && Number(ent.z) >= 0) {
+    addAct("旋转 90° (R)", () => rotateSelectedEntity(1, null));
+    addAct(ent.flip_x ? "取消镜像 (F)" : "左右镜像 (F)", () => rotateSelectedEntity(0, !ent.flip_x));
   }
   addAct("改描述", () => openEntityEditModal(ent));
   addAct("收走", () => openConfirm("确定从空间收走「" + ent.name + "」吗？", () => runAction("remove_entity", { entity_id: ent.entity_id, space_id: ent.space_id }).then(() => { state.selectedEntityId = ""; })), "danger");
@@ -8457,6 +8982,19 @@ function hitTestCanvas(cx, cy) {
     const fh = (ent.footprint && ent.footprint[1]) || 1;
     if (cx >= ent.x && cx < ent.x + fw && cy >= ent.y && cy < ent.y + fh) {
       return { kind: "entity", id: ent.entity_id };
+    }
+  }
+  return null;
+}
+
+function hitTestBuilding(cx, cy) {
+  const snap = state.snap;
+  if (!snap || snap.tycoon || snap.space?.space_kind !== "town") return null;
+  for (const b of snap.space.buildings || []) {
+    const bx = Number(b.x || 0), by = Number(b.y || 0);
+    const bw = Math.max(1, Number(b.w || 1)), bh = Math.max(1, Number(b.h || 1));
+    if (cx >= bx && cx < bx + bw && cy >= by && cy < by + bh) {
+      return b;
     }
   }
   return null;
@@ -8637,7 +9175,11 @@ function captureBuildStamp(snap, rect) {
     const [w, h] = entity.footprint || [1, 1];
     const x = entity.x - rect.x, y = entity.y - rect.y;
     if (x < 0 || y < 0 || x + w > rect.w || y + h > rect.h) return [];
-    return [{ x, y, blueprint_id: entity.blueprint_id, footprint: [w, h], z: entity.z }];
+    return [{
+      x, y, blueprint_id: entity.blueprint_id, footprint: [w, h], z: entity.z,
+      ...(entity.turns ? { turns: Number(entity.turns) % 4 } : {}),
+      ...(entity.flip_x ? { flip_x: true } : {}),
+    }];
   });
   return { width: rect.w, height: rect.h, tiles, elevations, stairs, cliff_styles, stair_styles, entities };
 }
@@ -9136,7 +9678,7 @@ function setupCanvasEvents(interact, talk) {
       }
       return;
     }
-    if ((state.drag && state.drag.mode === "rect") || state.selectedBlueprintId || state.tool !== "select") {
+    if ((state.drag && state.drag.mode === "rect") || state.selectedBlueprintId || state.movingBuilding || state.tool !== "select") {
       renderViewport();
       return;
     }
@@ -9164,7 +9706,7 @@ function setupCanvasEvents(interact, talk) {
       if (wrap) wrap.classList.remove("panning");
     }
     state.hoverCell = null;
-    if (state.selectedBlueprintId || state.tool !== "select") renderViewport();
+    if (state.selectedBlueprintId || state.movingBuilding || state.tool !== "select") renderViewport();
   });
 
   canvas.addEventListener("mousedown", (ev) => {
@@ -9214,19 +9756,41 @@ function setupCanvasEvents(interact, talk) {
       renderViewport();
       return;
     }
+    if (state.movingBuilding && !state.snap.tycoon) {
+      if (ev.button === 2) {
+        state.movingBuilding = null;
+        renderInspector();
+        renderViewport();
+        return;
+      }
+      if (ev.button === 0) {
+        commitSandboxBuildingMove(cell);
+      }
+      return;
+    }
     if (state.selectedBlueprintId) {
       state.drag = { mode: "place", start: cell };
       return;
     }
     const hit = hitTestCanvas(cell.x, cell.y);
     if (hit) {
+      state.selectedBuildingId = "";
       state.drag = { mode: "move", kind: hit.kind, id: hit.id, start: cell };
     } else {
+      const hitBldg = hitTestBuilding(cell.x, cell.y);
+      if (hitBldg) {
+        state.selectedEntityId = "";
+        state.selectedBuildingId = hitBldg.building_id;
+        renderInspector();
+        renderViewport();
+        return;
+      }
       const wrap = el("stage-wrap");
       if (wrap && (wrap.scrollWidth > wrap.clientWidth || wrap.scrollHeight > wrap.clientHeight)) {
         state.drag = { mode: "pan", startX: ev.clientX, startY: ev.clientY, scrollL: wrap.scrollLeft, scrollT: wrap.scrollTop, moved: false };
       } else {
         state.selectedEntityId = "";
+        state.selectedBuildingId = "";
         renderInspector();
         renderViewport();
       }
@@ -9242,6 +9806,7 @@ function setupCanvasEvents(interact, talk) {
       if (wrap) wrap.classList.remove("panning");
       if (!drag.moved && state.uiMode !== "roam") {
         state.selectedEntityId = "";
+        state.selectedBuildingId = "";
         renderInspector();
         renderViewport();
       }
@@ -9284,6 +9849,8 @@ function setupCanvasEvents(interact, talk) {
         x: cell.x,
         y: cell.y,
         delivery_mode: state.deliveryMode,
+        quarter_turns: ((Number(state.placeTurns || 0) % 4) + 4) % 4,
+        flip_x: Boolean(state.placeFlipX),
       }).then((res) => {
         if (res.entity) state.selectedEntityId = res.entity.entity_id;
         renderInspector();
@@ -13924,6 +14491,7 @@ function openWorldMenuModal() {
     + '<button class="menu-item-btn primary" id="wm-default-town"><b>' + (hasDefTown ? "进入樱町示范小镇" : "创建并进入樱町示范小镇") + '</b><span>5 个街区 + 6 栋推门可进入的建筑子世界</span></button>'
     + '<button class="menu-item-btn" id="wm-gen-town"><b>分层生成新主题小镇</b><span>海港/雪国/霓虹/学院等整座城镇与可进入建筑</span></button>'
     + (isTownRealm ? '<button class="menu-item-btn" id="wm-add-building"><b>在本镇加盖一栋建筑</b><span>自动避让道路选址，连同内室与布告栏一并建成</span></button>' : "")
+    + (isTownRealm && !snap.tycoon ? '<button class="menu-item-btn" id="wm-manage-buildings"><b>管理本镇建筑（改名 / 移动）</b><span>修改建筑名称、调整位置与正门朝向</span></button>' : "")
     + '<button class="menu-item-btn" id="wm-gen-map"><b>LLM 生成 / 改造地图</b><span>输入场景描述一键生成家具与地形</span></button>'
     + '<button class="menu-item-btn" id="wm-import-actor"><b>当前世界同台管理</b><span>召唤、切换或移除当前世界的同行角色</span></button>'
     + '<button class="menu-item-btn" id="wm-char-mgr"><b>角色管理中心</b><span>管理角色皮肤外观与各世界社交关系</span></button>'
@@ -13944,6 +14512,9 @@ function openWorldMenuModal() {
   el("wm-gen-town").onclick = openGenerateTownModal;
   if (isTownRealm && el("wm-add-building")) {
     el("wm-add-building").onclick = () => openAddTownBuildingModal(realmSpace.space_id);
+  }
+  if (isTownRealm && el("wm-manage-buildings")) {
+    el("wm-manage-buildings").onclick = () => openTownBuildingsModal(realmSpace.space_id);
   }
   el("wm-gen-map").onclick = () => openGenerateMapModal("replace_current");
   el("wm-import-actor").onclick = openImportActorModal;
@@ -14629,14 +15200,63 @@ function openWeatherModal() {
     toast(trim.trimmed ? "已裁切至 " + trim.width + "×" + trim.height : "外围没有可裁切的虚空");
   });
   window.addEventListener("keydown", (ev) => {
-    if (state.view !== "world" || state.uiMode !== "build" || !(ev.ctrlKey || ev.metaKey) || ev.altKey
-        || !el("modal-mask").classList.contains("hidden")) return;
+    if (state.view !== "world" || !el("modal-mask").classList.contains("hidden")) return;
     const focused = document.activeElement;
     if (focused?.matches("input, textarea, select") || focused?.isContentEditable) return;
     const key = ev.key.toLowerCase();
-    if (key !== "z" && key !== "y") return;
-    ev.preventDefault();
-    if (!ev.repeat) runBuildHistory(key === "y" || ev.shiftKey ? "redo" : "undo");
+    if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && state.uiMode === "build") {
+      if (key !== "z" && key !== "y") return;
+      ev.preventDefault();
+      if (!ev.repeat) runBuildHistory(key === "y" || ev.shiftKey ? "redo" : "undo");
+      return;
+    }
+    if (ev.ctrlKey || ev.metaKey || ev.altKey || state.uiMode === "roam" || isStoryWorld() || state.snap?.tycoon) return;
+    if (key === "escape" && state.movingBuilding) {
+      ev.preventDefault();
+      state.movingBuilding = null;
+      renderInspector();
+      renderViewport();
+      return;
+    }
+    if (key === "r" && !ev.repeat) {
+      if (state.movingBuilding) {
+        ev.preventDefault();
+        const sides = ["south", "west", "north", "east"];
+        state.movingBuilding.side = sides[(sides.indexOf(state.movingBuilding.side) + 1) % 4];
+        renderInspector();
+        renderViewport();
+        return;
+      }
+      if (state.selectedBlueprintId) {
+        ev.preventDefault();
+        state.placeTurns = (Number(state.placeTurns || 0) + 1) % 4;
+        renderInspector();
+        renderViewport();
+        return;
+      }
+      if (state.selectedEntityId) {
+        ev.preventDefault();
+        rotateSelectedEntity(1, null);
+        return;
+      }
+    }
+    if (key === "f" && !ev.repeat) {
+      if (state.selectedBlueprintId) {
+        ev.preventDefault();
+        state.placeFlipX = !state.placeFlipX;
+        renderInspector();
+        renderViewport();
+        return;
+      }
+      if (state.selectedEntityId) {
+        const ent = (state.snap?.entities || []).find((e) => e.entity_id === state.selectedEntityId);
+        if (ent && Number(ent.z) >= 0) {
+          ev.preventDefault();
+          rotateSelectedEntity(0, !ent.flip_x);
+          return;
+        }
+      }
+    }
   });
   el("chk-auto-expand").addEventListener("change", (ev) => {
     state.autoExpand = Boolean(ev.target.checked);
@@ -14662,6 +15282,10 @@ function openWeatherModal() {
   el("btn-unselect").onclick = () => {
     state.selectedEntityId = "";
     state.selectedBlueprintId = "";
+    state.selectedBuildingId = "";
+    state.placeTurns = 0;
+    state.placeFlipX = false;
+    state.movingBuilding = null;
     el("btn-cancel-brush").classList.add("hidden");
     el("place-hint").textContent = "未选中放置笔刷";
     renderAssetsPanel();

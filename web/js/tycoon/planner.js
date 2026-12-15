@@ -382,7 +382,7 @@ window.ValleyPlan = (() => {
     const focus=room?.focus;
     const kind=snap.street_view?.rooms[focus?.interior_space_id]?.kind;
     const movable=snap.tycoon.village && !room?.current && snap.tycoon.development.plans[kind] && !snap.tycoon.development.project.key;
-    const key=[sid,draft?.mode,plans.cafe.level,plans.arcade.level,!!draft?.from,room?.all,focus?.interior_space_id,!!movable].join("-");
+    const key=[sid,draft?.mode,plans.cafe.level,plans.arcade.level,!!draft?.from,room?.all,focus?.interior_space_id,focus?.name,!!movable].join("-");
     if(signature!==key) {
       signature=key;
       const actions=snap.tycoon.village?"":Object.entries(plans).filter(([,p])=>!p.level).map(([id,p])=>control(id,"＋ "+p.name)).join("");
@@ -390,6 +390,7 @@ window.ValleyPlan = (() => {
       const roofs=room?control("roofs",room.all?"盖回屋顶":"揭开屋顶"):"";
       const inspect=focus?'<span class="vp-name">'+esc(focus.name)+' · '+focus.w+'×'+focus.h+'</span>'+
         (snap.tycoon.village?control("manage","管理","primary"):"")+
+        control("rename","改名")+
         (movable?control("move","搬迁"):"")+
         control("decorate","装修","primary")+(room.current?control("return","回到街上"):control("visit","进屋查看")+control("unpin","收起")):"";
       const building=plans[draft?.mode]||snap.tycoon.development?.plans[draft?.mode];
@@ -487,6 +488,13 @@ window.ValleyPlan = (() => {
   tools.onclick=async event=>{
     const op=event.target.closest("button")?.dataset.vp;
     if(!op||committed) return;
+    if(op==="rename"){
+      const target=TownRooms.selection()?.focus;
+      if(target && typeof openRenameBuildingModal==="function"){
+        openRenameBuildingModal(target, { tycoon: true });
+      }
+      return;
+    }
     if(op==="move"){
       const sid=TownRooms.selection()?.focus?.interior_space_id;
       if(sid)return begin(state.snap.street_view.rooms[sid].kind,false,null,sid);

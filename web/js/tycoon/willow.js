@@ -396,6 +396,16 @@ function commons(sp,season){
     ["daisy2",57,41],["daisy",71,42,.8],["flower",56,43]
   ])stamp(...row);
 }
+function isCamp(b,sp,snap=state.snap){
+  if(!b)return false;
+  const kind=snap?.street_view?.rooms?.[b.interior_space_id]?.kind;
+  if(kind)return kind==="camp";
+  if(snap?.tycoon?.development?.start==="wilderness"){
+    const rid=sp?.space_id||snap?.tycoon?.realm_id||"";
+    if(rid&&b.interior_space_id===rid+"_home")return true;
+  }
+  return b.name==="拓荒营地";
+}
 // On construction, paving or relocation the server replaces a few tiles.
 // Repaint the changed lots and the decorations that can overhang their edges.
 // A whole new terrain or season still gets a clean layer.
@@ -417,7 +427,7 @@ function changedLots(old,sp){
     }
     areas.push({x0:Math.max(0,x0),y0:Math.max(0,y0),x1:Math.min(sp.width,x1),y1:Math.min(sp.height,y1)});
   }
-  const clearing=s=>s.buildings.length<4 && s.buildings.some(b=>b.name==="拓荒营地");
+  const clearing=s=>s.buildings.length<4 && s.buildings.some(b=>isCamp(b,s));
   const plaza=clearing(old)!==clearing(sp);
   const tiles=sp.tiles;
   for(let y=0;y<sp.height;y++)for(let x=0;x<sp.width;x++){
@@ -476,7 +486,7 @@ function ground(ctx,sp,area=null){
   const dirt=t=>["cobble","wood_floor","stone_tile"].includes(t);
   const assets=state.snap.tycoon.village.camp?.points;
   const season=state.snap.tycoon.outings?.season,grass=seasonal("lawn",season);
-  const tent=assets&&sp.buildings.find(b=>b.name==="拓荒营地");
+  const tent=assets&&sp.buildings.find(b=>isCamp(b,sp));
   const {x0,y0,x1,y1}=area||{x0:0,y0:0,x1:sp.width,y1:sp.height};
   for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){
     const t=tile(x,y),X=x*16,Y=ty(sp,x,y)-16;
@@ -570,7 +580,7 @@ function riverside(sp,p){
     ["flower",37,42],["azalea",51,53],["bush",49,54],["daisy2",34,54],["daisy2",39,51],
     ["bush",49,45],["daisy",50,45],["bush",32,52],["bush",43,56],
   ])stamp(...row);
-  const home=sp.buildings.find(b=>b.name==="拓荒营地");
+  const home=sp.buildings.find(b=>isCamp(b,sp));
   if(home)clothes(home.x*16+26,ty(sp,home.x,home.y)-3);
 }
 
@@ -671,7 +681,7 @@ function roof(ctx,b,sp,lighting) {
   }
   // Guy ropes, poles and the slanting canvas extend beyond the 5x5
   // footprint. Composite the entire tent in scene(), never into the street.
-  return b.name==="拓荒营地";
+  return isCamp(b,sp);
 }
 let tentFront;
 function drawTent(b,sp){
@@ -1114,7 +1124,7 @@ function scene(ctx,snap,now) {
   for(const b of sp.buildings){
     const key=b.interior_space_id.slice(sp.space_id.length+1);
     const x=(b.x+b.w/2)*16, y=ty(sp,b.x,b.y);
-    if(b.name==="拓荒营地"&&!snap.opened?.has(b.interior_space_id))drawTent(b,sp);
+    if(isCamp(b,sp,snap)&&!snap.opened?.has(b.interior_space_id))drawTent(b,sp);
     if(key==="mill"&&!snap.opened?.has(b.interior_space_id)){
       c.save();c.translate(x,y+8);c.rotate(t*.45);
       for(let i=0;i<4;i++){
@@ -1123,7 +1133,7 @@ function scene(ctx,snap,now) {
       }
       oval(0,0,4,4,"#643326");oval(0,0,2,2,"#eca458");c.restore();
     }
-    if((["bakery","kitchen","home"].includes(key)||key.startsWith("hut"))&&b.name!=="拓荒营地"&&!snap.opened?.has(b.interior_space_id))
+    if((["bakery","kitchen","home"].includes(key)||key.startsWith("hut"))&&!isCamp(b,sp,snap)&&!snap.opened?.has(b.interior_space_id))
       steam(x+.28*b.w*16,y,t*.54);
   }
   c.restore();

@@ -192,9 +192,12 @@ window.TownLedger=(()=>{
     }
     if(key==="hut"&&d.huts.length)right+=btn("manage:home","安置住户");
     if(!d.project.key && (ready||key==="hut"&&d.huts.length)){
-      right+=sub("搬到另一块地")+muted("门向、屋里的陈设和住户都不变。只在选择接路时收铺路费。");
-      right+=key==="hut"?group(d.huts.map((sid,i)=>a.minor("move:hut:"+i,"迁木屋 "+(i+1))).join("")):
-        btn("move:"+key,"为"+b.name+"另选新址");
+      right+=sub("搬迁与改名")+muted("搬迁保持门向、室内陈设和住户不变；改名会同步更新地图招牌与门牌。");
+      const street=state.snap?.spaces?.find(s=>s.space_id===t.realm_id) || state.snap?.space;
+      const bName=(sid,fallback)=>street?.buildings?.find(x=>x.interior_space_id===sid)?.name || fallback;
+      right+=key==="hut"
+        ? group(d.huts.map((sid,i)=>a.minor("move:hut:"+i,"迁 "+bName(sid,"木屋 "+(i+1)))+a.minor("rename:hut:"+i,"改名")).join(""))
+        : group(btn("move:"+key,"为"+bName(t.realm_id+"_"+key,b.name)+"另选新址")+a.minor("rename:"+key,"改名"));
     }
     return [left,right];
   }
@@ -377,6 +380,14 @@ window.TownLedger=(()=>{
       if(!person)return hint("暂时没找到这位邻居。");
       ValleyPlan.view("life",house?{x:house.door_x,y:house.door_y}:person);
       return hint(t.residents[id].name+" · "+(house?house.name+"　":"")+t.residents[id].activity);
+    }
+    if(op==="rename"){
+      const sid=id==="hut"?t.development.huts[Number(value.split(":")[2])]:t.realm_id+"_"+id;
+      const street=state.snap?.spaces?.find(s=>s.space_id===t.realm_id) || state.snap?.space;
+      const target=street?.buildings?.find(b=>b.interior_space_id===sid);
+      if(!target || typeof openRenameBuildingModal!=="function")return;
+      close();
+      return openRenameBuildingModal(target, { tycoon: true });
     }
     if(op==="move"){
       const sid=id==="hut"?t.development.huts[Number(value.split(":")[2])]:t.realm_id+"_"+id;

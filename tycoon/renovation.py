@@ -230,7 +230,7 @@ def renovate(town, args):
         else:
             if eid in stored:
                 entities[eid] = stored.pop(eid)
-            ent.update(x=x,y=y,footprint=[w,h])
+            ent.update(x=x,y=y,footprint=[w,h],turns=turns)
             spec["turns"] = turns
     room["tiles"] = tiles
     plan.update(wall=wall, partitions=partitions)

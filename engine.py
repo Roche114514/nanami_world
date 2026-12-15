@@ -897,6 +897,8 @@ class WorldEngine(TycoonEngine):
             "z": int(raw.get("z") or 0),
             **({"inventory_slot": raw["inventory_slot"]} if type(raw.get("inventory_slot")) is int else {}),
             "footprint": footprint,
+            "turns": int(raw.get("turns") or 0) % 4,
+            "flip_x": bool(raw.get("flip_x", False)),
             "placement": placement,
             "solid": solid,
             "traits": traits,
@@ -2832,6 +2834,477 @@ class WorldEngine(TycoonEngine):
         from . import town_builder
         return town_builder.add_building_to_town(self, town_space_id, **kwargs)
 
+    def _find_town_building_locked(
+        self, town_space_id: str, building_id: str,
+    ) -> tuple[dict[str, Any], int, dict[str, Any]]:
+        sid = str(town_space_id or self._world["active_space_id"]).strip()
+        if sid not in self._world["spaces"]:
+            raise ValueError(f"空间不存在：{sid}")
+        realm_sid = self._realm_space_id_locked(sid)
+        town_space = self._world["spaces"].get(realm_sid)
+        if not town_space:
+            raise ValueError(f"空间不存在：{realm_sid}")
+        key = str(building_id or "").strip()
+        if not key:
+            raise ValueError("请指定要操作的建筑。")
+        buildings = town_space.get("buildings") or []
+        for idx, b in enumerate(buildings):
+            if str(b.get("building_id") or "") == key or str(b.get("interior_space_id") or "") == key:
+                return town_space, idx, b
+        raise ValueError(f"建筑不存在：{key}")
+
+    def _building_related_space_ids_locked(self, town_space: Mapping[str, Any], b: Mapping[str, Any]) -> set[str]:
+        spaces = self._world["spaces"]
+        touched: set[str] = {str(town_space["space_id"])}
+        int_sid = str(b.get("interior_space_id") or "").strip()
+        if int_sid and int_sid in spaces:
+            touched.add(int_sid)
+            bgroup = str(spaces[int_sid].get("building_group_id") or "").strip()
+            if bgroup:
+                for sp_id, sp in spaces.items():
+                    if str(sp.get("building_group_id") or "").strip() == bgroup:
+                        touched.add(sp_id)
+        return touched
+
+    def _rename_building_core_locked(
+        self, town_space_id: str, building_id: str, new_name: str,
+    ) -> dict[str, Any]:
+        town_space, _idx, b = self._find_town_building_locked(town_space_id, building_id)
+        clean_name = clip_text(str(new_name or "").strip(), 16, "")
+        if not clean_name:
+            raise ValueError("建筑名称不能为空。")
+        old_name = str(b.get("name") or "")
+        town_sid = str(town_space["space_id"])
+        int_sid = str(b.get("interior_space_id") or "").strip()
+        spaces = self._world["spaces"]
+        if clean_name == old_name:
+            return {
+                "town_space_id": town_sid,
+                "building_id": str(b.get("building_id") or ""),
+                "interior_space_id": int_sid,
+                "old_name": old_name,
+                "name": clean_name,
+            }
+
+        b["name"] = clean_name
+        group_sids: set[str] = set()
+        if int_sid and int_sid in spaces:
+            isp = spaces[int_sid]
+            isp["name"] = clean_name
+            amb = str(isp.get("ambient_phrase") or "")
+            if old_name and f"「{old_name}」" in amb:
+                isp["ambient_phrase"] = clip_text(amb.replace(f"「{old_name}」", f"「{clean_name}」"), 60, amb)
+            group_sids.add(int_sid)
+            bgroup = str(isp.get("building_group_id") or "").strip()
+            if bgroup:
+                for fsid, fsp in spaces.items():
+                    if str(fsp.get("building_group_id") or "").strip() != bgroup:
+                        continue
+                    group_sids.add(fsid)
+                    if fsid == int_sid:
+                        continue
+                    fidx = int(fsp.get("floor_index", 1))
+                    flbl = str(fsp.get("floor_label") or "").strip() or (f"B{abs(fidx)}" if fidx < 0 else f"{fidx}F")
+                    fsp["name"] = clip_text(f"{clean_name} {flbl}", 16, flbl)
+                    famb = str(fsp.get("ambient_phrase") or "")
+                    if old_name and f"「{old_name}" in famb:
+                        fsp["ambient_phrase"] = clip_text(famb.replace(f"「{old_name}", f"「{clean_name}"), 60, famb)
+                for fsid in group_sids:
+                    for sub_b in spaces[fsid].get("buildings") or ():
+                        sub_sid = str(sub_b.get("interior_space_id") or "").strip()
+                        if sub_sid in group_sids and sub_sid != int_sid:
+                            sub_sp = spaces[sub_sid]
+                            sub_b["name"] = str(sub_sp.get("name") or sub_b.get("name") or "")
+
+        # 同步街道正门实体及同楼栋楼梯描述
+        for ent in self._world["entities"].values():
+            pt = (ent.get("traits") or {}).get("portal")
+            if not isinstance(pt, Mapping):
+                continue
+            esid = str(ent.get("space_id") or "")
+            tgt = str(pt.get("target_space_id") or "").strip()
+            if esid == town_sid and int_sid and tgt == int_sid:
+                ent["name"] = clip_text(f"{clean_name}正门", 12, "建筑正门")
+                brief = str(ent.get("brief") or "")
+                detail = str(ent.get("detail") or "")
+                if old_name and f"「{old_name}」" in brief:
+                    ent["brief"] = clip_text(brief.replace(f"「{old_name}」", f"「{clean_name}」"), 25, brief)
+                else:
+                    ent["brief"] = clip_text(f"通往「{clean_name}」的门", 25, brief)
+                if old_name and f"「{old_name}」" in detail:
+                    ent["detail"] = clip_text(detail.replace(f"「{old_name}」", f"「{clean_name}」"), 60, detail)
+            elif esid in group_sids and tgt in group_sids and old_name:
+                brief = str(ent.get("brief") or "")
+                detail = str(ent.get("detail") or "")
+                if f"「{old_name}" in brief:
+                    ent["brief"] = clip_text(brief.replace(f"「{old_name}", f"「{clean_name}"), 25, brief)
+                if f"「{old_name}" in detail:
+                    ent["detail"] = clip_text(detail.replace(f"「{old_name}", f"「{clean_name}"), 60, detail)
+
+        # 同步经营模式床位展示名前缀（如有）
+        tycoon_state = self._world.get("tycoon_by_realm", {}).get(town_sid)
+        if isinstance(tycoon_state, dict) and old_name:
+            for bed in (tycoon_state.get("beds") or {}).values():
+                if isinstance(bed, dict) and bed.get("space", f"{town_sid}_home") == int_sid:
+                    bname = str(bed.get("name") or "")
+                    if bname.startswith(f"{old_name} ·"):
+                        bed["name"] = clean_name + bname[len(old_name):]
+
+        self._append_event_locked(
+            "building_renamed",
+            space_id=town_sid,
+            payload={
+                "building_id": str(b.get("building_id") or ""),
+                "interior_space_id": int_sid,
+                "old_name": old_name,
+                "name": clean_name,
+            },
+        )
+        self._save_world_locked()
+        return {
+            "town_space_id": town_sid,
+            "building_id": str(b.get("building_id") or ""),
+            "interior_space_id": int_sid,
+            "old_name": old_name,
+            "name": clean_name,
+        }
+
+    def rename_building(self, town_space_id: str, building_id: str, name: str) -> dict[str, Any]:
+        with self._lock:
+            town_space, _idx, b = self._find_town_building_locked(town_space_id, building_id)
+            town_sid = str(town_space["space_id"])
+            if self._tycoon_locked(town_sid):
+                return self._rename_building_core_locked(town_sid, building_id, name)
+            affected = self._building_related_space_ids_locked(town_space, b)
+            with self._build_mutation_locked("重命名建筑", town_sid, affected):
+                return self._rename_building_core_locked(town_sid, building_id, name)
+
+    @staticmethod
+    def _infer_building_side(b: Mapping[str, Any]) -> str:
+        raw = str(b.get("entrance_side") or "").strip().lower()
+        if raw in ("south", "north", "west", "east"):
+            return raw
+        bx, by = int(b.get("x") or 0), int(b.get("y") or 0)
+        bw, bh = max(1, int(b.get("w") or 1)), max(1, int(b.get("h") or 1))
+        dx, dy = int(b.get("door_x", bx + bw // 2)), int(b.get("door_y", by + bh - 1))
+        if dy == by and bh > 1:
+            return "north"
+        if dx == bx and bw > 1 and dy != by + bh - 1:
+            return "west"
+        if dx == bx + bw - 1 and bw > 1 and dy != by + bh - 1:
+            return "east"
+        return "south"
+
+    @staticmethod
+    def _building_door_and_landing(
+        x: int, y: int, w: int, h: int, side: str,
+    ) -> tuple[int, int, tuple[int, int]]:
+        if side == "north":
+            dx, dy = x + w // 2, y
+            return dx, dy, (dx, dy - 1)
+        if side == "west":
+            dx, dy = x, y + h // 2
+            return dx, dy, (dx - 1, dy)
+        if side == "east":
+            dx, dy = x + w - 1, y + h // 2
+            return dx, dy, (dx + 1, dy)
+        dx, dy = x + w // 2, y + h - 1
+        return dx, dy, (dx, dy + 1)
+
+    def _sample_surrounding_ground_locked(
+        self, space: Mapping[str, Any], x: int, y: int, w: int, h: int,
+    ) -> str:
+        from collections import Counter
+
+        tw, th = int(space["width"]), int(space["height"])
+        counts: Counter[str] = Counter()
+        for cx in range(max(0, x - 1), min(tw, x + w + 1)):
+            for cy in range(max(0, y - 1), min(th, y + h + 1)):
+                if x <= cx < x + w and y <= cy < y + h:
+                    continue
+                tmeta = self.get_cell_tile(space, cx, cy)
+                tid = str(tmeta.get("tile_id") or "")
+                if tid and tmeta.get("walkable") and not tmeta.get("is_wall") and tid != "void":
+                    counts[tid] += 1
+        if counts:
+            # 优先自然地表（非石道），若周围全是石道则用众数
+            natural = [(tid, cnt) for tid, cnt in counts.most_common() if tid not in ("cobble", "stone_tile")]
+            return natural[0][0] if natural else counts.most_common(1)[0][0]
+        return "grass"
+
+    def move_building(
+        self,
+        town_space_id: str,
+        building_id: str,
+        x: int,
+        y: int,
+        *,
+        entrance_side: str = "",
+        auto_connect_road: bool = False,
+    ) -> dict[str, Any]:
+        from . import town_builder
+
+        with self._lock:
+            town_space, _idx, b = self._find_town_building_locked(town_space_id, building_id)
+            town_sid = str(town_space["space_id"])
+            if self._tycoon_locked(town_sid):
+                raise ValueError("经营小镇请使用底部「搬迁」工具或在手帐营建页另选新址。")
+
+            tw, th = int(town_space["width"]), int(town_space["height"])
+            old_x, old_y = int(b["x"]), int(b["y"])
+            w, h = max(1, int(b["w"])), max(1, int(b["h"]))
+            old_dx, old_dy = int(b["door_x"]), int(b["door_y"])
+            old_side = self._infer_building_side(b)
+            side = str(entrance_side or old_side).strip().lower()
+            if side not in ("south", "north", "west", "east"):
+                raise ValueError("正门朝向只能选择 south / north / west / east。")
+
+            new_x, new_y = int(x), int(y)
+            new_dx, new_dy, landing = self._building_door_and_landing(new_x, new_y, w, h, side)
+            if new_x == old_x and new_y == old_y and side == old_side and new_dx == old_dx and new_dy == old_dy:
+                return {
+                    "town_space_id": town_sid,
+                    "building_id": str(b["building_id"]),
+                    "interior_space_id": str(b.get("interior_space_id") or ""),
+                    "name": str(b.get("name") or ""),
+                    "x": old_x, "y": old_y, "w": w, "h": h,
+                    "door_x": old_dx, "door_y": old_dy, "entrance_side": old_side,
+                    "walkway_cells": 0,
+                }
+
+            if not (0 <= new_x and new_x + w <= tw and 0 <= new_y and new_y + h <= th):
+                raise ValueError("建筑新位置超出城镇地图边界。")
+            lx, ly = landing
+            if not (0 <= lx < tw and 0 <= ly < th):
+                raise ValueError("建筑正门外需要留一格地图内的落脚空地。")
+
+            old_shell = {(old_x + dx, old_y + dy) for dx in range(w) for dy in range(h)}
+            new_shell = {(new_x + dx, new_y + dy) for dx in range(w) for dy in range(h)}
+            int_sid = str(b.get("interior_space_id") or "").strip()
+
+            # 1. 检查不与其他建筑或门前落脚格冲突
+            other_fronts: set[tuple[int, int]] = set()
+            for ob in town_space.get("buildings") or ():
+                if str(ob.get("building_id") or "") == str(b.get("building_id") or "") and str(ob.get("interior_space_id") or "") == int_sid:
+                    continue
+                ox, oy = int(ob["x"]), int(ob["y"])
+                ow, oh = max(1, int(ob["w"])), max(1, int(ob["h"]))
+                other_shell = {(ox + dx, oy + dy) for dx in range(ow) for dy in range(oh)}
+                if new_shell & other_shell:
+                    raise ValueError(f"新位置与「{ob.get('name') or '其他建筑'}」重叠。")
+                oside = self._infer_building_side(ob)
+                _, _, ofront = self._building_door_and_landing(ox, oy, ow, oh, oside)
+                if 0 <= ofront[0] < tw and 0 <= ofront[1] < th:
+                    other_fronts.add(ofront)
+                    if ofront in new_shell:
+                        raise ValueError(f"新位置会堵住「{ob.get('name') or '其他建筑'}」的正门出口。")
+                if landing in other_shell:
+                    raise ValueError(f"正门落脚点落在「{ob.get('name') or '其他建筑'}」内部，请调整位置或按 R 转向。")
+
+            # 2. 检查高程一致、非虚空/水域/外部墙体/台阶
+            elev_set = {self.get_cell_elevation(town_space, cx, cy) for cx, cy in (new_shell | {landing})}
+            if len(elev_set) > 1:
+                raise ValueError("建筑新位置与正门外一格必须处于同一高程平地。")
+
+            for cx, cy in new_shell:
+                if (cx, cy) in old_shell:
+                    continue
+                tmeta = self.get_cell_tile(town_space, cx, cy)
+                tid = str(tmeta.get("tile_id") or "")
+                if tid == "void" or not tmeta.get("walkable", True) or tmeta.get("is_wall", False):
+                    raise ValueError(f"目标地基遇到「{tmeta.get('name') or tid}」，无法落位。")
+                if self.is_stair_cell(town_space, cx, cy):
+                    raise ValueError("目标地基压在台阶通道上，请换个位置。")
+
+            if landing not in old_shell:
+                lmeta = self.get_cell_tile(town_space, lx, ly)
+                ltid = str(lmeta.get("tile_id") or "")
+                if ltid == "void" or not lmeta.get("walkable", True) or lmeta.get("is_wall", False):
+                    raise ValueError("正门外一格不是可通行的地面，请换个位置或按 R 转向。")
+
+            # 3. 定位己方正门实体，并检查新址是否被其他户外实体或角色占用
+            ext_door: dict[str, Any] | None = None
+            for ent in self._world["entities"].values():
+                if ent.get("space_id") != town_sid or int(ent.get("z", 0)) < 0:
+                    continue
+                pt = (ent.get("traits") or {}).get("portal")
+                if isinstance(pt, Mapping) and int_sid and str(pt.get("target_space_id") or "") == int_sid:
+                    if ext_door is None:
+                        ext_door = ent
+                        continue
+                ecells = set(self._entity_cells(ent))
+                if new_shell & ecells:
+                    raise ValueError(f"新位置被户外物品「{ent.get('name') or ent['entity_id']}」占用了。")
+                if landing in ecells and (self._is_entity_blocking_locked(ent) or "portal" in (ent.get("traits") or {})):
+                    raise ValueError(f"正门外落脚点被「{ent.get('name') or ent['entity_id']}」挡住了。")
+
+            for act in self._world["actors"].values():
+                if act.get("space_id") == town_sid and act.get("actor_status", "active") != "missing":
+                    if (int(act["x"]), int(act["y"])) in new_shell:
+                        raise ValueError(f"角色「{act.get('name') or act['actor_id']}」正站在目标地基内，请先避开。")
+
+            # 4. 计算原墙体材质、门格材质与原址地表还原映射
+            wall_tile = str(b.get("wall_tile") or "").strip()
+            if wall_tile not in self._tile_catalog or not self._tile_catalog[wall_tile].get("is_wall"):
+                wall_tile = ""
+                for cx, cy in old_shell:
+                    if (cx, cy) == (old_dx, old_dy):
+                        continue
+                    tm = self.get_cell_tile(town_space, cx, cy)
+                    if tm.get("is_wall"):
+                        wall_tile = str(tm["tile_id"])
+                        break
+                if not wall_tile:
+                    wall_tile = "brick_wall"
+
+            door_tile_meta = self.get_cell_tile(town_space, old_dx, old_dy)
+            door_tile = str(door_tile_meta.get("tile_id") or "cobble")
+            if door_tile not in self._tile_catalog or not self._tile_catalog[door_tile].get("walkable") or self._tile_catalog[door_tile].get("is_wall"):
+                door_tile = "cobble"
+
+            fallback_ground = self._sample_surrounding_ground_locked(town_space, old_x, old_y, w, h)
+            saved_underlay = b.get("underlay_tiles") if isinstance(b.get("underlay_tiles"), Mapping) else {}
+            old_underlay_abs: dict[tuple[int, int], str] = {}
+            for dy in range(h):
+                for dx in range(w):
+                    raw_tid = str(saved_underlay.get(f"{dx},{dy}") or "").strip()
+                    if raw_tid in self._tile_catalog and self._tile_catalog[raw_tid].get("walkable") and not self._tile_catalog[raw_tid].get("is_wall"):
+                        old_underlay_abs[(old_x + dx, old_y + dy)] = raw_tid
+                    else:
+                        old_underlay_abs[(old_x + dx, old_y + dy)] = fallback_ground
+
+            new_underlay: dict[str, str] = {}
+            for dy in range(h):
+                for dx in range(w):
+                    ax, ay = new_x + dx, new_y + dy
+                    if (ax, ay) in old_underlay_abs:
+                        new_underlay[f"{dx},{dy}"] = old_underlay_abs[(ax, ay)]
+                    else:
+                        tm = self.get_cell_tile(town_space, ax, ay)
+                        tid = str(tm.get("tile_id") or fallback_ground)
+                        new_underlay[f"{dx},{dy}"] = tid if (tm.get("walkable") and not tm.get("is_wall")) else fallback_ground
+
+            affected = self._building_related_space_ids_locked(town_space, b)
+            with self._build_mutation_locked("移动建筑", town_sid, affected):
+                # 5. 应用地表还原与新址外壳铺设
+                tile_changes: list[dict[str, Any]] = []
+                for cx, cy in sorted(old_shell - new_shell):
+                    tile_changes.append({"x": cx, "y": cy, "tile_id": old_underlay_abs[(cx, cy)]})
+                for cx, cy in sorted(new_shell):
+                    tile_changes.append({"x": cx, "y": cy, "tile_id": door_tile if (cx, cy) == (new_dx, new_dy) else wall_tile})
+                if landing in old_shell and landing not in new_shell:
+                    tile_changes.append({"x": lx, "y": ly, "tile_id": door_tile})
+                elif self.get_cell_tile(town_space, lx, ly).get("tile_id") != door_tile:
+                    # 若原本是普通草地，保持原地表或由自动接路铺设；仅当自动接路时铺门口踏步
+                    if auto_connect_road:
+                        tile_changes.append({"x": lx, "y": ly, "tile_id": door_tile})
+
+                for ch in tile_changes:
+                    town_space["tiles"][f"{ch['x']},{ch['y']}"] = ch["tile_id"]
+
+                # 6. 同步外门与内门坐标
+                if ext_door is not None:
+                    ext_door["x"] = new_dx
+                    ext_door["y"] = new_dy
+                if int_sid and int_sid in self._world["spaces"]:
+                    for ent in self._world["entities"].values():
+                        if ent.get("space_id") != int_sid:
+                            continue
+                        pt = (ent.get("traits") or {}).get("portal")
+                        if isinstance(pt, dict) and str(pt.get("target_space_id") or "") == town_sid:
+                            pt["target_x"] = lx
+                            pt["target_y"] = ly
+
+                # 7. 更新建筑元数据与所属街区
+                z_hit = self.get_zone_at(town_space, new_dx, new_dy)
+                new_zone_id = str(z_hit.get("zone_id") or "") if z_hit else ""
+                new_zone_name = str(z_hit.get("name") or "") if z_hit else ""
+                b.update(
+                    x=new_x,
+                    y=new_y,
+                    w=w,
+                    h=h,
+                    door_x=new_dx,
+                    door_y=new_dy,
+                    entrance_side=side,
+                    zone_id=new_zone_id,
+                    wall_tile=wall_tile,
+                    underlay_tiles=new_underlay,
+                )
+                if int_sid and int_sid in self._world["spaces"] and new_zone_name:
+                    self._world["spaces"][int_sid]["district"] = new_zone_name
+
+                # 8. 可选：自动铺设最短小路连接最近主干道
+                walkway_count = 0
+                if auto_connect_road:
+                    building_boxes = town_builder._collect_building_boxes(town_space)
+                    road_targets: set[tuple[int, int]] = set()
+                    for rx in range(tw):
+                        for ry in range(th):
+                            if (rx, ry) in new_shell:
+                                continue
+                            rtid = str(self.get_cell_tile(town_space, rx, ry).get("tile_id") or "")
+                            if rtid in ("cobble", "stone_tile"):
+                                road_targets.add((rx, ry))
+                    walkway = town_builder._shortest_walkway_to_road(
+                        town_space,
+                        self._world["entities"],
+                        landing,
+                        building_boxes=building_boxes,
+                        road_targets=road_targets,
+                        tile_id=door_tile,
+                    ) if road_targets else None
+                    if walkway:
+                        for wcell in walkway:
+                            wx, wy = int(wcell["x"]), int(wcell["y"])
+                            if (wx, wy) not in new_shell:
+                                town_space["tiles"][f"{wx},{wy}"] = str(wcell.get("tile_id") or door_tile)
+                                walkway_count += 1
+
+                # 9. 可达性检查：若母城镇有广场和其他建筑，确保不会封死新门或原有建筑
+                if other_fronts:
+                    blk_check: set[tuple[int, int]] = set()
+                    for ent in self._world["entities"].values():
+                        if ent.get("space_id") == town_sid and int(ent.get("z", 0)) == 0:
+                            if self._is_entity_blocking_locked(ent) or "portal" in (ent.get("traits") or {}):
+                                blk_check.update(self._entity_cells(ent))
+                    plaza = town_builder._town_plaza_start(town_space, blk_check)
+                    reached = town_builder._town_reachable_cells(town_space, plaza, blk_check)
+                    if landing not in reached:
+                        raise ValueError("新位置的正门无法步行连通城镇道路，请换个位置或按 R 转向。")
+                    for ofront in other_fronts:
+                        if ofront not in reached:
+                            raise ValueError("移动后会挡住其他建筑通往广场的道路，请换个位置。")
+
+                self._append_event_locked(
+                    "building_moved",
+                    space_id=town_sid,
+                    payload={
+                        "building_id": str(b["building_id"]),
+                        "interior_space_id": int_sid,
+                        "name": str(b.get("name") or ""),
+                        "from": [old_x, old_y, old_side],
+                        "to": [new_x, new_y, side],
+                        "door": [new_dx, new_dy],
+                        "walkway_cells": walkway_count,
+                    },
+                )
+                self._save_world_locked()
+                return {
+                    "town_space_id": town_sid,
+                    "building_id": str(b["building_id"]),
+                    "interior_space_id": int_sid,
+                    "name": str(b.get("name") or ""),
+                    "x": new_x,
+                    "y": new_y,
+                    "w": w,
+                    "h": h,
+                    "door_x": new_dx,
+                    "door_y": new_dy,
+                    "entrance_side": side,
+                    "walkway_cells": walkway_count,
+                }
+
     def validate_town(self, town_space_id: str) -> dict[str, Any]:
         from . import town_builder
         return town_builder.validate_town_layout(self, town_space_id)
@@ -3373,6 +3846,10 @@ class WorldEngine(TycoonEngine):
                     entry = {"blueprint_id": bid, "x": dx, "y": dy, "footprint": normalize_footprint(item.get("footprint"))}
                     if "z" in item:
                         entry["z"] = clamp_int(item["z"], 0, 1, 0)
+                    if item.get("turns"):
+                        entry["turns"] = int(item.get("turns") or 0) % 4
+                    if item.get("flip_x"):
+                        entry["flip_x"] = True
                     entries.append(entry)
         keys = set(tiles).union(*relief.values())
         coordinates = [tuple(map(int, key.split(","))) for key in keys]
@@ -3467,18 +3944,21 @@ class WorldEngine(TycoonEngine):
             skipped = 0
             for entry in sorted(stamp["entities"], key=lambda item: item.get("z", 0)):
                 bp = self._lookup_blueprint_locked(entry["blueprint_id"], sid)
+                turns = int(entry.get("turns") or 0) % 4
+                flip_x = bool(entry.get("flip_x", False))
                 try:
                     if not bp:
                         raise ValueError("蓝图已不存在。")
+                    eff_bp = {**bp, "footprint": bp["footprint"][::-1]} if turns % 2 else bp
                     location = self._resolve_placement_locked(
-                        sid, x + entry["x"], y + entry["y"], bp["footprint"], bp["placement"], bp["solid"],
+                        sid, x + entry["x"], y + entry["y"], eff_bp["footprint"], eff_bp["placement"], eff_bp["solid"],
                     )
                     if "z" in entry and entry["z"] != location[3]:
                         raise ValueError("该笔刷物品的摆放层不匹配。")
                 except ValueError:
                     skipped += 1
                     continue
-                ent = self._instantiate_blueprint_locked(bp, sid, *location)
+                ent = self._instantiate_blueprint_locked(eff_bp, sid, *location, turns=turns, flip_x=flip_x)
                 self._world["entities"][ent["entity_id"]] = ent
                 placed += 1
             self._save_world_locked()
@@ -7995,6 +8475,7 @@ class WorldEngine(TycoonEngine):
     def _instantiate_blueprint_locked(
         self, blueprint: Mapping[str, Any], space_id: str, parent_id: str, x: int, y: int, z: int,
         *, delivery_mode: str = "silent", note_text: str = "", portal_target_space_id: str = "",
+        turns: int = 0, flip_x: bool = False,
     ) -> dict[str, Any]:
         traits = copy.deepcopy(blueprint["traits"])
         if "thermal" in traits:
@@ -8005,7 +8486,8 @@ class WorldEngine(TycoonEngine):
             traits["inscribable"]["entries"].append({"by": "user", "ts": time.time(), "text": clip_text(note_text, 120, "")})
         return self._normalize_entity_dict({
             **blueprint, "entity_id": self._next_entity_id_locked(blueprint),
-            "parent_id": parent_id, "space_id": space_id, "x": x, "y": y, "z": z, "traits": traits,
+            "parent_id": parent_id, "space_id": space_id, "x": x, "y": y, "z": z,
+            "turns": int(turns or 0) % 4, "flip_x": bool(flip_x), "traits": traits,
             "traces": [{"ts": time.time(), "text": "由你直接递来" if delivery_mode == "give" else "从素材蓝图生成"}],
         })
 
@@ -8021,13 +8503,15 @@ class WorldEngine(TycoonEngine):
         note_text: str = "",
         portal_target_space_id: str = "",
         quarter_turns: int = 0,
+        flip_x: bool = False,
     ) -> dict[str, Any]:
         with self._lock:
             bp = self._lookup_blueprint_locked(blueprint_id, space_id)
             if not bp:
                 raise ValueError(f"素材蓝图不存在：{blueprint_id}")
             sid = str(space_id or self._world["active_space_id"])
-            if quarter_turns % 2:
+            turns = int(quarter_turns or 0) % 4
+            if turns % 2:
                 bp = {**bp, "footprint": bp["footprint"][::-1]}
             parent_id, px, py, pz = self._resolve_placement_locked(
                 sid,
@@ -8040,6 +8524,7 @@ class WorldEngine(TycoonEngine):
             entity = self._instantiate_blueprint_locked(
                 bp, sid, parent_id, px, py, pz, delivery_mode=delivery_mode,
                 note_text=note_text, portal_target_space_id=portal_target_space_id,
+                turns=turns, flip_x=bool(flip_x),
             )
             eid = entity["entity_id"]
             self._world["entities"][eid] = entity
@@ -8120,6 +8605,154 @@ class WorldEngine(TycoonEngine):
                 "entity_moved",
                 space_id=sid,
                 payload={"entity_id": entity_id, "x": px, "y": py, "z": pz, "parent_id": parent_id},
+            )
+            self._save_world_locked()
+            return copy.deepcopy(ent)
+
+    @build_action("旋转物品", entity=True, inbound=True)
+    def rotate_entity(
+        self,
+        entity_id: str,
+        *,
+        delta_turns: int | None = None,
+        turns: int | None = None,
+        flip_x: bool | None = None,
+    ) -> dict[str, Any]:
+        with self._lock:
+            ent = self._world["entities"].get(entity_id)
+            if not ent:
+                raise ValueError(f"物体不存在：{entity_id}")
+            sid = str(ent.get("space_id") or "")
+            if int(ent.get("z", 0)) < 0 or str(ent.get("parent_id") or "").startswith(("actor:", "inventory:")):
+                raise ValueError("拿在手里或装在箱子里的物品无法原地旋转。")
+
+            old_turns = int(ent.get("turns") or 0) % 4
+            old_flip = bool(ent.get("flip_x", False))
+            if turns is not None:
+                new_turns = int(turns) % 4
+            elif delta_turns is not None:
+                new_turns = (old_turns + int(delta_turns)) % 4
+            else:
+                new_turns = old_turns
+            new_flip = old_flip if flip_x is None else bool(flip_x)
+            if new_turns == old_turns and new_flip == old_flip:
+                return copy.deepcopy(ent)
+
+            old_x, old_y = int(ent["x"]), int(ent["y"])
+            old_fw, old_fh = normalize_footprint(ent.get("footprint"))
+            steps = (new_turns - old_turns) % 4
+            swapped = (steps % 2) == 1
+            new_fp = [old_fh, old_fw] if swapped else [old_fw, old_fh]
+            new_fw, new_fh = new_fp
+
+            # 若角色正坐/躺在这件家具上，先解除休息占位
+            for act in self._world["actors"].values():
+                if act.get("resting_on_id") == entity_id:
+                    self._clear_actor_rest_locked(act)
+
+            # 尝试原锚点，若宽高交换导致贴墙/越界，再尝试围绕中心的邻近吸附点
+            candidates: list[tuple[int, int]] = [(old_x, old_y)]
+            if swapped:
+                cx_off = (old_fw - new_fw) // 2
+                cy_off = (old_fh - new_fh) // 2
+                for dx, dy in (
+                    (cx_off, cy_off),
+                    (old_fw - new_fw, 0),
+                    (0, old_fh - new_fh),
+                    (old_fw - new_fw, old_fh - new_fh),
+                    (-1, 0), (0, -1), (1, 0), (0, 1),
+                ):
+                    pt = (old_x + dx, old_y + dy)
+                    if pt not in candidates:
+                        candidates.append(pt)
+
+            placed: tuple[str, int, int, int] | None = None
+            first_error: ValueError | None = None
+            for cand_x, cand_y in candidates:
+                try:
+                    placed = self._resolve_placement_locked(
+                        sid,
+                        cand_x,
+                        cand_y,
+                        new_fp,
+                        str(ent.get("placement") or "any"),
+                        bool(ent.get("solid", False)),
+                        ignore_id=entity_id,
+                    )
+                    break
+                except ValueError as exc:
+                    if first_error is None:
+                        first_error = exc
+            if placed is None:
+                raise first_error or ValueError("这里空间不足，无法旋转这件物品。")
+
+            parent_id, px, py, pz = placed
+            peer = self._paired_portal_locked(entity_id, ent["traits"].get("portal", {}))
+            if peer and pz != 0:
+                raise ValueError("已连接的门或楼梯必须放在地面或墙面。")
+
+            # 若旋转的是承载面，同步重映射桌面 z=1 子物品的局部坐标
+            surface_children = self._surface_children_locked(entity_id)
+            mapped_children: list[tuple[dict[str, Any], int, int, list[int], int, bool]] = []
+            if surface_children:
+                used_cells: set[tuple[int, int]] = set()
+                for ch in surface_children:
+                    lx = int(ch["x"]) - old_x
+                    ly = int(ch["y"]) - old_y
+                    cw, ch_h = normalize_footprint(ch.get("footprint"))
+                    cur_w, cur_h = old_fw, old_fh
+                    for _ in range(steps):
+                        lx, ly = cur_h - (ly + ch_h), lx
+                        cw, ch_h = ch_h, cw
+                        cur_w, cur_h = cur_h, cur_w
+                    if new_flip != old_flip:
+                        lx = cur_w - (lx + cw)
+                    if not (0 <= lx and lx + cw <= new_fw and 0 <= ly and ly + ch_h <= new_fh):
+                        raise ValueError("桌面上摆着物品，旋转后会超出桌面范围，请先移开桌面物品。")
+                    child_cells = {(lx + dx, ly + dy) for dx in range(cw) for dy in range(ch_h)}
+                    if used_cells & child_cells:
+                        raise ValueError("桌面上的物品旋转后会互相重叠，请先移开部分物品。")
+                    used_cells.update(child_cells)
+                    ch_turns = (int(ch.get("turns") or 0) + steps) % 4
+                    ch_flip = bool(ch.get("flip_x", False)) ^ (new_flip != old_flip)
+                    mapped_children.append((ch, px + lx, py + ly, [cw, ch_h], ch_turns, ch_flip))
+
+            ent["parent_id"] = parent_id
+            ent["x"] = px
+            ent["y"] = py
+            ent["z"] = pz
+            ent["footprint"] = new_fp
+            ent["turns"] = new_turns
+            ent["flip_x"] = new_flip
+
+            if peer and (px, py) != (old_x, old_y):
+                landing = self._portal_landing_locked(self._world["spaces"][sid], ent, allow_actor=True)
+                if landing is None:
+                    raise ValueError("旋转后的入口旁需要留一格可通行的落脚点。")
+                peer.update(target_x=landing[0], target_y=landing[1])
+
+            for ch, cx, cy, cfp, cturns, cflip in mapped_children:
+                ch["x"] = cx
+                ch["y"] = cy
+                ch["footprint"] = cfp
+                ch["turns"] = cturns
+                ch["flip_x"] = cflip
+            if (px, py) != (old_x, old_y):
+                for ch in self._container_children_locked(entity_id):
+                    ch["x"] = px
+                    ch["y"] = py
+
+            self._append_event_locked(
+                "entity_rotated",
+                space_id=sid,
+                payload={
+                    "entity_id": entity_id,
+                    "x": px,
+                    "y": py,
+                    "footprint": new_fp,
+                    "turns": new_turns,
+                    "flip_x": new_flip,
+                },
             )
             self._save_world_locked()
             return copy.deepcopy(ent)

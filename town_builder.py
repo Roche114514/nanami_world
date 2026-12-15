@@ -417,7 +417,18 @@ def build_building_subworld(
             if not zone_id:
                 zone_id = str(z_hit.get("zone_id") or "")
 
-    # 1. 在城镇画布上铺设建筑外墙体、门洞踏步与连接步道
+    # 1. 在城镇画布上铺设建筑外墙体、门洞踏步与连接步道（先记录原始地表，方便日后移动建筑时还原）
+    underlay_tiles: dict[str, str] = {}
+    if not town_floor:
+        with engine._lock:
+            tsp_snap = engine._world["spaces"].get(town_space_id) or {}
+            for udy in range(ext_h):
+                for udx in range(ext_w):
+                    ux, uy = ext_x + udx, ext_y + udy
+                    if 0 <= ux < tw and 0 <= uy < th:
+                        utid = str(engine.get_cell_tile(tsp_snap, ux, uy).get("tile_id") or "grass")
+                        if utid in TILE_CATALOG and TILE_CATALOG[utid].get("walkable") and not TILE_CATALOG[utid].get("is_wall"):
+                            underlay_tiles[f"{udx},{udy}"] = utid
     shell_cells = _rect_cells(ext_x, ext_y, ext_w, ext_h, wall_tile)
     shell_cells.append({"x": dx, "y": dy, "tile_id": door_tile})
     if not town_floor and 0 <= landing[0] < tw and 0 <= landing[1] < th:
@@ -564,6 +575,11 @@ def build_building_subworld(
             b_meta["location_id"] = str(location_id).strip()
         if int(bed_count or 0) > 0 or resolved_role == "home":
             b_meta["bed_count"] = max(1 if resolved_role == "home" else 0, int(bed_count or 0))
+        if not town_floor:
+            if wall_tile:
+                b_meta["wall_tile"] = str(wall_tile)
+            if underlay_tiles:
+                b_meta["underlay_tiles"] = underlay_tiles
         existing.append(b_meta)
         tsp["buildings"] = normalize_buildings(existing, int(tsp["width"]), int(tsp["height"]))
         engine._save_world_locked()

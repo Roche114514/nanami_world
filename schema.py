@@ -973,6 +973,18 @@ def normalize_buildings(raw: Any, width: int, height: int) -> list[dict[str, Any
             b_entry["location_id"] = str(item["location_id"]).strip()
         if item.get("bed_count") is not None:
             b_entry["bed_count"] = clamp_int(item.get("bed_count"), 0, 8, 0)
+        wall_tid = str(item.get("wall_tile") or "").strip()
+        if wall_tid:
+            b_entry["wall_tile"] = clip_text(wall_tid, 48, "")
+        raw_underlay = item.get("underlay_tiles")
+        if isinstance(raw_underlay, Mapping):
+            clean_underlay = {
+                str(k): clip_text(v, 48, "")
+                for k, v in list(raw_underlay.items())[:256]
+                if isinstance(k, str) and "," in k and clip_text(v, 48, "")
+            }
+            if clean_underlay:
+                b_entry["underlay_tiles"] = clean_underlay
         out.append(b_entry)
     return out
 

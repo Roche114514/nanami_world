@@ -6,7 +6,7 @@ window.CafeUI = (() => {
   const speedBtns = [0,1,3,8].map(v => `<button class="px-btn" data-speed="${v}">${v ? v+"×" : "暂停"}</button>`).join("");
   const actions = {mayor:"town",duties:"town",wage:"town",production:"town",buy_land:"town",pave:"town",relocate:"town", recruit:"town", settle:"town", construct:"town", expand:"town", assign:"town", transfer:"town", defer:"town", resume:"town",
     renovate:"town", next_day:"town", speed:"clock", skip_night:"clock", brew:"job", cancel_brew:"job", haul:"job", upgrade:"build", buy_machine:"build", undo_machine:"build", redo_machine:"build", hire:"employment", temp:"employment", helper:"employment"};
-  Object.assign(actions,{priority:"town",advance:"town",shipment:"town",profile:"town",outing:"town",programme:"town"});
+  Object.assign(actions,{priority:"town",advance:"town",shipment:"town",profile:"town",outing:"town",programme:"town",rename_building:"town"});
   const villageOps = ["village","camp","fireside","tend","handover","assist","policy","release","rest","talk","answer","move_lot","park","rest_here","use_spot","site_duty","work_duty"];
   villageOps.push("field_action","gather_node","cargo","start_work","workshop");
   villageOps.forEach(op=>actions[op]="town");
@@ -233,7 +233,7 @@ window.CafeUI = (() => {
       if(op==="field_action"||op==="gather_node"&&res.tycoon.outdoors.nodes[params.target]?.cut>0)
         return realm===request.values.realm_id;
       if (["recruit","relocate"].includes(op) && realm === request.values.realm_id) await TownUI.roster(info, click, panel);
-      if ([...villageOps,"renovate","mayor","production","duties","wage","buy_land","pave","settle","recruit","relocate","construct","expand","assign","transfer","next_day","buy_machine","upgrade","undo_machine","redo_machine","helper","skip_night","priority","advance","shipment","profile","outing","programme"].includes(op) && realm === request.values.realm_id)
+      if ([...villageOps,"renovate","rename_building","mayor","production","duties","wage","buy_land","pave","settle","recruit","relocate","construct","expand","assign","transfer","next_day","buy_machine","upgrade","undo_machine","redo_machine","helper","skip_night","priority","advance","shipment","profile","outing","programme"].includes(op) && realm === request.values.realm_id)
         await runAction("get_world_snapshot", {space_id:state.windowSpaceId,street_only:!!info?.village&&!state.dockOpen});
       return realm === request.values.realm_id;
     } catch (err) {

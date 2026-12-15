@@ -349,6 +349,9 @@ def register_pages(
         mode = str(v.get("delivery_mode") or "silent")
         note = str(v.get("note_text") or "")
         portal_tgt = str(v.get("portal_target_space_id") or "")
+        raw_turns = v.get("quarter_turns", v.get("turns", 0))
+        quarter_turns = int(raw_turns or 0) % 4
+        flip_x = bool(v.get("flip_x", False))
         ent = engine.place_from_blueprint(
             bp_id,
             sid,
@@ -357,6 +360,8 @@ def register_pages(
             delivery_mode=mode,
             note_text=note,
             portal_target_space_id=portal_tgt,
+            quarter_turns=quarter_turns,
+            flip_x=flip_x,
         )
         submitted = False
         chat_result: dict[str, Any] | None = None
@@ -384,6 +389,18 @@ def register_pages(
             int(v.get("x") or 0),
             int(v["y"]) if v.get("y") not in (None, "") else 1,
             str(v.get("target_parent_id") or ""),
+        )
+        return _snap_ok({"entity": ent}, space_id=ent["space_id"])
+
+    def _act_rotate_entity(v: dict[str, Any]) -> dict[str, Any]:
+        delta = v.get("delta_turns")
+        turns = v.get("turns")
+        flip = v.get("flip_x")
+        ent = engine.rotate_entity(
+            str(v.get("entity_id") or ""),
+            delta_turns=int(delta) if delta not in (None, "") else None,
+            turns=int(turns) if turns not in (None, "") else None,
+            flip_x=bool(flip) if flip is not None else None,
         )
         return _snap_ok({"entity": ent}, space_id=ent["space_id"])
 
@@ -1507,6 +1524,29 @@ def register_pages(
         )
         return _snap_ok({"building": res, "validation": res.get("validation")}, space_id=town_sid)
 
+    def _act_rename_building(v: dict[str, Any]) -> dict[str, Any]:
+        req_sid = str(v.get("town_space_id") or v.get("space_id") or "").strip()
+        if not req_sid:
+            req_sid = str(engine.snapshot_for_ui().get("active_space_id") or "")
+        bid = str(v.get("building_id") or v.get("interior_space_id") or "").strip()
+        res = engine.rename_building(req_sid, bid, str(v.get("name") or ""))
+        return _snap_ok({"building": res}, space_id=str(v.get("space_id") or res["town_space_id"]))
+
+    def _act_move_building(v: dict[str, Any]) -> dict[str, Any]:
+        req_sid = str(v.get("town_space_id") or v.get("space_id") or "").strip()
+        if not req_sid:
+            req_sid = str(engine.snapshot_for_ui().get("active_space_id") or "")
+        bid = str(v.get("building_id") or v.get("interior_space_id") or "").strip()
+        res = engine.move_building(
+            req_sid,
+            bid,
+            int(v.get("x") or 0),
+            int(v.get("y") or 0),
+            entrance_side=str(v.get("entrance_side") or ""),
+            auto_connect_road=bool(v.get("auto_connect_road", False)),
+        )
+        return _snap_ok({"building": res}, space_id=res["town_space_id"])
+
     def _act_validate_town(v: dict[str, Any]) -> dict[str, Any]:
         req_sid = str(v.get("town_space_id") or v.get("space_id") or "").strip()
         if not req_sid:
@@ -1823,7 +1863,7 @@ def register_pages(
         ("tycoon_create", "新建经营小镇", _tycoon_create),
         ("tycoon_town", "小镇建设与人事", _tycoon_write("defer", "resume", "construct", "expand",
                                                   "assign", "transfer", "next_day", "settle", "recruit", "relocate",
-                                                  "buy_land", "pave", "move_lot", "renovate", "mayor", "duties", "wage", "production",
+                                                  "buy_land", "pave", "move_lot", "rename_building", "renovate", "mayor", "duties", "wage", "production",
                                                   "priority", "advance", "shipment", "profile", "outing", "programme",
                                                   "village", "camp", "fireside", "policy", "talk", "answer", "assist", "tend", "handover", "release", "rest", "park", "rest_here", "use_spot", "site_duty", "work_duty",
                                                   "field_action", "gather_node", "cargo", "start_work", "workshop")),
@@ -1839,6 +1879,7 @@ def register_pages(
         ("get_world_snapshot", "刷新世界快照", _act_get_snapshot),
         ("place_from_blueprint", "放入物品", _act_place_from_bp),
         ("move_entity", "移动物品", _act_move_entity),
+        ("rotate_entity", "旋转或镜像物品", _act_rotate_entity),
         ("remove_entity", "收走物品", _act_remove_entity),
         ("update_entity_spec", "更新物品规范", _act_update_entity_spec),
         ("entity_ui_interact", "物品交互", _act_entity_ui_interact),
@@ -1905,6 +1946,8 @@ def register_pages(
         ("generate_world_map", "LLM 生成像素地图", _act_generate_world_map),
         ("generate_town", "分层生成主题小镇", _act_generate_town),
         ("add_town_building", "在城镇内加盖可进入建筑", _act_add_town_building),
+        ("rename_building", "重命名城镇建筑", _act_rename_building),
+        ("move_building", "移动城镇建筑位置", _act_move_building),
         ("validate_town", "校验城镇连通性与建筑布局", _act_validate_town),
         ("player_spawn", "生成或切换主控玩家小人", _act_player_spawn),
         ("player_move", "主控玩家单步移动", _act_player_move),
