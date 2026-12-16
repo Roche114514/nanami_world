@@ -62,7 +62,7 @@
 #sr-colors input::-webkit-color-swatch-wrapper {padding:0}
 #sr-colors input::-webkit-color-swatch {border:0}
 #sr-colors .px-btn {font-size:11px;padding:1px 5px}
-#sr-note,#sr-more,#sr-count {color:var(--parchment-muted);font-size:12px}
+#sr-note,#sr-more,#sr-flip-row,#sr-count {color:var(--parchment-muted);font-size:12px}
 #sr-options button,#sr-directions div {display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px}
 #sr-options button {min-height:144px}
 #sr-options button:disabled {cursor:default}

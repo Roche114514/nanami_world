@@ -5,7 +5,7 @@ description: Translate distinctive hair and clothing outlines from a portrait in
 
 Resolve the hair cut and fringe, the side of any hair ornament, the shoulder line, sleeve width, neckwear, waist belt and hem before drawing details. Keep the most distinctive shapes readable at map scale. Preserve a capelet or wide sleeve as a solid mass, with coloured edging in connected pixel clusters. Separate gloves from cuffs. Keep the bangs cleanly above the eyes.
 
-Obey a strict resolution-aware face budget: keep eyes legible with a crisp specular catchlight (compact 1x2 dark eyes at 24-32px scale, jewel 2x3 coloured eyes at 40-48px scale) and avoid heavy eyebrows or wide cartoon mouth lines that muddy tiny grids. Never bake background furniture, chairs, tables or ground shadows into the sprite silhouette; keep only worn or signature handheld items.
+Obey a strict resolution-aware face budget: keep eyes legible with a crisp specular catchlight (compact 1x2 dark eyes at 24-32px scale, jewel 2x3 to 3x4 coloured eyes with distinct iris and white catchlight at 40-64px scale) and avoid heavy eyebrows or wide cartoon mouth lines that muddy pixel grids. Strictly preserve the portrait's exact viewer-left / viewer-right asymmetric layout without horizontal mirroring. Never bake background furniture, chairs, tables or ground shadows into the sprite silhouette; keep only worn or signature handheld items.
 
 Allow simultaneous features. A tall hat can have goggles on the brim, with hair visible beneath it. A cross-body bag is a separate layer in front of the coat. Trace the shape of loose trousers and boots below the hem. Keep oversized props to one side without obscuring the face.
 

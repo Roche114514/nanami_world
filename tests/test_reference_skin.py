@@ -585,7 +585,7 @@ class ReferenceSkinTest(unittest.TestCase):
                 self.assertIn(sprite_skills.guidance(requested, turn=True), fake.requests[1][0])
                 chosen = turn["candidates"][0]
                 cf = chosen["custom_frames"]
-                self.assertEqual((cf["w"], cf["h"]), (32, 48))
+                self.assertEqual((cf["w"], cf["h"]), (48, 64))
                 self.assertEqual(normalize_custom_frames(cf), cf)
                 self.assertNotEqual(cf["right"], cf["up"])
                 self.assertNotEqual(cf["right"], cf["left"])
@@ -595,6 +595,7 @@ class ReferenceSkinTest(unittest.TestCase):
                 direct_turn = job(call, **ref, mode="views", parent_job=direct["job_id"], selection=2)
                 direct_front = direct["candidates"][2]["custom_frames"]
                 direct_cf = direct_turn["candidates"][0]["custom_frames"]
+                self.assertEqual((direct_cf["w"], direct_cf["h"]), (32, 48))
                 self.assertEqual(skins.frame_image(direct_front).tobytes(), skins.frame_image(direct_cf).tobytes())
                 self.assertEqual(normalize_custom_frames(direct_cf), direct_cf)
                 self.assertTrue(all(d in direct_cf for d in ("up", "right", "left")))
@@ -736,6 +737,68 @@ class ReferenceSkinTest(unittest.TestCase):
         self.assertIn("top-left key light", front_guide.lower())
         self.assertIn("zero-eyes", turn_guide.lower())
         self.assertIn("far-side", turn_guide.lower())
+
+    def test_detail_chroma_key_adaptive_and_despill(self):
+        # Pink/white character gets green chroma key; green character avoids green and switches to magenta.
+        pink_art = portrait()
+        self.assertEqual(skins._choose_chroma_key(pink_art)[0], "#00FF00")
+        green_art = Image.new("RGBA", (120, 160), (0, 0, 0, 0))
+        ImageDraw.Draw(green_art).rectangle((30, 10, 90, 150), fill="#18d830")
+        self.assertEqual(skins._choose_chroma_key(green_art)[0], "#FF00FF")
+
+        # Green chroma key removes border + interior hole + green fringe while preserving white clothes.
+        art = fitted_portrait("#f2a6c4", "#f8f8fc")
+        ImageDraw.Draw(art).rectangle((68, 196, 75, 232), fill=(0, 0, 0, 0))
+        green_sheet = Image.new("RGBA", art.size, (0, 255, 0, 255))
+        green_sheet.paste(art, (0, 0), art)
+        gp = green_sheet.load()
+        gp[21, 90] = (45, 210, 45, 255)  # 1px green fringe
+        unmatted = skins._unmatte(green_sheet)
+        self.assertEqual(unmatted.getpixel((0, 0))[3], 0)
+        self.assertEqual(unmatted.getpixel((71, 210))[3], 0)
+        self.assertEqual(unmatted.getpixel((21, 90))[3], 0)
+        self.assertEqual(unmatted.getpixel((72, 120))[3], 255)  # white coat preserved!
+
+    def test_detail_auto_fixes_swapped_turnaround_and_mirrored_front(self):
+        # 1. Turnaround swap & duplicate auto-correction.
+        cf = example("twin", "dress", "none", "#df94b6")
+        front_img = skins.frame_image(cf).resize((48, 64), Image.Resampling.NEAREST)
+        right_cf = {**cf, "down": cf["right"]}
+        up_cf = {**cf, "down": cf["up"]}
+        left_cf = {**cf, "down": [row[::-1] for row in cf["right"]]}
+        right_img = skins.frame_image(right_cf).resize((48, 64), Image.Resampling.NEAREST)
+        up_img = skins.frame_image(up_cf).resize((48, 64), Image.Resampling.NEAREST)
+        left_img = skins.frame_image(left_cf).resize((48, 64), Image.Resampling.NEAREST)
+
+        face = skins._front_face_info(front_img)
+        self.assertGreater(skins._profile_facing_score(right_img, face), 0.15)
+        self.assertLess(skins._profile_facing_score(left_img, face), -0.15)
+
+        # Normal stays untouched.
+        normal = skins._orient_turnaround_views([right_img, up_img, left_img], front_img)
+        self.assertEqual(normal[0].tobytes(), right_img.tobytes())
+        self.assertEqual(normal[2].tobytes(), left_img.tobytes())
+
+        # Swapped [left, up, right] is automatically swapped back to [right, up, left].
+        fixed = skins._orient_turnaround_views([left_img, up_img, right_img], front_img)
+        self.assertEqual(fixed[0].tobytes(), right_img.tobytes())
+        self.assertEqual(fixed[2].tobytes(), left_img.tobytes())
+
+        # Duplicated [left, up, left] mirrors slot 0 so right faces right.
+        dup = skins._orient_turnaround_views([left_img, up_img, left_img], front_img)
+        self.assertGreater(skins._profile_facing_score(dup[0], face), 0.15)
+        self.assertLess(skins._profile_facing_score(dup[2], face), -0.15)
+
+        # 2. Mirrored front auto-correction on asymmetric portrait.
+        asym = fitted_portrait("#faf7ff", "#191935")
+        ImageDraw.Draw(asym).rectangle((0, 20, 42, 180), fill="#c97a28")  # large asymmetric prop on viewer's left
+        cand_ok = Image.new("RGBA", (48, 64))
+        resized = asym.resize((38, 64), Image.Resampling.BILINEAR)
+        cand_ok.paste(resized, (5, 0), resized)
+        cand_mir = skins._mirror_centered(cand_ok)
+        fixed_front = skins._fix_front_orientation(asym, [cand_ok, cand_mir])
+        self.assertEqual(fixed_front[0].tobytes(), cand_ok.tobytes())
+        self.assertNotEqual(fixed_front[1].tobytes(), cand_mir.tobytes())
 
 
 if __name__ == "__main__":

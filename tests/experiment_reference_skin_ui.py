@@ -214,7 +214,7 @@ def run(browser, chat):
                 assert stored() == actor["appearance"]
                 page.click("#btn-cm-ap-save")
                 page.wait_for_function("()=>!document.querySelector('#btn-cm-ap-save').disabled")
-                assert stored()["custom_frames"]["w"] == 32 and len(model.requests) == 2
+                assert stored()["custom_frames"]["w"] == 48 and len(model.requests) == 2
                 assert stored()["custom_frames"]["left"]
                 page.click("#btn-cm-ap-studio")
                 page.locator("#sk-pv-left").wait_for()
@@ -256,7 +256,7 @@ def run(browser, chat):
                 page.click("#sr-apply")
                 assert "24×32" in page.locator("#ap-mode-badge").inner_text()
                 page.locator("#modal-foot").get_by_text("取消").click()
-                assert stored()["custom_frames"]["w"] == 32
+                assert stored()["custom_frames"]["w"] == 48
                 assert len(model.requests) == 2
                 assert not errors, errors
                 print("通过立绘选择、取消、四向生成、草稿保存、导入、窄屏和局内换肤检查，聊天会话", chat)

@@ -56,6 +56,10 @@ function openReferenceSkin(actor, onApply) {
         <div class="sr-row"><b id="sr-heading">正面候选</b><button id="sr-run" class="px-btn primary" disabled>生成三款</button></div>
         <div id="sr-options"></div>
         <div id="sr-directions"></div>
+        <div class="sr-row" id="sr-flip-row" hidden>
+          <span id="sr-flip-hint">如左右朝向与预期不符，可一键校正，不消耗生图额度。</span>
+          <button type="button" class="px-btn" id="sr-flip"></button>
+        </div>
         <div class="sr-row" id="sr-more" hidden><span>补全会发送原立绘和选中图，调用一次生图服务，可能计费。</span>
           <button class="px-btn" id="sr-turn">补全四向</button></div>
         <div id="sr-status" role="status">正在读取角色包…</div>
@@ -223,7 +227,8 @@ function openReferenceSkin(actor, onApply) {
     get("brief").hidden = mode !== "chibi" || get("assist").value === "local";
     get("vision-label").textContent = mode === "detail" ? "额外调用视觉识别，提取原图细节" : "视觉识别发型、服装和配色";
     get("heading").textContent = mode === "pixel" ? "原图候选 · 32 × 48" :
-        mode === "chibi" ? "四向候选 · 40 × 48" : "正面候选";
+        mode === "chibi" ? "四向候选 · 40 × 48" :
+        mode === "detail" ? "正面候选 · 48 × 64" : "正面候选";
     const worn = layers.map(([key,,options]) => options.find(([value]) => value === batch?.gear?.[key])?.[1]);
     if (batch?.parts?.stature === "tall") worn.unshift("修长身形");
     get("worn").textContent = worn.filter(Boolean).join(" · ");
@@ -251,9 +256,15 @@ function openReferenceSkin(actor, onApply) {
     if (four) {
       for (const [key, label] of [["down","正面"],["right","右侧"],["up","背面"],["left","左侧"]]) {
         const cell = document.createElement("div");
-        cell.append(preview(app, key, mode === "chibi" ? 96 : 64), label);
+        cell.append(preview(app, key, (mode === "chibi" || mode === "detail") ? 96 : 64), label);
         get("directions").appendChild(cell);
       }
+    }
+    const canFlip = Boolean(app) && (mode === "detail" || mode === "pixel");
+    get("flip-row").hidden = !canFlip;
+    if (canFlip) {
+      get("flip").textContent = four ? "互换左右侧" : "左右镜像";
+      get("flip").disabled = busy;
     }
     get("more").hidden = !app || four;
     get("apply").disabled = busy || !app;
@@ -267,7 +278,7 @@ function openReferenceSkin(actor, onApply) {
       }[get("assist").value];
     } else get("note").textContent = mode === "pixel"
       ? "直接把立绘转为像素图，全程本地。保留原图姿势和裁切，推荐透明背景全身图。半身图补全请选高还原生成。"
-      : (mode === "fast" ? "按立绘取色，手选部件优先。" : "仅将所选立绘交给宿主生图服务，重绘三款 32 × 48 全身小人，可能计费。") +
+      : (mode === "fast" ? "按立绘取色，手选部件优先。" : "仅将所选立绘交给宿主生图服务，重绘三款 48 × 64 高精全身小人，可能计费。") +
       (get("vision").checked ? " 还会将所选立绘发送给宿主视觉模型，可能计费。" : mode === "fast" ? " 全程本地处理。" : "");
     get("parts").hidden = mode !== "fast";
     buttons.forEach(btn => btn.setAttribute("aria-pressed", String(btn.dataset.mode === mode)));
@@ -412,6 +423,23 @@ function openReferenceSkin(actor, onApply) {
   get("next").onclick = () => load(page+12);
   get("run").onclick = () => generate(false);
   get("turn").onclick = () => generate(true);
+  get("flip").onclick = () => {
+    const app = choice();
+    if (!app || busy) return;
+    const cf = app.custom_frames;
+    if (cf.up && cf.left && cf.right) {
+      completed.set(selected, {...app, custom_frames:{...cf, left:cf.right, right:cf.left}});
+      paint();
+      message("已互换左右侧面帧。");
+    } else if (cf.down) {
+      const mirrored = cf.down.map(row => [...row].reverse().join(""));
+      const next = {...app, custom_frames:{...cf, down:mirrored}};
+      if (completed.has(selected)) completed.set(selected, next);
+      else if (batch?.candidates?.[selected]) batch.candidates[selected] = next;
+      paint();
+      message("已将当前正面候选左右镜像。");
+    }
+  };
   get("close").onclick = get("cancel").onclick = () => dialog.close();
   dialog.addEventListener("keydown", event => event.stopPropagation());
   dialog.onclose = () => {
